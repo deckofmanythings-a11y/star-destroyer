@@ -1,0 +1,55 @@
+// Credits, timers, Requisition (boosters) and drop rates. Integers only.
+export const START_CREDITS = 400;
+export const START_UNITS = ['stormtrooper', 'stormtrooper', 'tie_ln'];
+
+const MIN = 60000;
+// How long a member put out of action (but not lost) takes to return, by arm.
+export const RECOVER_MS = { infantry: 8 * MIN, fighter: 10 * MIN, armour: 20 * MIN, hero: 30 * MIN };
+export const REINFORCE_MS = 5 * MIN;          // replacements arrive together after this long
+export const REINFORCE_COST_PCT = 60;         // replacing a member costs this % of (unit cost / size)
+export const DISMISS_REFUND_PCT = 25;         // of unit cost, scaled by remaining strength
+
+export const BOARD_MS = 60 * MIN;             // the mission board is redealt this often
+export const NEW_ORDERS_COST = [40, 90, 200, 450, 1000];   // by flagship: redeal the board now
+
+// Missions. A stage's enemy budget = TIER_BUDGET[flagship] * DIFF_PCT[difficulty] / 100.
+export const TIER_BUDGET = [80, 150, 270, 460, 800];
+export const DIFF_PCT = [0, 55, 80, 105, 135, 170];           // difficulty 1..5
+export const DIFF_NAMES = ['', 'Routine', 'Contested', 'Dangerous', 'Severe', 'Suicidal'];
+export const DIFF_WEIGHTS = [0, 30, 30, 22, 12, 6];
+export const REWARD_PCT = [0, 170, 195, 225, 265, 320];        // credits per 100 threat points
+export const XP_PCT = 45;                                     // unit xp per 100 threat points (win); a third on a loss
+export const COVERT_BUDGET_PCT = 55;                          // heroes go alone, so covert stages are smaller
+export const MAX_ENEMY_UNITS = 9;
+
+// Drops on a WON mission.
+export const CARD_DROP_PCT = [0, 3, 5, 7, 10, 14];            // a Special Operation card, by difficulty
+export const ARC_DROP_PCT = 3;                                // the opening chapter of a story arc you haven't started
+export const CARD_REWARD_PCT = 180;                           // Special Operations pay this % of a normal mission
+export const PROVING_DIFF = 4;
+
+// Requisition: server-rolled boosters. Each needs a free berth of its arm.
+//   table: weighted unit pulls (only types your flagship can carry are eligible)
+//   vet:   weighted starting veterancy
+export const PACKS = [
+  { id: 'infantry', name: 'Infantry Requisition', arm: 'infantry', price: 240,
+    desc: 'One platoon. Usually Stormtroopers, sometimes specialists or elites.',
+    table: [['stormtrooper', 40], ['scout', 18], ['heavy_weapons', 16], ['navy_trooper', 6], ['shock_trooper', 12], ['death_trooper', 6], ['dark_trooper', 2]],
+    vet: [[0, 60], [1, 28], [2, 10], [3, 2]] },
+  { id: 'fighter', name: 'Starfighter Requisition', arm: 'fighter', price: 320,
+    desc: 'One squadron. Usually TIE/ln, sometimes Interceptors, Gunboats or Defenders.',
+    table: [['tie_ln', 40], ['tie_bomber', 22], ['tie_interceptor', 22], ['gunboat', 11], ['tie_defender', 5]],
+    vet: [[0, 60], [1, 28], [2, 10], [3, 2]] },
+  { id: 'armour', name: 'Armour Requisition', arm: 'armour', price: 520,
+    desc: 'One walker or tank group.',
+    table: [['occupier', 26], ['at_st', 40], ['at_dp', 22], ['at_at', 12]],
+    vet: [[0, 65], [1, 26], [2, 9]] },
+  { id: 'command', name: 'Imperial Command Dispatch', arm: 'hero', price: 900,
+    desc: 'One named character joins your crew. You never get one you already have.' },
+];
+export const PACK_BY_ID = Object.fromEntries(PACKS.map(p => [p.id, p]));
+export const PACK_CARD_PCT = 8;               // any Requisition can also contain a Special Operation card
+
+export const LOG_MAX = 40;
+export const MEMORIAL_MAX = 150;
+export const RESCUE_BELOW = 160;              // with no units and fewer credits than this, Sector Command sends a platoon

@@ -1,0 +1,136 @@
+// Planner for one mission: pick an ordered force (lane order), solo heroes and a retreat order,
+// then deploy. Mirrors the server's checks in runMission so the Launch button only lights up for a
+// plan the server will accept.
+import * as G from './state.js';
+import { el, esc, credits, toast } from './ui.js';
+import { UNIT_BY_ID } from '../data/units.js';
+import { ENEMY_BY_ID } from '../data/enemies.js';
+import { HERO_BY_ID, HERO_RARITY, HERO_AURA_PER_LVL } from '../data/heroes.js';
+import { THEATRES, RETREAT, VET_NAMES, vetOf } from '../data/combat.js';
+import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, countdown, findMission, factionTag, diffTag, cardKindLabel } from './parts.js';
+import { showBattle } from './battle-view.js';
+
+let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat }
+export function planMission(id) { if (!plan || plan.mission !== id) plan = { mission: id, units: [], solo: [], retreat: 'never' }; }
+
+const NEED = { infantry: 'infantry', fighter: 'starfighters', armour: 'armour', hero: 'a hero going alone' };
+
+export function renderPlanner(panel, ctx) {
+  const m = plan && findMission(plan.mission);
+  if (!m) { plan = null; ctx.go('orders'); return; }
+  const now = G.now();
+  const arms = new Set(m.stages.flatMap(s => THEATRES[s.theatre].arms));
+  // Drop anything that is no longer valid (a unit destroyed, a hero wounded since the last render).
+  plan.units = plan.units.filter(uid => { const u = G.unitById(uid); return u && arms.has(UNIT_BY_ID[u.type].arm) && G.active(u) > 0; });
+  plan.solo = plan.solo.filter(h => { const x = G.heroByUid(h); return x && arms.has('hero') && x.woundedUntil <= now && !(x.unit && plan.units.includes(x.unit)); });
+
+  const chosen = plan.units.map(G.unitById);
+  const soloHeroes = plan.solo.map(G.heroByUid);
+  const sent = new Set([...chosen.map(u => UNIT_BY_ID[u.type].arm), ...(soloHeroes.length ? ['hero'] : [])]);
+  const last = m.stages.length - 1;
+  let blocker = plan.units.length + plan.solo.length ? '' : 'Commit at least one unit.';
+
+  const stageHtml = m.stages.map((st, i) => {
+    const th = THEATRES[st.theatre];
+    const line = [...chosen.filter(u => th.arms.includes(UNIT_BY_ID[u.type].arm)).map(u => ({ short: UNIT_BY_ID[u.type].short, arm: UNIT_BY_ID[u.type].arm, name: u.name })),
+      ...(th.arms.includes('hero') ? soloHeroes.map(h => ({ short: 'HERO', arm: 'hero', name: HERO_BY_ID[h.id].name })) : [])];
+    let warn = '';
+    if (!th.arms.some(a => sent.has(a))) {
+      if (st.theatre === 'space' && i < last) warn = `<div class="warnbox">No starfighters: you will concede the sky. Your landing comes under fire, with no air or orbital support.</div>`;
+      else { const why = `You need ${th.arms.map(a => NEED[a]).join(' or ')} for the ${th.name}.`; warn = `<div class="warnbox bad">${esc(why)}</div>`; if (!blocker) blocker = why; }
+    }
+    const lanes = line.slice(0, th.width), res = line.slice(th.width);
+    return `<div class="card stagecard th-${st.theatre}">
+      <div class="spread"><h3>${i + 1}. ${esc(th.name)}</h3><span class="small dim">${th.width} lanes · ${th.arms.map(a => ARM_WORD[a]).join(', ')}</span></div>
+      <div class="enemies">${st.enemies.map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
+      <div class="small lineup"><span class="lbl">Your lanes</span> ${lanes.map(x => token(x.short, x.arm, 'sm', '') + ' ' + esc(x.name)).join(', ') || '<span class="dim">none</span>'}
+      ${res.length ? `<br><span class="lbl">Reserves</span> ${res.map(x => esc(x.name)).join(', ')}` : ''}</div>
+      ${i > 0 ? '<div class="small dim">Only units that survive the earlier stages fight here.</div>' : ''}
+      ${warn}
+    </div>`;
+  }).join('');
+
+  const unitRow = (u) => {
+    const s = unitStatus(u), d = s.def, sel = plan.units.includes(u.uid), lead = G.leaderOf(u.uid);
+    const ld = lead ? HERO_BY_ID[lead.id] : null;
+    const leadTxt = ld ? (lead.woundedUntil > now ? `<span class="warn">${esc(ld.name)} is in the medbay and stays aboard</span>` : `Led by <b>${esc(ld.name)}</b> (+${ld.aura.atk + HERO_AURA_PER_LVL * vetOf(lead.xp)}% atk, +${ld.aura.armor} armour), goes along`) : '';
+    const off = s.fit < 1;
+    return `<div class="urow ${sel ? 'sel' : ''} ${off ? 'off' : ''}" data-u="${esc(u.uid)}" ${off ? '' : 'role="button" tabindex="0"'}>
+      ${token(d.short, d.arm)}<div class="grow"><b>${esc(u.name)}</b> <span class="small dim">${esc(d.name)}</span>
+      <div class="small">${s.fit}/${d.size} fit · <b class="${s.eff < 100 ? 'warn' : ''}">${s.eff}%</b> efficacy · ${vetTag(s.vet)}${off ? ` · <span class="bad">nobody fit, back in ${countdown(s.soonest)}</span>` : ''}</div>
+      ${leadTxt ? `<div class="small">${leadTxt}</div>` : ''}</div>
+      <span class="pick">${sel ? '✓' : '+'}</span></div>`;
+  };
+  const pool = ARM_ORDER.map(a => {
+    const list = G.state().units.filter(u => UNIT_BY_ID[u.type].arm === a);
+    if (!arms.has(a)) return list.length ? `<div class="small dim armnote">${ARMS[a]}: not used on this mission.</div>` : '';
+    return `<div class="armgroup"><div class="armhead arm-${a}">${ARMS[a]}</div>${list.map(unitRow).join('') || '<div class="small dim">None aboard.</div>'}</div>`;
+  }).join('');
+
+  const forceList = chosen.map((u, i) => { const d = UNIT_BY_ID[u.type]; return `<div class="frow"><span class="n">${i + 1}</span>${token(d.short, d.arm, 'sm')}<span class="grow">${esc(u.name)}</span>
+    <button class="mini" data-up="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button><button class="mini" data-down="${i}" ${i === chosen.length - 1 ? 'disabled' : ''} title="Move down">▼</button><button class="mini" data-rm="${esc(u.uid)}" title="Remove">✕</button></div>`; }).join('');
+
+  let heroHtml = '';
+  if (arms.has('hero')) {
+    const rows = G.state().heroes.map(h => {
+      const d = HERO_BY_ID[h.id], sel = plan.solo.includes(h.uid), led = h.unit && plan.units.includes(h.unit);
+      const why = h.woundedUntil > now ? `In the medbay, back in ${countdown(h.woundedUntil)}` : led ? `Leading ${esc(G.unitById(h.unit).name)} on this mission` : '';
+      return `<div class="urow ${sel ? 'sel' : ''} ${why ? 'off' : ''}" data-h="${esc(h.uid)}" ${why ? '' : 'role="button" tabindex="0"'}>${token('HERO', 'hero')}
+        <div class="grow"><b>${esc(d.name)}</b> <span class="small dim">${HERO_RARITY[d.rar].name} · Level ${vetOf(h.xp)}</span>
+        <div class="small">Solo: ${d.solo.atk} atk · ${d.solo.armor} armour · ${d.solo.hp} hp · ${d.solo.spd} speed</div>${why ? `<div class="small warn">${why}</div>` : ''}</div><span class="pick">${sel ? '✓' : '+'}</span></div>`;
+    }).join('');
+    heroHtml = `<div class="armgroup"><div class="armhead arm-hero">Heroes going alone</div>
+      <div class="small dim">A hero leading a unit you send goes with it automatically. Solo heroes take the field after your units, and can die.</div>
+      ${rows || '<div class="small dim">No officers aboard. Requisition a Command Dispatch.</div>'}</div>`;
+  }
+
+  const kind = cardKindLabel(m);
+  const wrap = el(`<div class="planner">
+    <div class="spread head"><div>${kind ? `<div class="kicker">${kind}</div>` : ''}<h2>${esc(m.name)}</h2>
+      <div class="small">${esc(m.planet)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr · <b>${m.xp}</b> xp</div>
+      <p class="flav">${esc(m.text)}</p></div><button id="back">← Orders</button></div>
+    <div class="stages">${stageHtml}</div>
+    <div class="planner-cols">
+      <section class="card"><h3>Available forces</h3>${pool}${heroHtml}</section>
+      <section class="card"><h3>Committed force</h3>
+        <p class="small dim">Lane order: in each stage the first units that can fight there take the lanes; the rest wait in reserve and step in when a lane empties.</p>
+        <div class="flist">${forceList || '<div class="small dim">Click units on the left to commit them.</div>'}</div>
+        ${soloHeroes.length ? `<div class="small" style="margin-top:8px"><span class="lbl">Solo</span> ${soloHeroes.map(h => esc(HERO_BY_ID[h.id].name)).join(', ')}</div>` : ''}
+        <label class="retreat">Withdrawal orders<select id="ret">${Object.values(RETREAT).map(r => `<option value="${r.id}" ${plan.retreat === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+        <div class="small dim">${esc(RETREAT[plan.retreat].desc)}</div>
+      </section>
+    </div>
+    <div class="launchbar">${blocker ? `<span class="small bad">${esc(blocker)}</span>` : `<span class="small dim">${plan.units.length + plan.solo.length} committed · losses are permanent</span>`}
+      <button class="primary big" id="launch" ${blocker ? 'disabled' : ''}>Launch</button></div>
+  </div>`);
+
+  const redraw = () => { panel.innerHTML = ''; renderPlanner(panel, ctx); };
+  wrap.querySelector('#back').onclick = () => ctx.go('orders');
+  const toggleUnit = (uid) => {
+    const i = plan.units.indexOf(uid);
+    if (i >= 0) plan.units.splice(i, 1);
+    else { plan.units.push(uid); const l = G.leaderOf(uid); if (l) plan.solo = plan.solo.filter(x => x !== l.uid); }
+    redraw();
+  };
+  const toggleHero = (huid) => { const i = plan.solo.indexOf(huid); if (i >= 0) plan.solo.splice(i, 1); else plan.solo.push(huid); redraw(); };
+  wrap.querySelectorAll('.urow:not(.off)').forEach(r => {
+    const act = () => (r.dataset.u ? toggleUnit(r.dataset.u) : toggleHero(r.dataset.h));
+    r.onclick = act; r.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } };
+  });
+  const swap = (a, b) => { [plan.units[a], plan.units[b]] = [plan.units[b], plan.units[a]]; redraw(); };
+  wrap.querySelectorAll('[data-up]').forEach(b => { b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1); });
+  wrap.querySelectorAll('[data-down]').forEach(b => { b.onclick = () => swap(+b.dataset.down, +b.dataset.down + 1); });
+  wrap.querySelectorAll('[data-rm]').forEach(b => { b.onclick = () => toggleUnit(b.dataset.rm); });
+  wrap.querySelector('#ret').onchange = (e) => { plan.retreat = e.target.value; redraw(); };
+  wrap.querySelector('#launch').onclick = async (e) => {
+    e.target.disabled = true;
+    const r = await ctx.run(() => G.act('deploy', { plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat } }));
+    if (!r) { redraw(); return; }
+    if (!r.report) { toast('The server sent no battle report.'); ctx.go('orders'); return; }
+    G.holdCredits(r.report.credits);
+    plan = null;
+    showBattle(r.report);
+    ctx.go('battle');
+  };
+  panel.append(wrap);
+}

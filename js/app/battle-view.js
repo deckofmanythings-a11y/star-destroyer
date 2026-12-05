@@ -1,0 +1,247 @@
+// Battle playback. The server already fought the battle; we re-run simulate() on its input (same
+// engine, same seed), check the hash, and animate the event list stage by stage. Then the
+// after-action report, which is built from the server's report, not from our re-run.
+import * as G from './state.js';
+import { el, esc, credits, toast } from './ui.js';
+import { simulate } from '../engine/battle.js';
+import { engineCompatible } from '../data/version.js';
+import { UNIT_BY_ID } from '../data/units.js';
+import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
+import { HERO_BY_ID, heroUnitDef } from '../data/heroes.js';
+import { HULL_BY_ID } from '../data/hulls.js';
+import { THEATRES, VET_NAMES } from '../data/combat.js';
+import { token, aAn } from './parts.js';
+
+let cur = null;   // { report, done, running, paused, speed, stop: 'skip'|'cancel'|null, sim, replay }
+export function showBattle(report) { cur = { report, done: false, running: false, paused: false, speed: 1, stop: null, sim: null, replay: false }; }
+export const playing = () => !!(cur && cur.running);
+// Leaving the battle screen: stop playback and stop hiding the credits.
+export function abandonBattle() {
+  if (!cur) return;
+  if (cur.running) cur.stop = 'cancel';
+  G.holdCredits(0);
+  cur = null;
+}
+
+const SUP = { air: 'Air strike', orb: 'Orbital bombardment', strafe: 'Strafing run' };
+const RESULT = { win: ['Mission accomplished', 'good'], loss: ['Mission failed', 'bad'], withdrawn: ['Force withdrawn', 'warn'] };
+const STAGE_R = { won: ['Won', 'good'], lost: ['Lost', 'bad'], withdrawn: ['Withdrawn', 'warn'] };
+// Base delays (ms at 1x).
+const T = { stage: 1700, in: 260, sup: 850, round: 420, atk: 560, withdraw: 1500, stall: 1500, stageEnd: 1700 };
+
+class Stop extends Error {}
+
+export function renderBattle(panel, ctx) {
+  if (!cur) { ctx.go('bridge'); return; }
+  if (cur.done) { panel.append(afterAction(ctx)); return; }
+  const c = cur, rep = c.report, inp = rep.input;
+  if (!engineCompatible(inp.engineVersion)) { toast('This battle was fought on an older engine: showing the result only.'); finish(panel, ctx); return; }
+  if (!c.sim) {
+    c.sim = simulate(inp);
+    if (c.sim.hash !== rep.hash && !c.replay) toast('Playback mismatch: this replay may differ slightly from the battle the server fought. The report below is the official one.');
+  }
+
+  // Our side: names and running counts carry over between stages.
+  const ours = inp.force.map(f => {
+    const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : UNIT_BY_ID[f.type];
+    const alive = Math.max(0, Math.min(def.size, f.alive | 0));
+    return { name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: def.short, arm: def.arm, size: def.size, mhp: def.mhp, alive, dmg: 0, vet: f.vet || 0, lead: f.hero ? HERO_BY_ID[f.hero.id].name : '' };
+  });
+  let foes = [], stage = null;
+
+  const wrap = el(`<div class="bv">
+    <div class="bv-top spread"><div><div class="kicker">${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div>
+      <div class="small"><span class="fac" style="--c:${FACTIONS[inp.mission.faction]?.color || '#888'}">${esc(FACTIONS[inp.mission.faction]?.name || '')}</span></div></div>
+      <div class="row ctl"><button id="pp">Pause</button>
+        <span class="seg">${[1, 2, 4].map(s => `<button data-sp="${s}" class="${s === c.speed ? 'on' : ''}">${s}x</button>`).join('')}</span>
+        <button id="skip">Skip to result</button></div></div>
+    <div class="bv-main">
+      <div class="arena">
+        <div class="hud spread"><span id="stg" class="lbl"></span><span id="rnd" class="lbl"></span></div>
+        <div class="queue enemyq" id="eq"></div>
+        <div class="lanes" id="el"></div>
+        <div class="midline"><span id="sup"></span></div>
+        <div class="lanes" id="pl"></div>
+        <div class="queue ourq" id="pq"></div>
+        <div class="titlecard" id="tc" hidden></div>
+      </div>
+      <div class="log card" id="log"></div>
+    </div>
+  </div>`);
+  panel.append(wrap);
+  const $ = (id) => wrap.querySelector('#' + id);
+  const logEl = $('log');
+  const log = (html, cls = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; logEl.append(d); logEl.scrollTop = logEl.scrollHeight; };
+
+  $('pp').onclick = () => { c.paused = !c.paused; $('pp').textContent = c.paused ? 'Play' : 'Pause'; };
+  wrap.querySelectorAll('[data-sp]').forEach(b => { b.onclick = () => { c.speed = +b.dataset.sp; wrap.querySelectorAll('[data-sp]').forEach(x => x.classList.toggle('on', x === b)); }; });
+  $('skip').onclick = () => { c.stop = 'skip'; };
+
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  async function wait(ms) {
+    let left = ms;
+    while (left > 0) {
+      if (c.stop) throw new Stop();
+      await sleep(40);
+      if (!c.paused) left -= 40 * c.speed;
+    }
+    if (c.stop) throw new Stop();
+  }
+
+  const unitOf = (s, i) => (s === 'p' ? ours[i] : foes[i]);
+  const nameOf = (s, i) => { const u = unitOf(s, i); return `<b class="${s === 'p' ? 'us' : 'them'}">${esc(u.name)}</b>`; };
+  function cardHtml(s, i) {
+    const u = unitOf(s, i);
+    let p = ''; for (let n = 0; n < u.size; n++) p += `<i class="p ${n < u.alive ? 'fit' : 'lost'}"></i>`;
+    const hp = u.alive <= 0 ? 0 : Math.max(0, Math.floor(((u.alive * u.mhp - u.dmg) * 100) / (u.size * u.mhp)));
+    const tok = s === 'p' ? token(u.short, u.arm) : token(u.short, 'enemy', '', `--c:${u.color}`);
+    return `${tok}<div class="nm">${esc(u.name)}</div>${u.vet ? `<div class="vt">${VET_NAMES[u.vet]}</div>` : ''}${u.lead ? `<div class="vt">Led by ${esc(u.lead)}</div>` : ''}
+      <div class="pips ${u.size > 12 ? 'dense' : ''}">${p}</div><div class="bar"><i style="width:${hp}%"></i></div>`;
+  }
+  const keyEls = (s, i) => wrap.querySelectorAll(`[data-k="${s}${i}"]`);
+  const paint = (s, i) => { for (const n of keyEls(s, i)) { if (n.classList.contains('ucard')) n.innerHTML = cardHtml(s, i); else n.innerHTML = queueChip(s, i); n.classList.toggle('dead', unitOf(s, i).alive <= 0); } };
+  const queueChip = (s, i) => { const u = unitOf(s, i); return `${s === 'p' ? token(u.short, u.arm, 'sm') : token(u.short, 'enemy', 'sm', `--c:${u.color}`)}<span>${u.alive}/${u.size}</span>`; };
+  function drawQueues() {
+    for (const s of ['p', 'e']) {
+      const q = $(s === 'p' ? 'pq' : 'eq');
+      const list = stage[s + 'Q'];
+      q.innerHTML = `<span class="lbl">${s === 'p' ? 'Your reserves' : 'Enemy reserves'}</span>` + (list.length ? list.map(i => `<span class="qchip ${unitOf(s, i).alive <= 0 ? 'dead' : ''}" data-k="${s}${i}">${queueChip(s, i)}</span>`).join('') : '<span class="dim small">none</span>');
+    }
+  }
+  function drawLanes() {
+    for (const s of ['p', 'e']) {
+      const row = $(s === 'p' ? 'pl' : 'el');
+      row.style.setProperty('--w', stage.width);
+      row.innerHTML = stage[s + 'L'].map((i, lane) => (i === null ? `<div class="lane empty"><span>Lane ${lane + 1}</span></div>`
+        : `<div class="lane"><div class="ucard ${s === 'p' ? 'ours' : 'theirs'} ${unitOf(s, i).alive <= 0 ? 'dead' : ''}" data-k="${s}${i}">${cardHtml(s, i)}</div></div>`)).join('');
+    }
+  }
+  function floatDmg(s, i, dmg, down) {
+    for (const n of keyEls(s, i)) {
+      const f = document.createElement('span'); f.className = 'dmg'; f.textContent = `-${dmg}${down ? ` ✕${down}` : ''}`;
+      n.append(f); setTimeout(() => f.remove(), 1000);
+      n.classList.remove('hit'); void n.offsetWidth; n.classList.add('hit');
+    }
+  }
+  function flash(s, i) { for (const n of keyEls(s, i)) { n.classList.remove('fire'); void n.offsetWidth; n.classList.add('fire'); } }
+  // Mirror the engine's wound(): damage carries within a member until it drops one; resync to the event's count.
+  function applyHit(u, dmg, alive) {
+    u.dmg += dmg;
+    while (u.alive > 0 && u.dmg >= u.mhp) { u.alive--; u.dmg -= u.mhp; }
+    u.alive = alive; if (u.alive <= 0) u.dmg = 0;
+  }
+  async function banner(text, cls, ms) {
+    const tc = $('tc'); tc.className = 'titlecard ' + cls; tc.innerHTML = text; tc.hidden = false;
+    try { await wait(ms); } finally { tc.hidden = true; }
+  }
+
+  async function play() {
+    const total = inp.stages.length;
+    for (const e of c.sim.events) {
+      if (e.t === 'stage') {
+        const th = THEATRES[e.theatre];
+        foes = e.e.map(x => { const d = ENEMY_BY_ID[x.type]; return { name: d.name, short: d.short, arm: d.arm, size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, vet: x.vet || 0, color: FACTIONS[d.faction].color }; });
+        stage = { width: th.width, pL: new Array(th.width).fill(null), eL: new Array(th.width).fill(null), pQ: e.p.slice(), eQ: foes.map((_, i) => i) };
+        wrap.querySelector('.arena').className = 'arena th-' + e.theatre;
+        $('stg').textContent = `Stage ${e.i + 1}/${total} · ${th.name}`; $('rnd').textContent = ''; $('sup').textContent = '';
+        drawLanes(); drawQueues();
+        log(`<span class="lbl">Stage ${e.i + 1} · ${esc(th.name)}</span>`, 'stagehead');
+        await banner(`<div class="kicker">Stage ${e.i + 1} of ${total}</div><div class="tc-big">${esc(th.name)}</div><div>${esc(inp.mission.planet)}</div>`, 'title', T.stage);
+        if (!e.p.length) log(`No unit of yours can fight in the ${esc(th.name)}.`, 'bad');
+      } else if (e.t === 'in') {
+        const q = e.s + 'Q', l = e.s + 'L';
+        stage[q] = stage[q].filter(i => i !== e.u); stage[l][e.lane] = e.u;
+        drawLanes(); drawQueues();
+        for (const n of keyEls(e.s, e.u)) n.classList.add('enter');
+        log(`${nameOf(e.s, e.u)} takes lane ${e.lane + 1}.`, 'dim');
+        await wait(T.in);
+      } else if (e.t === 'sup') {
+        const tside = e.k === 'strafe' ? 'p' : 'e', t = unitOf(tside, e.to);
+        applyHit(t, e.dmg, e.alive);
+        const by = e.k === 'air' ? ` by ${nameOf('p', e.u)}` : '';
+        $('sup').innerHTML = `<span class="suplbl ${e.k}">${SUP[e.k]}</span> ${esc(t.name)} <b>-${e.dmg}</b>`;
+        drawQueues(); paint(tside, e.to); floatDmg(tside, e.to, e.dmg, e.down);
+        log(`<span class="suplbl ${e.k}">${SUP[e.k]}</span>${by} hits ${nameOf(tside, e.to)} for ${e.dmg}${e.down ? `, ${e.down} down` : ''}${e.alive <= 0 ? ' · <b>wiped out</b>' : ''}.`);
+        await wait(T.sup);
+      } else if (e.t === 'round') {
+        $('rnd').textContent = `Round ${e.n}`; $('sup').textContent = '';
+        await wait(T.round);
+      } else if (e.t === 'atk') {
+        const ts = e.s === 'p' ? 'e' : 'p', t = unitOf(ts, e.to);
+        applyHit(t, e.dmg, e.alive);
+        flash(e.s, e.u); paint(ts, e.to); floatDmg(ts, e.to, e.dmg, e.down);
+        log(`${nameOf(e.s, e.u)} → ${nameOf(ts, e.to)} ${e.dmg}${e.down ? ` · ${e.down} down` : ''}${e.alive <= 0 ? ` · <b>${ts === 'p' ? 'lost' : 'destroyed'}</b>` : ''}`, e.s === 'p' ? 'by-us' : 'by-them');
+        await wait(T.atk);
+      } else if (e.t === 'withdraw') {
+        log('<b class="warn">Withdrawal ordered.</b> The force pulls out.');
+        await banner('<div class="tc-big">Withdrawing</div><div>Losses passed your withdrawal order.</div>', 'warn', T.withdraw);
+      } else if (e.t === 'stall') {
+        log('<b class="bad">Stalemate.</b> The enemy holds.');
+        await banner('<div class="tc-big">Stalemate</div><div>The enemy holds its ground.</div>', 'bad', T.stall);
+      } else if (e.t === 'stageEnd') {
+        const [txt, cls] = STAGE_R[e.r];
+        const th = THEATRES[inp.stages[e.i].theatre];
+        const note = e.r === 'lost' && inp.stages[e.i].theatre === 'space' && e.i < total - 1 ? '<div>The sky is lost: the landing will be strafed, with no support.</div>' : '';
+        log(`<b class="${cls}">${esc(th.name)}: ${txt}</b>`);
+        await banner(`<div class="kicker">${esc(th.name)}</div><div class="tc-big">${txt}</div>${note}`, cls, T.stageEnd);
+      }
+    }
+  }
+
+  c.running = true; c.stop = null; c.paused = false;
+  play().then(() => true, (err) => { if (!(err instanceof Stop)) console.error(err); return false; }).then(() => {
+    c.running = false;
+    if (cur !== c || c.stop === 'cancel') return;     // left the screen
+    finish(panel, ctx);
+  });
+}
+
+function finish(panel, ctx) {
+  const c = cur;
+  c.done = true; c.stop = null;
+  panel.innerHTML = '';
+  panel.append(afterAction(ctx));
+  if (!c.replay) G.holdCredits(0);
+  c.replay = true;
+  ctx.checkShip();
+}
+
+function afterAction(ctx) {
+  const rep = cur.report, inp = rep.input, [title, cls] = RESULT[rep.result];
+  const isF = (type) => type && UNIT_BY_ID[type] && UNIT_BY_ID[type].arm !== 'infantry';
+  const lossLine = (l) => {
+    const [k, w] = isF(l.type) ? ['destroyed', 'damaged'] : ['killed', 'wounded'];
+    if (l.destroyed) return `<b>${esc(l.name)}</b>: <span class="bad">destroyed</span>${l.dead ? ` (${l.dead} ${k})` : ''}`;
+    const parts = [];
+    if (l.dead) parts.push(`<span class="bad">${l.dead} ${k}</span>`);
+    if (l.out) parts.push(`<span class="warn">${l.out} ${w}</span>`);
+    return `<b>${esc(l.name)}</b>: ${parts.join(', ')}`;
+  };
+  const destroyed = new Set(rep.losses.filter(l => l.destroyed).map(l => l.uid));
+  const kia = new Set(rep.heroes.filter(h => h.fate === 'kia').map(h => h.id));
+  const gained = inp.force.filter(f => (f.solo ? !kia.has(f.solo) : !destroyed.has(f.uid))).map(f => esc(f.solo ? HERO_BY_ID[f.solo].name : f.name));
+  for (const f of inp.force) if (f.hero && !kia.has(f.hero.id)) gained.push(esc(HERO_BY_ID[f.hero.id].name));
+  const FATE = { ok: ['returned unhurt', 'good'], wounded: ['wounded, in the medbay', 'warn'], kia: ['killed in action', 'bad'] };
+  const drop = (d) => d.kind === 'special' ? `New Special Order found: <b>${esc(d.name)}</b>`
+    : d.kind === 'arc' ? `Story arc <b>${esc(d.arc)}</b>: next chapter, <b>${esc(d.name)}</b>, is in your orders`
+    : `Story arc <b>${esc(d.arc)}</b> complete`;
+  const stages = cur.sim ? cur.sim.stages.map((s, i) => `<span class="chip th-${s.theatre}">${i + 1}. ${esc(THEATRES[s.theatre].name)}: <b class="${STAGE_R[s.result][1]}">${STAGE_R[s.result][0]}</b></span>`).join('') : '';
+
+  const box = el(`<div class="aar">
+    <div class="aar-head ${cls}"><div class="kicker">After-action report · ${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div><div class="tc-big">${title}</div>${stages ? `<div class="chips">${stages}</div>` : ''}</div>
+    ${rep.promoted ? `<div class="banner red"><b>Promoted.</b> Sector Command has given you ${esc(aAn(HULL_BY_ID[rep.promoted].name))}.</div>` : ''}
+    <div class="aar-grid">
+      <section class="card"><h3>Reward</h3><div class="big"><b>${credits(rep.credits)}</b> cr</div>
+        <p class="small">${gained.length ? `<b>+${rep.xp} xp</b> each: ${gained.join(', ')}` : 'No survivors to gain experience.'}</p>
+        ${rep.result !== 'win' ? '<p class="small dim">No credits for a failed mission; survivors still learn something.</p>' : ''}</section>
+      <section class="card"><h3>Casualties</h3>${rep.losses.length ? `<ul class="plain">${rep.losses.map(l => `<li>${lossLine(l)}</li>`).join('')}</ul><p class="small dim">The wounded and damaged return to duty after a spell in the medbay or repair bay.</p>` : '<p class="good">No casualties.</p>'}</section>
+      ${rep.heroes.length ? `<section class="card"><h3>Officers</h3><ul class="plain">${rep.heroes.map(h => `<li><b>${esc(HERO_BY_ID[h.id].name)}</b>: <span class="${FATE[h.fate][1]}">${FATE[h.fate][0]}</span></li>`).join('')}</ul></section>` : ''}
+      ${rep.drops.length ? `<section class="card"><h3>Intelligence</h3><ul class="plain">${rep.drops.map(d => `<li>${drop(d)}</li>`).join('')}</ul></section>` : ''}
+    </div>
+    <div class="row"><button class="primary" data-go="orders">Back to Orders</button><button data-go="forces">Forces</button><button data-go="bridge">Bridge</button>${cur.sim ? '<button id="again">Watch again</button>' : ''}</div>
+  </div>`);
+  box.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => ctx.go(b.dataset.go); });
+  const again = box.querySelector('#again');
+  if (again) again.onclick = () => { cur.done = false; ctx.render(); };
+  return box;
+}

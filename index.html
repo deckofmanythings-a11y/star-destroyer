@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Destroyer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><div class="logo">STAR <span>DESTROYER</span></div><div id="ver" class="ver"></div></div>
+  <nav id="nav" hidden>
+    <button data-go="bridge">Bridge</button>
+    <button data-go="orders">Orders</button>
+    <button data-go="forces">Forces</button>
+    <button data-go="requisition">Requisition</button>
+    <button data-go="flagship">Flagship</button>
+    <button data-go="records">Records</button>
+    <button data-go="codex">Codex</button>
+  </nav>
+  <button id="devcr" hidden title="Offline dev server only">+5000 cr (dev)</button>
+  <div class="cr" hidden title="Imperial credits"><b id="cr">0</b> cr</div>
+  <button id="acct" hidden></button>
+</header>
+<main id="panel"></main>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+<script type="module" src="js/app/main.js"></script>
+</body>
+</html>
