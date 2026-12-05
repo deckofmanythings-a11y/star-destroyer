@@ -76,8 +76,14 @@ for key, r in refs.items():
     if img.shape[2] == 4:                                   # transparent background: put it on white
         a = img[..., 3:4].astype(float) / 255
         img = (img[..., :3] * a + 255 * (1 - a)).astype(np.uint8)
+    paper = np.median(img.reshape(-1, img.shape[2]), axis=0).astype(np.uint8)   # the page tone (most of any reference is page)
     for b in r.get('erase', []):                            # paint out label leader lines and captions
-        img[b[1]:b[3], b[0]:b[2]] = img[0, 0]
+        img[b[1]:b[3], b[0]:b[2]] = paper
+    if r.get('rotate'):                                    # straighten a crooked scan: degrees, counterclockwise positive
+        hh, ww = img.shape[:2]
+        M = cv2.getRotationMatrix2D((ww / 2, hh / 2), r['rotate'], 1)
+        img = cv2.warpAffine(img, M, (ww, hh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=tuple(int(c) for c in paper))
+        if os.environ.get('TRACE_DEBUG'): cv2.imwrite(os.path.join(REF, '_preview', key + '_rot.png'), img)
     views = r.get('views') or {'main': [0, 0, img.shape[1], img.shape[0]]}
     out[key] = {name: trace(img[b[1]:b[3], b[0]:b[2]], r.get('tol', 16)) for name, b in views.items()}
     print(key, {n: (v['w'], v['h'], (len(v['outline']) + len(v['major']) + len(v['detail'])) // 1024) for n, v in out[key].items()}, '(w, h, KB)')
