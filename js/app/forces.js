@@ -9,6 +9,7 @@ import { REINFORCE_MS } from '../data/economy.js';
 import { vetOf } from '../data/combat.js';
 import { ARM_ORDER, ARMS, aAn, token, pips, unitStatus, vetTag, xpProgress, countdown } from './parts.js';
 import { slotsHtml, kitSummary, bindSlots } from './gear-ui.js';
+import { unitArt } from './art.js';
 
 let tab = 'infantry';
 const TABS = [...ARM_ORDER, 'hero'];
@@ -33,7 +34,7 @@ function armTab(body, ctx, arm, used, cap) {
   const cardOf = (u) => {
     const st = unitStatus(u), d = st.def, lead = G.leaderOf(u.uid), xp = xpProgress(u.xp);
     const canLead = s.heroes.some(h => HERO_BY_ID[h.id].leads.includes(arm));
-    return `<div class="card unit" data-u="${esc(u.uid)}">
+    return `<div class="card unit" data-u="${esc(u.uid)}">${unitArt(u.type)}
       <div class="uhead">${token(d.short, d.arm, 'lg')}<div class="grow"><a href="#" class="uname" data-rename="${esc(u.uid)}" title="Rename">${esc(u.name)}</a>
         <div class="small dim">${esc(d.name)}</div></div>${vetTag(st.vet)}</div>
       <div class="bar xp" title="${xp.text}"><i style="width:${xp.pct}%"></i></div><div class="small dim">${xp.text}</div>
@@ -52,7 +53,7 @@ function armTab(body, ctx, arm, used, cap) {
   const t = G.tier();
   const rec = UNITS.filter(d => d.arm === arm && d.buy).map(d => {
     const why = d.tier > t ? `Needs ${aAn(HULLS[d.tier].name)}` : used[arm] >= cap[arm] ? 'No free berth' : G.shownCredits() < d.cost ? 'Not enough credits' : '';
-    return `<div class="card rec ${why ? 'off' : ''}"><div class="uhead">${token(d.short, d.arm, 'lg')}<div class="grow"><b>${esc(d.name)}</b><div class="small dim">${esc(d.desc)}</div></div></div>
+    return `<div class="card rec ${why ? 'off' : ''}">${unitArt(d.id)}<div class="uhead">${token(d.short, d.arm, 'lg')}<div class="grow"><b>${esc(d.name)}</b><div class="small dim">${esc(d.desc)}</div></div></div>
       ${statLine(d)}
       <div class="spread"><span><b>${credits(d.cost)}</b> cr</span><button class="primary" data-recruit="${d.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Recruit'}</button></div></div>`;
   }).join('');

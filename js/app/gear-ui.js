@@ -7,6 +7,7 @@ import { ENVIRONMENTS } from '../data/missions.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { kitOf, ownerByUid, ownerArm, ownerName, canEquip } from '../game/rules.js';
 import { token } from './parts.js';
+import { itemArt } from './art.js';
 
 // What each slot is called when it could belong to any arm.
 export const SLOT_WORD = { weapon: 'Weapons', armor: 'Armor', device: 'Devices' };
@@ -43,7 +44,7 @@ export function itemCard(it, opts = {}) {
   const base = ITEM_BY_ID[it.base], r = rarityOf(it), arm = armOfItem(it);
   const lines = effectLines(itemMods(it));
   return `<div class="item ${opts.extra || ''}" style="--rc:${r.color}" ${opts.attrs || ''}>
-    <div class="iname">${esc(itemName(it))}</div>
+    ${itemArt(it)}<div class="iname">${esc(itemName(it))}</div>
     <div class="imeta"><span class="irar">${esc(r.name)}</span> · ${esc(ARM_SHORT[arm] || arm)} ${esc(slotName(arm, base ? base.slot : 'weapon').toLowerCase())}${base && base.force ? ' · <span class="warn">Force users only</span>' : ''}</div>
     ${lines.length ? `<ul class="ifx">${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
     ${base ? `<div class="idesc">${esc(base.desc)}</div>` : ''}

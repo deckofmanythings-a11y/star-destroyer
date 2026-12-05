@@ -5,6 +5,7 @@ import { HULL_BY_ID, TRACKS, trackCost, berths, boardSize, timerPct, allTracksMa
 import { UNITS } from '../data/units.js';
 import { TEMPLATES } from '../data/missions.js';
 import { ARMS } from '../data/combat.js';
+import { hullArt } from './art.js';
 
 // What one more level of a track does, in words, from the current ship.
 function nextGives(ship, t) {
@@ -45,7 +46,7 @@ export function renderFlagship(panel, ctx) {
   }
   const wrap = el(`<div class="flagship">
     <div class="spread head"><div><div class="kicker">${esc(hull.name)}</div><div class="shipname-big">${esc(ship.name || '— unnamed —')}</div></div></div>
-    <div class="summary card"><div class="record">
+    <div class="summary card">${hullArt(hull.id)}<div class="record">
       <div><b>${b.infantry}</b><span>Platoon berths</span></div><div><b>${b.fighter}</b><span>Squadron berths</span></div>
       <div><b>${b.armor}</b><span>Armor berths</span></div><div><b>${b.hero}</b><span>Hero berths</span></div>
       <div><b>${boardSize(ship)}</b><span>Missions on the board</span></div><div><b>${ship.tracks.turbo}</b><span>Orbital strikes</span></div>

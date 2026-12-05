@@ -4,6 +4,7 @@ import { el, esc, credits } from './ui.js';
 import { HULLS, HULL_BY_ID, berths, allTracksMaxed } from '../data/hulls.js';
 import { ARMS } from '../data/combat.js';
 import { countdown } from './parts.js';
+import { hullArt } from './art.js';
 
 export function renderBridge(panel, { go }) {
   const s = G.state(), hull = HULL_BY_ID[s.ship.hull], cap = berths(s.ship), used = G.berthsUsed(), t = G.tier();
@@ -24,7 +25,7 @@ export function renderBridge(panel, { go }) {
 
   panel.append(el(`<div class="bridge">
     ${proving && allTracksMaxed(s.ship) ? `<div class="banner red"><b>Every system aboard is at its limit.</b> A Proving Action for ${next ? 'the ' + esc(next.name) : 'your next command'} is in your orders. Win it to be given a bigger ship. <button class="primary" data-go="orders">To the Orders</button></div>` : ''}
-    <section class="flag card">
+    <section class="flag card">${hullArt(hull.id)}
       <div class="kicker">Flagship</div>
       <div class="shipname-big">${esc(s.ship.name || '— unnamed —')}</div>
       <div class="hullline">${esc(hull.name)} · ${esc(hull.len)}</div>

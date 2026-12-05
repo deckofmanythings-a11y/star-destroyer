@@ -366,3 +366,13 @@ label.check { flex-direction: row; align-items: center; gap: 8px; text-transform
   .igrid { grid-template-columns: 1fr; }
   .gearreveal .flip-in { min-height: 230px; }
 }
+
+/* Vector art behind cards (js/app/art.js). Sits above the card background, below its content. */
+.card, .item { isolation: isolate; }
+.item { position: relative; overflow: hidden; }
+.art { position: absolute; z-index: -1; pointer-events: none; right: 4px; bottom: 4px; width: min(58%, 250px); height: auto; color: var(--blue); opacity: .16; }
+.card.unit .art, .card.rec .art { top: 8px; bottom: auto; right: 6px; width: min(52%, 220px); }
+.card.rec .art { opacity: .12; }
+.item .art { color: var(--rc); top: 50%; bottom: auto; right: 2px; transform: translateY(-50%); width: min(50%, 200px); opacity: .2; }
+.flag.card .art, .summary.card .art { width: min(70%, 520px); right: 10px; top: 50%; bottom: auto; transform: translateY(-50%); opacity: .14; }
+.flag.card .art { top: 4px; transform: none; width: min(48%, 360px); opacity: .2; }
