@@ -9,3 +9,5 @@ art-ref/*.jpg
 art-ref/*.jpeg
 art-ref/*.png
 art-ref/*.webp
+art-ref/_preview/
+art-ref/*.avif

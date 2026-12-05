@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Star Destroyer traced art</title>
+<style>
+  body { background: #07090c; color: #8a97a6; font: 12px sans-serif; margin: 10px; }
+  .g { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .c { background: #0a1a2c; border: 1px solid #1f3d5c; padding: 6px; position: relative; min-height: 120px; }
+  .c .art { position: static; transform: none; width: 100%; height: auto; opacity: 1; color: #8fc7ff; display: block; }
+</style>
+<body><div class="g" id="g"></div>
+<script type="module">
+  import { TRACED } from './js/app/art-data.js';
+  import { artFor } from './js/app/art.js';
+  document.getElementById('g').innerHTML = Object.entries(TRACED).flatMap(([id, t]) => Object.keys(t).map(v => `<div class="c">${artFor(id, '', v)}${id} · ${v}</div>`)).join('');
+</script>

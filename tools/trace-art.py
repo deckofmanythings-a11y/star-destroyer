@@ -61,17 +61,23 @@ refs = json.load(open(os.path.join(REF, 'refs.json')))
 # Any image in art-ref named after an id (tie_ln.png, at_at.jpg ...) is traced as one view without an entry.
 for fn in sorted(os.listdir(REF)):
     key, ext = os.path.splitext(fn)
-    if ext.lower() in ('.png', '.jpg', '.jpeg', '.webp') and key not in refs and not any(isinstance(r, dict) and r.get('file') == fn for r in refs.values()):
+    if ext.lower() in ('.png', '.jpg', '.jpeg', '.webp', '.avif') and key not in refs and not any(isinstance(r, dict) and r.get('file') == fn for r in refs.values()):
         refs[key] = {'file': fn}
 out = {}
 for key, r in refs.items():
-    if key.startswith('_'): continue
+    if key.startswith('_') or r.get('skip'): continue
     img = cv2.imread(os.path.join(REF, r['file']), cv2.IMREAD_UNCHANGED)
-    if img is None: print('MISSING', r['file']); continue
+    if img is None:                                         # formats OpenCV cannot read (AVIF): go through Pillow
+        try:
+            from PIL import Image
+            img = cv2.cvtColor(np.array(Image.open(os.path.join(REF, r['file'])).convert('RGBA')), cv2.COLOR_RGBA2BGRA)
+        except Exception as e: print('MISSING', r['file'], e); continue
     if img.ndim == 2: img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
     if img.shape[2] == 4:                                   # transparent background: put it on white
         a = img[..., 3:4].astype(float) / 255
         img = (img[..., :3] * a + 255 * (1 - a)).astype(np.uint8)
+    for b in r.get('erase', []):                            # paint out label leader lines and captions
+        img[b[1]:b[3], b[0]:b[2]] = img[0, 0]
     views = r.get('views') or {'main': [0, 0, img.shape[1], img.shape[0]]}
     out[key] = {name: trace(img[b[1]:b[3], b[0]:b[2]]) for name, b in views.items()}
     print(key, {n: (v['w'], v['h'], (len(v['outline']) + len(v['major']) + len(v['detail'])) // 1024) for n, v in out[key].items()}, '(w, h, KB)')
