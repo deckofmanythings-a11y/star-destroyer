@@ -4,19 +4,19 @@
 //
 // input = {
 //   engineVersion, seed,
-//   stages: [{ theatre, enemies: [{ type, vet }] }],
-//   env,                        the planet's environment (data/missions.js); infantry without the kit for it are penalised
+//   stages: [{ theater, enemies: [{ type, vet }] }],
+//   env,                        the planet's environment (data/missions.js); infantry without the kit for it are penalized
 //   force:  [{ uid, type, name, alive, vet, gear: [item...], hero: { id, lvl, gear } | null }   a unit, optionally led by a hero
 //          | { uid, solo: heroId, name, alive: 1, vet: lvl, gear: [item...] }],                 a hero going alone
 //   gear = item instances (data/gear.js). A leader's own gear only matters for their survival (aftermath).
 //   ship: { turbo },            Turbolaser level (orbital strikes)
 //   retreat: 'never' | 'heavy' | 'cautious',
 // }
-// The force order is the lane order: the first units that fit a theatre take the lanes, the rest
+// The force order is the lane order: the first units that fit a theater take the lanes, the rest
 // are reserves that step in when a lane empties.
 //
 // events (for playback):
-//   { t:'stage', i, theatre, p:[force index...], e:[{ type, vet, alive }], pen:[force index...] }   pen = fighting without the right environment kit
+//   { t:'stage', i, theater, p:[force index...], e:[{ type, vet, alive }], pen:[force index...] }   pen = fighting without the right environment kit
 //   { t:'in', s:'p'|'e', u, lane }                    a unit takes a lane (u = force index, or enemy index in this stage)
 //   { t:'sup', k:'air'|'orb'|'strafe', u, to, dmg, down, alive }   opening support fire; air/orb hit enemy `to`, strafe hits our `to`
 //   { t:'round', n }
@@ -28,7 +28,7 @@ import { createRng, fnv1a } from './rng.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
-import { THEATRES, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATRES } from '../data/combat.js';
+import { THEATERS, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS } from '../data/combat.js';
 import { gearMods } from '../data/gear.js';
 
 function playerUnit(f, idx) {
@@ -88,19 +88,19 @@ export function simulate(input) {
   };
 
   function runStage(st, i, space) {
-    const th = THEATRES[st.theatre];
+    const th = THEATERS[st.theater];
     const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0);
     const foes = st.enemies.map(enemyUnit);
-    const hostile = env !== 'temperate' && ENV_THEATRES.includes(st.theatre);
+    const hostile = env !== 'temperate' && ENV_THEATERS.includes(st.theater);
     for (const u of force) u.pen = hostile && ENV_ARMS.includes(u.def.arm) && !u.envs.includes(env) ? ENV_PENALTY_PCT : 100;
-    ev.push({ t: 'stage', i, theatre: st.theatre, p: mine.map(u => u.idx), e: foes.map(u => ({ type: u.def.id, vet: (u.atkPct - 100) / VET_ATK, alive: u.alive })), pen: mine.filter(u => u.pen < 100).map(u => u.idx) });
+    ev.push({ t: 'stage', i, theater: st.theater, p: mine.map(u => u.idx), e: foes.map(u => ({ type: u.def.id, vet: (u.atkPct - 100) / VET_ATK, alive: u.alive })), pen: mine.filter(u => u.pen < 100).map(u => u.idx) });
     if (!mine.length) return 'lost';
     const startHp = mine.reduce((n, u) => n + u.start * u.def.mhp, 0);
     const anyAlive = (list) => list.some(u => u.alive > 0);
     const pickAlive = (list) => { const a = list.filter(u => u.alive > 0); return a.length ? a[rng.int(a.length)] : null; };
 
     // Opening support, decided by the space battle.
-    if (st.theatre === 'ground') {
+    if (st.theater === 'ground') {
       if (space === 'won') {
         for (const f of force) {
           if (f.def.arm !== 'fighter' || f.alive <= 0) continue;
@@ -173,9 +173,9 @@ export function simulate(input) {
     const st = input.stages[i];
     const r = runStage(st, i, space);
     ev.push({ t: 'stageEnd', i, r });
-    stages.push({ theatre: st.theatre, result: r });
+    stages.push({ theater: st.theater, result: r });
     if (r === 'withdrawn') { result = 'withdrawn'; break; }
-    if (st.theatre === 'space' && i < last) { space = r; continue; }   // a lost sky is a penalty, not the end
+    if (st.theater === 'space' && i < last) { space = r; continue; }   // a lost sky is a penalty, not the end
     if (r === 'lost') { result = 'loss'; break; }
   }
   ev.push({ t: 'end', result });

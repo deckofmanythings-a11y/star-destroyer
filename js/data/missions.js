@@ -1,5 +1,5 @@
 // Mission templates, planets and story arcs.
-//   stages   theatres fought in order. Losing a Space Battle that isn't the last stage does not end
+//   stages   theaters fought in order. Losing a Space Battle that isn't the last stage does not end
 //            the mission: you land under fire and without air or orbital support instead.
 //   w        weight on the board; minTier = smallest flagship that is offered it
 export const TEMPLATES = [
@@ -8,15 +8,15 @@ export const TEMPLATES = [
   { id: 'intercept', name: 'Convoy Interdiction', stages: ['space'], w: 24, minTier: 0, factions: ['rebels', 'pirates'],
     text: 'Launch fighters and stop the convoy before it jumps.' },
   { id: 'blockade', name: 'Break the Blockade', stages: ['space'], w: 8, minTier: 0, factions: ['planetary'],
-    text: 'The system defence force refuses inspection. Remove it.' },
+    text: 'The system defense force refuses inspection. Remove it.' },
   { id: 'hideout', name: 'Raid on a Hideout', stages: ['space', 'objective'], w: 18, minTier: 0, factions: ['rebels', 'pirates'],
     text: 'Clear the pickets, then board and sweep the base.' },
   { id: 'uprising', name: 'Suppress an Uprising', stages: ['ground'], w: 16, minTier: 0, factions: ['rebels', 'planetary'],
-    text: 'Open battle in the streets. Armour helps.' },
+    text: 'Open battle in the streets. Armor helps.' },
   { id: 'garrison', name: 'Seize the Garrison', stages: ['ground', 'objective'], w: 12, minTier: 0, factions: ['pirates', 'planetary', 'rebels'],
-    text: 'Break the outer defences, then take the command centre.' },
+    text: 'Break the outer defenses, then take the command center.' },
   { id: 'assault', name: 'Base Assault', stages: ['space', 'ground', 'objective'], w: 10, minTier: 1, factions: ['rebels', 'pirates'],
-    text: 'A full multi-theatre assault: sky, surface, then the base itself.' },
+    text: 'A full multi-theater assault: sky, surface, then the base itself.' },
   { id: 'subjugate', name: 'Planetary Subjugation', stages: ['space', 'ground', 'ground', 'objective'], w: 6, minTier: 2, factions: ['planetary', 'rebels'],
     text: 'Bring a world under Imperial control. Everything you have.' },
   { id: 'covert', name: 'Covert Operation', stages: ['covert'], w: 8, minTier: 0, factions: ['rebels', 'pirates', 'planetary'], heroOnly: true,
@@ -29,7 +29,7 @@ export const PLANETS = ['Lothal', 'Garel', 'Ryloth', 'Onderon', 'Mandalore', 'Je
   'Nar Shaddaa', 'Florrum', 'Vandor', 'Savareen', 'Takodana', 'Lah\'mu', 'Eadu', 'Wobani', 'Abafar', 'Raada',
   'Hoth', 'Mygeeto', 'Rhen Var', 'Mustafar', 'Nal Hutta', 'Polis Massa', 'The Anoat Belt', 'Geonosis'];
 
-// Hostile environments. Infantry without the matching armour kit fight at a penalty on the surface
+// Hostile environments. Infantry without the matching armor kit fight at a penalty on the surface
 // (Ground and Objective stages). Planets not listed are temperate: no kit needed.
 export const ENVIRONMENTS = {
   temperate: { id: 'temperate', name: 'Temperate', kit: null, color: '#7fae7a' },

@@ -3,20 +3,20 @@ import * as G from './state.js';
 import { esc, timeLeft, credits } from './ui.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
-import { THEATRES, ARMS, VET_NAMES, VET_XP, vetOf, efficacy } from '../data/combat.js';
+import { THEATERS, ARMS, VET_NAMES, VET_XP, vetOf, efficacy } from '../data/combat.js';
 import { DIFF_NAMES } from '../data/economy.js';
 import { ARC_BY_ID, ENVIRONMENTS, envOf } from '../data/missions.js';
 
-export const ARM_ORDER = ['infantry', 'fighter', 'armour'];
+export const ARM_ORDER = ['infantry', 'fighter', 'armor'];
 // What the Codex and the planner call each arm when it fights.
-export const ARM_WORD = { infantry: 'Infantry', fighter: 'Starfighters', armour: 'Armour', hero: 'Heroes (solo)' };
+export const ARM_WORD = { infantry: 'Infantry', fighter: 'Starfighters', armor: 'Armor', hero: 'Heroes (solo)' };
 export { ARMS };
 // Singular arm word for "a free ___ berth".
-export const ARM_ONE = { infantry: 'platoon', fighter: 'squadron', armour: 'armour', hero: 'hero' };
+export const ARM_ONE = { infantry: 'platoon', fighter: 'squadron', armor: 'armor', hero: 'hero' };
 // "an Arquitens-class…", "a Victory-class…"
 export const aAn = (s) => (/^[AEIOU]/i.test(s) ? 'an ' : 'a ') + s;
 
-// A unit drawn as a typographic token: its short code in an angled plate, coloured by arm
+// A unit drawn as a typographic token: its short code in an angled plate, colored by arm
 // (or by faction for the enemy, via --c).
 export const token = (short, arm, extra = '', style = '') =>
   `<span class="tok arm-${esc(arm)} ${extra}"${style ? ` style="${style}"` : ''}>${esc(short)}</span>`;
@@ -62,16 +62,16 @@ export function envTag(env) {
 
 export const factionTag = (id) => `<span class="fac" style="--c:${FACTIONS[id].color}">${esc(FACTIONS[id].name)}</span>`;
 export const diffTag = (d) => `<span class="diff d${d}" title="Difficulty ${d} of 5">${'◆'.repeat(d)}${'◇'.repeat(5 - d)} ${esc(DIFF_NAMES[d])}</span>`;
-export const theatreChips = (stages) =>
-  `<span class="chips">${stages.map((s, i) => `<span class="chip th-${s.theatre}">${i + 1}. ${esc(THEATRES[s.theatre].name)}</span>`).join('<span class="arrow">›</span>')}</span>`;
+export const theaterChips = (stages) =>
+  `<span class="chips">${stages.map((s, i) => `<span class="chip th-${s.theater}">${i + 1}. ${esc(THEATERS[s.theater].name)}</span>`).join('<span class="arrow">›</span>')}</span>`;
 
 // "Starfighters, then Infantry or Heroes": what each stage can use, in order, de-duplicated.
 export function armsNeeded(stages) {
   const seen = new Set(), parts = [];
   for (const s of stages) {
-    const k = THEATRES[s.theatre].arms.join('|');
+    const k = THEATERS[s.theater].arms.join('|');
     if (seen.has(k)) continue; seen.add(k);
-    parts.push(THEATRES[s.theatre].arms.map(a => ARM_WORD[a]).join(' or '));
+    parts.push(THEATERS[s.theater].arms.map(a => ARM_WORD[a]).join(' or '));
   }
   return parts.join(' · ');
 }
@@ -89,7 +89,7 @@ export function missionCard(m) {
     ${kind ? `<div class="kind">${kind}</div>` : ''}
     <div class="spread"><h3>${esc(m.name)}</h3>${diffTag(m.diff)}</div>
     <div class="small"><span class="planet">${esc(m.planet)}</span>${envTag(missionEnv(m)) ? ' ' + envTag(missionEnv(m)) : ''} · ${factionTag(m.faction)}</div>
-    <div class="mrow">${theatreChips(m.stages)}</div>
+    <div class="mrow">${theaterChips(m.stages)}</div>
     <div class="small dim">Needs: ${armsNeeded(m.stages)}</div>
     <div class="small dim">Enemy units: ${m.stages.map(s => s.enemies.length).join(' / ')}</div>
     <p class="flav">${esc(m.text)}</p>

@@ -4,7 +4,7 @@ export const START_UNITS = ['stormtrooper', 'stormtrooper', 'tie_ln'];
 
 const MIN = 60000;
 // How long a member put out of action (but not lost) takes to return, by arm.
-export const RECOVER_MS = { infantry: 8 * MIN, fighter: 10 * MIN, armour: 20 * MIN, hero: 30 * MIN };
+export const RECOVER_MS = { infantry: 8 * MIN, fighter: 10 * MIN, armor: 20 * MIN, hero: 30 * MIN };
 export const REINFORCE_MS = 5 * MIN;          // replacements arrive together after this long
 export const REINFORCE_COST_PCT = 60;         // replacing a member costs this % of (unit cost / size)
 export const DISMISS_REFUND_PCT = 25;         // of unit cost, scaled by remaining strength
@@ -40,13 +40,13 @@ export const PACKS = [
     desc: 'One squadron. Usually TIE/ln, sometimes Interceptors, Gunboats or Defenders.',
     table: [['tie_ln', 40], ['tie_bomber', 22], ['tie_interceptor', 22], ['gunboat', 11], ['tie_defender', 5]],
     vet: [[0, 60], [1, 28], [2, 10], [3, 2]] },
-  { id: 'armour', name: 'Armour Requisition', arm: 'armour', price: 520,
+  { id: 'armor', name: 'Armor Requisition', arm: 'armor', price: 520,
     desc: 'One walker or tank group.',
     table: [['occupier', 26], ['at_st', 40], ['at_dp', 22], ['at_at', 12]],
     vet: [[0, 65], [1, 26], [2, 9]] },
   { id: 'command', name: 'Imperial Command Dispatch', arm: 'hero', price: 900,
     desc: 'One named character joins your crew. You never get one you already have.' },
-  { id: 'armoury', name: 'Armoury Crate', arm: 'gear', price: 380, items: 3, floor: 'milspec', boost: 125,
+  { id: 'armory', name: 'Armory Crate', arm: 'gear', price: 380, items: 3, floor: 'milspec', boost: 125,
     desc: 'Three pieces of equipment for the forces you carry. At least one is Mil-Spec or better.' },
 ];
 export const PACK_BY_ID = Object.fromEntries(PACKS.map(p => [p.id, p]));
@@ -60,4 +60,4 @@ export const RESCUE_BELOW = 160;              // with no units and fewer credits
 export const GEAR_DROP_PCT = [0, 22, 30, 40, 55, 70];         // a won mission drops one item, by difficulty
 export const GEAR_BOOST_PCT = [0, 100, 115, 135, 165, 210];   // multiplies the non-Standard rarity weights of that drop
 export const SALVAGE_PCT = 25;                                // on a WON mission, each item of a destroyed unit or fallen hero is recovered this often
-export const GEAR_MAX = 150;                                  // Armoury stock limit: crates cannot be opened past it
+export const GEAR_MAX = 150;                                  // Armory stock limit: crates cannot be opened past it

@@ -9,7 +9,7 @@ import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef } from '../data/heroes.js';
 import { HULL_BY_ID } from '../data/hulls.js';
-import { THEATRES, VET_NAMES, ENV_PENALTY_PCT, ENV_THEATRES } from '../data/combat.js';
+import { THEATERS, VET_NAMES, ENV_PENALTY_PCT, ENV_THEATERS } from '../data/combat.js';
 import { ENVIRONMENTS } from '../data/missions.js';
 import { token, aAn, envTag } from './parts.js';
 import { itemCard } from './gear-ui.js';
@@ -143,12 +143,12 @@ export function renderBattle(panel, ctx) {
     const total = inp.stages.length;
     for (const e of c.sim.events) {
       if (e.t === 'stage') {
-        const th = THEATRES[e.theatre];
+        const th = THEATERS[e.theater];
         foes = e.e.map(x => { const d = ENEMY_BY_ID[x.type]; return { name: d.name, short: d.short, arm: d.arm, size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, vet: x.vet || 0, color: FACTIONS[d.faction].color }; });
         pen = new Set(e.pen || []);
-        const envHere = env.kit && ENV_THEATRES.includes(e.theatre) ? env : null;
+        const envHere = env.kit && ENV_THEATERS.includes(e.theater) ? env : null;
         stage = { width: th.width, pL: new Array(th.width).fill(null), eL: new Array(th.width).fill(null), pQ: e.p.slice(), eQ: foes.map((_, i) => i) };
-        wrap.querySelector('.arena').className = 'arena th-' + e.theatre;
+        wrap.querySelector('.arena').className = 'arena th-' + e.theater;
         $('stg').textContent = `Stage ${e.i + 1}/${total} · ${th.name}${envHere ? ` · ${envHere.name}` : ''}`; $('rnd').textContent = ''; $('sup').textContent = '';
         drawLanes(); drawQueues();
         log(`<span class="lbl">Stage ${e.i + 1} · ${esc(th.name)}</span>${envHere ? ` ${envTag(inp.env)}` : ''}`, 'stagehead');
@@ -187,8 +187,8 @@ export function renderBattle(panel, ctx) {
         await banner('<div class="tc-big">Stalemate</div><div>The enemy holds its ground.</div>', 'bad', T.stall);
       } else if (e.t === 'stageEnd') {
         const [txt, cls] = STAGE_R[e.r];
-        const th = THEATRES[inp.stages[e.i].theatre];
-        const note = e.r === 'lost' && inp.stages[e.i].theatre === 'space' && e.i < total - 1 ? '<div>The sky is lost: the landing will be strafed, with no support.</div>' : '';
+        const th = THEATERS[inp.stages[e.i].theater];
+        const note = e.r === 'lost' && inp.stages[e.i].theater === 'space' && e.i < total - 1 ? '<div>The sky is lost: the landing will be strafed, with no support.</div>' : '';
         log(`<b class="${cls}">${esc(th.name)}: ${txt}</b>`);
         await banner(`<div class="kicker">${esc(th.name)}</div><div class="tc-big">${txt}</div>${note}`, cls, T.stageEnd);
       }
@@ -239,7 +239,7 @@ function afterAction(ctx) {
     salv.length ? `<section class="card"><h3>Recovered from the field</h3><div class="ilist">${salv.map(x => itemCard(x.item, { actions: fromLine(x) })).join('')}</div></section>` : '',
     lost.length ? `<section class="card"><h3>Lost with the unit</h3><div class="ilist">${lost.map(x => itemCard(x.item, { extra: 'lost', actions: fromLine(x) })).join('')}</div></section>` : '',
   ].join('');
-  const stages = cur.sim ? cur.sim.stages.map((s, i) => `<span class="chip th-${s.theatre}">${i + 1}. ${esc(THEATRES[s.theatre].name)}: <b class="${STAGE_R[s.result][1]}">${STAGE_R[s.result][0]}</b></span>`).join('') : '';
+  const stages = cur.sim ? cur.sim.stages.map((s, i) => `<span class="chip th-${s.theater}">${i + 1}. ${esc(THEATERS[s.theater].name)}: <b class="${STAGE_R[s.result][1]}">${STAGE_R[s.result][0]}</b></span>`).join('') : '';
 
   const box = el(`<div class="aar">
     <div class="aar-head ${cls}"><div class="kicker">After-action report · ${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div><div class="tc-big">${title}</div>${stages ? `<div class="chips">${stages}</div>` : ''}</div>
@@ -253,7 +253,7 @@ function afterAction(ctx) {
       ${gearHtml}
       ${rep.drops.length ? `<section class="card"><h3>Intelligence</h3><ul class="plain">${rep.drops.map(d => `<li>${drop(d)}</li>`).join('')}</ul></section>` : ''}
     </div>
-    <div class="row"><button class="primary" data-go="orders">Back to Orders</button><button data-go="forces">Forces</button>${got.length || salv.length ? '<button data-go="armoury">Armoury</button>' : ''}<button data-go="bridge">Bridge</button>${cur.sim ? '<button id="again">Watch again</button>' : ''}</div>
+    <div class="row"><button class="primary" data-go="orders">Back to Orders</button><button data-go="forces">Forces</button>${got.length || salv.length ? '<button data-go="armory">Armory</button>' : ''}<button data-go="bridge">Bridge</button>${cur.sim ? '<button id="again">Watch again</button>' : ''}</div>
   </div>`);
   box.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => ctx.go(b.dataset.go); });
   const again = box.querySelector('#again');

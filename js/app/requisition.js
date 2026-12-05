@@ -9,14 +9,14 @@ import { ARMS, ARM_ONE, token, cardKindLabel } from './parts.js';
 import { statLine } from './forces.js';
 import { itemCard, rarityOf } from './gear-ui.js';
 
-const GLYPH = { infantry: 'TK', fighter: 'TIE', armour: 'AT', hero: '★', gear: 'KIT' };
+const GLYPH = { infantry: 'TK', fighter: 'TIE', armor: 'AT', hero: '★', gear: 'KIT' };
 const KICKER = { ...ARMS, gear: 'Equipment' };
 
 export function renderRequisition(panel, ctx) {
   const s = G.state(), t = G.tier();
   const pack = (p) => {
     let why = '';
-    if (p.arm === 'gear') { if ((s.gear || []).length + (p.items || 0) > GEAR_MAX) why = 'Armoury full: issue or scrap gear'; else if (G.shownCredits() < p.price) why = 'Not enough credits'; }
+    if (p.arm === 'gear') { if ((s.gear || []).length + (p.items || 0) > GEAR_MAX) why = 'Armory full: issue or scrap gear'; else if (G.shownCredits() < p.price) why = 'Not enough credits'; }
     else if (!G.freeBerth(p.arm)) why = p.arm === 'hero' ? 'No free hero berth' : `No free ${ARM_ONE[p.arm]} berth`;
     else if (p.arm === 'hero' && s.heroes.length >= HEROES.length) why = 'Every officer already serves aboard';
     else if (G.shownCredits() < p.price) why = 'Not enough credits';
@@ -26,7 +26,7 @@ export function renderRequisition(panel, ctx) {
       <div class="kicker">${KICKER[p.arm] || ''}</div><h3>${esc(p.name)}</h3>
       <p class="small">${esc(p.desc)}</p>
       ${odds ? `<p class="small dim">Your hull can draw: ${esc(odds)}</p>` : ''}
-      ${p.arm === 'gear' ? `<p class="small dim">Only for arms you can use. No berth needed. Armoury stock ${(s.gear || []).length}/${GEAR_MAX}.</p>` : ''}
+      ${p.arm === 'gear' ? `<p class="small dim">Only for arms you can use. No berth needed. Armory stock ${(s.gear || []).length}/${GEAR_MAX}.</p>` : ''}
       <div class="spread"><b class="price">${credits(p.price)} cr</b><button class="primary" data-pack="${p.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Requisition'}</button></div>
     </div>`;
   };
@@ -47,7 +47,7 @@ function reveal(r, ctx) {
     const d = HERO_BY_ID[p.hero.id];
     face = `<div class="face rar-${d.rar}">${token('HERO', 'hero', 'xl')}<div class="kicker">${HERO_RARITY[d.rar].name} · ${d.canon ? 'Canon' : 'Original'}</div>
       <h2>${esc(d.name)}</h2><div class="dim">${esc(d.title)}</div>
-      <p class="small">${d.leads.length ? `Leads ${d.leads.map(a => ARMS[a]).join(', ')} (+${d.aura.atk}% attack, +${d.aura.armor} armour)` : 'Works alone'} · Solo ${d.solo.atk} atk / ${d.solo.hp} hp</p></div>`;
+      <p class="small">${d.leads.length ? `Leads ${d.leads.map(a => ARMS[a]).join(', ')} (+${d.aura.atk}% attack, +${d.aura.armor} armor)` : 'Works alone'} · Solo ${d.solo.atk} atk / ${d.solo.hp} hp</p></div>`;
   } else {
     const u = p.unit, d = UNIT_BY_ID[u.type], v = vetOf(u.xp);
     face = `<div class="face">${token(d.short, d.arm, 'xl')}<div class="kicker">${ARMS[d.arm]}${v ? ` · <span class="vet v${v}">${VET_NAMES[v]}</span>` : ''}</div>
@@ -65,15 +65,15 @@ function reveal(r, ctx) {
 const bonusHtml = (r) => (r.card ? `<div class="bonus"><div class="kicker">Also in the crate</div><b>${cardKindLabel(r.card) || 'Special Order'}: ${esc(r.card.name)}</b>
     <div class="small dim">${esc(r.card.planet)} · now in your Special Orders</div></div>` : '');
 
-// An Armoury Crate: three cards turn over one after another.
+// An Armory Crate: three cards turn over one after another.
 function revealGear(r, ctx) {
   const items = r.pulled.items || [];
-  const box = el(`<div class="box reveal wide"><div class="kicker">Armoury Crate</div>
+  const box = el(`<div class="box reveal wide"><div class="kicker">Armory Crate</div>
     <div class="gearreveal">${items.map((it, i) => `<div class="flip mini" style="transition-delay:${i * 350}ms"><div class="flip-in" style="transition-delay:${i * 350}ms"><div class="back">KIT</div>
       <div class="face" style="border-color:${rarityOf(it).color}">${itemCard(it)}</div></div></div>`).join('')}</div>
-    ${bonusHtml(r)}<p class="small dim">Now in the Armoury.</p><div class="row"><button id="arm">Open the Armoury</button><button class="primary" id="ok">Continue</button></div></div>`);
+    ${bonusHtml(r)}<p class="small dim">Now in the Armory.</p><div class="row"><button id="arm">Open the Armory</button><button class="primary" id="ok">Continue</button></div></div>`);
   box.querySelector('#ok').onclick = () => { closeModal(); ctx.render(); };
-  box.querySelector('#arm').onclick = () => { closeModal(); ctx.go('armoury'); };
+  box.querySelector('#arm').onclick = () => { closeModal(); ctx.go('armory'); };
   modal(box, true);
   requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll('.flip').forEach(f => f.classList.add('open'))));
 }

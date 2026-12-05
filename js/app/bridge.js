@@ -11,7 +11,7 @@ export function renderBridge(panel, { go }) {
   const proving = s.cards.find(c => c.kind === 'proving');
   const ready = s.units.filter(u => G.active(u) > 0).length;
 
-  const berthRow = ['infantry', 'fighter', 'armour', 'hero'].map(a =>
+  const berthRow = ['infantry', 'fighter', 'armor', 'hero'].map(a =>
     `<div class="berth"><span class="lbl">${ARMS[a]}</span><b>${used[a]}<span class="dim">/${cap[a]}</span></b></div>`).join('');
 
   const ladder = HULLS.map((h, i) => {

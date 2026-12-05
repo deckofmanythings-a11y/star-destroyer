@@ -47,7 +47,7 @@ export function renderFlagship(panel, ctx) {
     <div class="spread head"><div><div class="kicker">${esc(hull.name)}</div><div class="shipname-big">${esc(ship.name || '— unnamed —')}</div></div></div>
     <div class="summary card"><div class="record">
       <div><b>${b.infantry}</b><span>Platoon berths</span></div><div><b>${b.fighter}</b><span>Squadron berths</span></div>
-      <div><b>${b.armour}</b><span>Armour berths</span></div><div><b>${b.hero}</b><span>Hero berths</span></div>
+      <div><b>${b.armor}</b><span>Armor berths</span></div><div><b>${b.hero}</b><span>Hero berths</span></div>
       <div><b>${boardSize(ship)}</b><span>Missions on the board</span></div><div><b>${ship.tracks.turbo}</b><span>Orbital strikes</span></div>
       <div><b>${timerPct(ship)}%</b><span>Recovery time</span></div></div></div>
     ${maxed && next ? `<div class="banner red"><b>Every system is at its limit.</b> Sector Command has issued a Proving Action (a Severe mission paying double). It sits in your Special Orders until you win it; win it and you are given the ${esc(next.name)}, which you name.</div>` : ''}

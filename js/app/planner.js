@@ -6,7 +6,7 @@ import { el, esc, credits, toast } from './ui.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID } from '../data/enemies.js';
 import { HERO_BY_ID, HERO_RARITY, HERO_AURA_PER_LVL } from '../data/heroes.js';
-import { THEATRES, RETREAT, VET_NAMES, vetOf, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATRES } from '../data/combat.js';
+import { THEATERS, RETREAT, VET_NAMES, vetOf, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS } from '../data/combat.js';
 import { ENVIRONMENTS } from '../data/missions.js';
 import { gearMods } from '../data/gear.js';
 import { kitOf } from '../game/rules.js';
@@ -16,13 +16,13 @@ import { showBattle } from './battle-view.js';
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat }
 export function planMission(id) { if (!plan || plan.mission !== id) plan = { mission: id, units: [], solo: [], retreat: 'never' }; }
 
-const NEED = { infantry: 'infantry', fighter: 'starfighters', armour: 'armour', hero: 'a hero going alone' };
+const NEED = { infantry: 'infantry', fighter: 'starfighters', armor: 'armor', hero: 'a hero going alone' };
 
 export function renderPlanner(panel, ctx) {
   const m = plan && findMission(plan.mission);
   if (!m) { plan = null; ctx.go('orders'); return; }
   const now = G.now();
-  const arms = new Set(m.stages.flatMap(s => THEATRES[s.theatre].arms));
+  const arms = new Set(m.stages.flatMap(s => THEATERS[s.theater].arms));
   // Drop anything that is no longer valid (a unit destroyed, a hero wounded since the last render).
   plan.units = plan.units.filter(uid => { const u = G.unitById(uid); return u && arms.has(UNIT_BY_ID[u.type].arm) && G.active(u) > 0; });
   plan.solo = plan.solo.filter(h => { const x = G.heroByUid(h); return x && arms.has('hero') && x.woundedUntil <= now && !(x.unit && plan.units.includes(x.unit)); });
@@ -34,7 +34,7 @@ export function renderPlanner(panel, ctx) {
   let blocker = plan.units.length + plan.solo.length ? '' : 'Commit at least one unit.';
   // Hostile environment: infantry without the kit fight at a penalty in Ground and Objective stages.
   const envId = missionEnv(m), env = ENVIRONMENTS[envId] || ENVIRONMENTS.temperate;
-  const hostile = !!env.kit && m.stages.some(st => ENV_THEATRES.includes(st.theatre));
+  const hostile = !!env.kit && m.stages.some(st => ENV_THEATERS.includes(st.theater));
   const kitted = (u) => gearMods(kitOf(u)).envs.includes(envId);
   const envNote = (u) => {
     if (!hostile || !ENV_ARMS.includes(UNIT_BY_ID[u.type].arm)) return '';
@@ -43,21 +43,21 @@ export function renderPlanner(panel, ctx) {
   };
 
   const stageHtml = m.stages.map((st, i) => {
-    const th = THEATRES[st.theatre];
+    const th = THEATERS[st.theater];
     const line = [...chosen.filter(u => th.arms.includes(UNIT_BY_ID[u.type].arm)).map(u => ({ short: UNIT_BY_ID[u.type].short, arm: UNIT_BY_ID[u.type].arm, name: u.name })),
       ...(th.arms.includes('hero') ? soloHeroes.map(h => ({ short: 'HERO', arm: 'hero', name: HERO_BY_ID[h.id].name })) : [])];
     let warn = '';
     if (!th.arms.some(a => sent.has(a))) {
-      if (st.theatre === 'space' && i < last) warn = `<div class="warnbox">No starfighters: you will concede the sky. Your landing comes under fire, with no air or orbital support.</div>`;
+      if (st.theater === 'space' && i < last) warn = `<div class="warnbox">No starfighters: you will concede the sky. Your landing comes under fire, with no air or orbital support.</div>`;
       else { const why = `You need ${th.arms.map(a => NEED[a]).join(' or ')} for the ${th.name}.`; warn = `<div class="warnbox bad">${esc(why)}</div>`; if (!blocker) blocker = why; }
     }
     const lanes = line.slice(0, th.width), res = line.slice(th.width);
-    return `<div class="card stagecard th-${st.theatre}">
+    return `<div class="card stagecard th-${st.theater}">
       <div class="spread"><h3>${i + 1}. ${esc(th.name)}</h3><span class="small dim">${th.width} lanes · ${th.arms.map(a => ARM_WORD[a]).join(', ')}</span></div>
       <div class="enemies">${st.enemies.map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
       <div class="small lineup"><span class="lbl">Your lanes</span> ${lanes.map(x => token(x.short, x.arm, 'sm', '') + ' ' + esc(x.name)).join(', ') || '<span class="dim">none</span>'}
       ${res.length ? `<br><span class="lbl">Reserves</span> ${res.map(x => esc(x.name)).join(', ')}` : ''}</div>
-      ${hostile && ENV_THEATRES.includes(st.theatre) ? `<div class="small envline">${envTag(envId)} Infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack.</div>` : ''}
+      ${hostile && ENV_THEATERS.includes(st.theater) ? `<div class="small envline">${envTag(envId)} Infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack.</div>` : ''}
       ${i > 0 ? '<div class="small dim">Only units that survive the earlier stages fight here.</div>' : ''}
       ${warn}
     </div>`;
@@ -66,7 +66,7 @@ export function renderPlanner(panel, ctx) {
   const unitRow = (u) => {
     const s = unitStatus(u), d = s.def, sel = plan.units.includes(u.uid), lead = G.leaderOf(u.uid);
     const ld = lead ? HERO_BY_ID[lead.id] : null;
-    const leadTxt = ld ? (lead.woundedUntil > now ? `<span class="warn">${esc(ld.name)} is in the medbay and stays aboard</span>` : `Led by <b>${esc(ld.name)}</b> (+${ld.aura.atk + HERO_AURA_PER_LVL * vetOf(lead.xp)}% atk, +${ld.aura.armor} armour), goes along`) : '';
+    const leadTxt = ld ? (lead.woundedUntil > now ? `<span class="warn">${esc(ld.name)} is in the medbay and stays aboard</span>` : `Led by <b>${esc(ld.name)}</b> (+${ld.aura.atk + HERO_AURA_PER_LVL * vetOf(lead.xp)}% atk, +${ld.aura.armor} armor), goes along`) : '';
     const off = s.fit < 1;
     return `<div class="urow ${sel ? 'sel' : ''} ${off ? 'off' : ''}" data-u="${esc(u.uid)}" ${off ? '' : 'role="button" tabindex="0"'}>
       ${token(d.short, d.arm)}<div class="grow"><b>${esc(u.name)}</b> <span class="small dim">${esc(d.name)}</span>
@@ -90,7 +90,7 @@ export function renderPlanner(panel, ctx) {
       const why = h.woundedUntil > now ? `In the medbay, back in ${countdown(h.woundedUntil)}` : led ? `Leading ${esc(G.unitById(h.unit).name)} on this mission` : '';
       return `<div class="urow ${sel ? 'sel' : ''} ${why ? 'off' : ''}" data-h="${esc(h.uid)}" ${why ? '' : 'role="button" tabindex="0"'}>${token('HERO', 'hero')}
         <div class="grow"><b>${esc(d.name)}</b> <span class="small dim">${HERO_RARITY[d.rar].name} · Level ${vetOf(h.xp)}</span>
-        <div class="small">Solo: ${d.solo.atk} atk · ${d.solo.armor} armour · ${d.solo.hp} hp · ${d.solo.spd} speed</div>${why ? `<div class="small warn">${why}</div>` : ''}</div><span class="pick">${sel ? '✓' : '+'}</span></div>`;
+        <div class="small">Solo: ${d.solo.atk} atk · ${d.solo.armor} armor · ${d.solo.hp} hp · ${d.solo.spd} speed</div>${why ? `<div class="small warn">${why}</div>` : ''}</div><span class="pick">${sel ? '✓' : '+'}</span></div>`;
     }).join('');
     heroHtml = `<div class="armgroup"><div class="armhead arm-hero">Heroes going alone</div>
       <div class="small dim">A hero leading a unit you send goes with it automatically. Solo heroes take the field after your units, and can die.</div>
@@ -102,7 +102,7 @@ export function renderPlanner(panel, ctx) {
     <div class="spread head"><div>${kind ? `<div class="kicker">${kind}</div>` : ''}<h2>${esc(m.name)}</h2>
       <div class="small">${esc(m.planet)} ${envTag(envId)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr · <b>${m.xp}</b> xp</div>
       <p class="flav">${esc(m.text)}</p></div><button id="back">← Orders</button></div>
-    ${hostile ? `<div class="warnbox envbox" style="--c:${env.color}"><b>${esc(env.name)} world.</b> In the Ground and Objective stages, infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armour and starfighters are not affected. Issue kits on the Forces screen or in the Armoury.${(() => { const bare = chosen.filter(u => ENV_ARMS.includes(UNIT_BY_ID[u.type].arm) && !kitted(u)); return bare.length ? `<br>Without a kit: <b>${bare.map(u => esc(u.name)).join(', ')}</b>.` : ''; })()}</div>` : ''}
+    ${hostile ? `<div class="warnbox envbox" style="--c:${env.color}"><b>${esc(env.name)} world.</b> In the Ground and Objective stages, infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armor and starfighters are not affected. Issue kits on the Forces screen or in the Armory.${(() => { const bare = chosen.filter(u => ENV_ARMS.includes(UNIT_BY_ID[u.type].arm) && !kitted(u)); return bare.length ? `<br>Without a kit: <b>${bare.map(u => esc(u.name)).join(', ')}</b>.` : ''; })()}</div>` : ''}
     <div class="stages">${stageHtml}</div>
     <div class="planner-cols">
       <section class="card"><h3>Available forces</h3>${pool}${heroHtml}</section>

@@ -4,7 +4,7 @@ import { simulate } from '../js/engine/battle.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULL_BY_ID, TRACKS, berths, allTracksMaxed, trackCost } from '../js/data/hulls.js';
 import { PACKS, START_CREDITS, BOARD_MS } from '../js/data/economy.js';
-import { THEATRES, ENV_PENALTY_PCT } from '../js/data/combat.js';
+import { THEATERS, ENV_PENALTY_PCT } from '../js/data/combat.js';
 import { ITEM_BY_ID, RARITY_ORDER, RARITY_BY_ID, gearMods, itemMods } from '../js/data/gear.js';
 import { aftermath } from '../js/engine/aftermath.js';
 import { createRng } from '../js/engine/rng.js';
@@ -31,7 +31,7 @@ R.rename(g, u0.uid, "Vader's Fist"); ok(u0.name === "Vader's Fist", 'rename');
 throws(() => R.rename(g, u0.uid, '<b>'), 'bad name');
 
 // mission validation
-const sweep = () => g.board.offers.find(o => o.stages.every(s => THEATRES[s.theatre].arms.includes('infantry')));
+const sweep = () => g.board.offers.find(o => o.stages.every(s => THEATERS[s.theater].arms.includes('infantry')));
 throws(() => R.runMission(g, { mission: 'nope', units: [u0.uid] }, now), 'unknown mission');
 throws(() => R.runMission(g, { mission: g.board.offers[0].id, units: [] }, now), 'empty force');
 
@@ -45,14 +45,14 @@ for (let step = 0; step < 900 && promos < 2; step++) {
   if (g.needShipName) { throws(() => R.nameShip(g, g.pastShips[0].name), 'reused ship name'); R.nameShip(g, 'Ship ' + (promos + 1)); promos++; continue; }
   for (const t of TRACKS) if (g.ship.tracks[t.id] < HULL_BY_ID[g.ship.hull].trackMax) R.upgrade(g, t.id);
   const cap = berths(g.ship), used = R.berthsUsed(g);
-  for (const [arm, type] of [['infantry', 'stormtrooper'], ['fighter', 'tie_ln'], ['armour', 'at_st']]) for (let n = used[arm]; n < cap[arm]; n++) R.recruit(g, type);
+  for (const [arm, type] of [['infantry', 'stormtrooper'], ['fighter', 'tie_ln'], ['armor', 'at_st']]) for (let n = used[arm]; n < cap[arm]; n++) R.recruit(g, type);
   if (R.freeBerth(g, 'hero') && step % 5 === 0) { try { R.openPack(g, 'command'); } catch (e) { ok(e instanceof R.GameError, 'pack error type'); } }
   for (const u of g.units) if (u.str < UNIT_BY_ID[u.type].size) R.reinforce(g, u.uid, now);
   for (const h of g.heroes) if (!h.unit) { const host = inf().find(u => !R.leaderOf(g, u.uid)); try { if (host && step % 2) R.assignHero(g, h.uid, host.uid); } catch (e) { ok(e instanceof R.GameError, 'assign error type'); } }
   now += 60 * 60000; R.upkeep(g, now);
   const offer = g.cards.find(c => c.kind === 'proving') || g.cards[0] || g.board.offers[0];
   if (!offer) { R.newOrders(g, now); continue; }
-  const arms = new Set(offer.stages.flatMap(s => THEATRES[s.theatre].arms));
+  const arms = new Set(offer.stages.flatMap(s => THEATERS[s.theater].arms));
   const units = g.units.filter(u => arms.has(UNIT_BY_ID[u.type].arm) && R.active(u, now) > 0).map(u => u.uid);
   const solo = arms.has('hero') ? g.heroes.filter(h => h.woundedUntil <= now && !(h.unit && units.includes(h.unit))).map(h => h.uid) : [];
   let m;
@@ -64,7 +64,7 @@ for (let step = 0; step < 900 && promos < 2; step++) {
   for (const h of g.heroes) ok(!h.unit || R.unitById(g, h.unit), 'leader points at a living unit');
   ok(new Set(g.heroes.map(h => h.id)).size === g.heroes.length, 'no duplicate heroes');
   const c = berths(g.ship), n = R.berthsUsed(g);
-  ok(n.infantry <= c.infantry && n.fighter <= c.fighter && n.armour <= c.armour && n.hero <= c.hero, 'within berths');
+  ok(n.infantry <= c.infantry && n.fighter <= c.fighter && n.armor <= c.armor && n.hero <= c.hero, 'within berths');
 }
 ok(promos === 2, `climbed two hulls (got ${promos})`);
 ok(g.ship.hull === 'victory' && g.pastShips.length === 2, 'now commanding a Victory');
@@ -80,7 +80,7 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
   const rng = createRng(77);
   const mk = (base, rarity = 'standard', affixes = []) => { const it = { uid: 'g' + g.nextId++, base, rarity, affixes }; g.gear.push(it); return it; };
   for (let n = 0; n < 400; n++) {
-    const arm = ['infantry', 'fighter', 'armour', 'hero'][n % 4], it = R.rollItem(g, rng, { arm, floor: n % 3 ? 'standard' : 'prototype', boost: 150 });
+    const arm = ['infantry', 'fighter', 'armor', 'hero'][n % 4], it = R.rollItem(g, rng, { arm, floor: n % 3 ? 'standard' : 'prototype', boost: 150 });
     const b = ITEM_BY_ID[it.base], r = RARITY_BY_ID[it.rarity];
     ok(b && b.arm === arm && it.affixes.length === r.affixes && (!b.rarity || b.rarity === it.rarity) && (n % 3 || RARITY_ORDER.indexOf(it.rarity) >= 2), 'rolled item valid ' + JSON.stringify(it));
     ok(new Set(it.affixes.map(a => a.id)).size === it.affixes.length, 'no duplicate affixes');
@@ -104,8 +104,8 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
   const cr = g.credits, sc = R.scrap(g, [e11.uid, cannons.uid, 'nope']); ok(sc.scrapped === 2 && g.credits === cr + 30 && !g.gear.includes(e11), 'scrap');
   throws(() => R.scrap(g, ['nope']), 'scrap nothing');
 
-  // Engine: gear changes the fight, the environment penalises infantry without the kit, and it all stays deterministic.
-  const stage = { theatre: 'objective', enemies: [{ type: 'pla_militia', vet: 0 }] };
+  // Engine: gear changes the fight, the environment penalizes infantry without the kit, and it all stays deterministic.
+  const stage = { theater: 'objective', enemies: [{ type: 'pla_militia', vet: 0 }] };
   let seed = 4242;
   const run = (gear, env) => simulate({ engineVersion: 2, seed, env, stages: [stage], force: [{ uid: 'a', type: 'stormtrooper', name: 'A', alive: 10, vet: 0, gear, hero: null }], ship: { turbo: 0 }, retreat: 'never' });
   const plain = run([], 'temperate'), cold = run([], 'arctic'), kitted = run([snow], 'arctic'), armed = run([t21], 'temperate');
@@ -119,7 +119,7 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
   // Survival gear: fewer permanent losses over many seeds.
   let d0 = 0, d1 = 0; const bacta = mk('bacta', 'relic');
   for (let seed = 1; seed <= 300; seed++) for (const [gear, add] of [[[], (n) => { d0 += n; }], [[bacta], (n) => { d1 += n; }]]) {
-    const inp = { engineVersion: 2, seed, env: 'temperate', stages: [{ theatre: 'objective', enemies: [{ type: 'reb_commandos', vet: 2 }, { type: 'reb_commandos', vet: 2 }] }], force: [{ uid: 'a', type: 'stormtrooper', name: 'A', alive: 10, vet: 0, gear, hero: null }], ship: { turbo: 0 }, retreat: 'never' };
+    const inp = { engineVersion: 2, seed, env: 'temperate', stages: [{ theater: 'objective', enemies: [{ type: 'reb_commandos', vet: 2 }, { type: 'reb_commandos', vet: 2 }] }], force: [{ uid: 'a', type: 'stormtrooper', name: 'A', alive: 10, vet: 0, gear, hero: null }], ship: { turbo: 0 }, retreat: 'never' };
     add(aftermath(inp, simulate(inp)).units[0].dead);
   }
   ok(d1 < d0 * 0.85, `bacta saves lives (${d0} -> ${d1})`);
@@ -132,11 +132,11 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
     const strong = n % 2 === 0;
     if (strong) { h.units[1].xp = 1500; h.units[1].gear = { weapon: { uid: 'x3', base: 't21', rarity: 'relic', affixes: [] } }; }
     h.board.offers = [{ id: 'mm', tpl: 'sweep', name: 'T', text: '', planet: 'Lothal', faction: 'rebels', diff: 3, credits: 10, xp: 10, threat: 100,
-      stages: [{ theatre: 'objective', enemies: strong ? [{ type: 'reb_troopers', vet: 0 }] : [{ type: 'reb_commandos', vet: 4 }, { type: 'reb_commandos', vet: 4 }, { type: 'reb_commandos', vet: 4 }] }] }];
+      stages: [{ theater: 'objective', enemies: strong ? [{ type: 'reb_troopers', vet: 0 }] : [{ type: 'reb_commandos', vet: 4 }, { type: 'reb_commandos', vet: 4 }, { type: 'reb_commandos', vet: 4 }] }] }];
     const m = R.runMission(h, { mission: 'mm', units: strong ? [u.uid, h.units[1].uid] : [u.uid], retreat: 'never' }, now);
     if (R.unitById(h, u.uid)) continue;                      // the lone trooper survived this one
     const back = h.gear.filter(i => i.uid === 'x1' || i.uid === 'x2').length;
-    ok(m.report.salvaged.length === back && m.report.gearLost.filter(l => l.from === u.name).length === 2 - back, 'report matches the Armoury');
+    ok(m.report.salvaged.length === back && m.report.gearLost.filter(l => l.from === u.name).length === 2 - back, 'report matches the Armory');
     if (m.report.result === 'win') { lost += 2 - back; saved += back; } else { lostOnLoss += 2 - back; savedOnLoss += back; }
   }
   ok(savedOnLoss === 0 && lostOnLoss > 0, 'nothing is salvaged from a lost mission');

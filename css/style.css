@@ -3,7 +3,7 @@
   --bg: #07090c; --panel: #10141a; --panel2: #171d25; --line: #2a3542; --line2: #3a4756; --text: #e8eef4; --dim: #8a97a6;
   --red: #c8102e; --red2: #e0263f; --blue: #8fc7ff; --steel: #5d6b7a;
   --good: #5ad08a; --warn: #f0c04a; --bad: #ff5468;
-  --a-infantry: #e6ecf2; --a-fighter: #8fc7ff; --a-armour: #c9a25a; --a-hero: #ff3550; --a-gear: #b26bff;
+  --a-infantry: #e6ecf2; --a-fighter: #8fc7ff; --a-armor: #c9a25a; --a-hero: #ff3550; --a-gear: #b26bff;
   --cut: 12px;
 }
 * { box-sizing: border-box; }
@@ -79,11 +79,11 @@ table.rep { width: 100%; border-collapse: collapse; } table.rep td, table.rep th
 table.rep th { font: 600 11px Rajdhani, sans-serif; letter-spacing: .15em; text-transform: uppercase; color: var(--dim); }
 .chips { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .chip { font: 600 12px Rajdhani, sans-serif; letter-spacing: .08em; text-transform: uppercase; padding: 2px 8px; background: #0a0d12; border: 1px solid var(--line2); border-left: 3px solid var(--steel); }
-.chip.th-space { border-left-color: var(--a-fighter); } .chip.th-ground { border-left-color: var(--a-armour); }
+.chip.th-space { border-left-color: var(--a-fighter); } .chip.th-ground { border-left-color: var(--a-armor); }
 .chip.th-objective { border-left-color: var(--a-infantry); } .chip.th-covert { border-left-color: var(--a-hero); }
 .arrow { color: var(--dim); }
 
-/* Unit tokens: the short code in an angled plate, coloured by arm. */
+/* Unit tokens: the short code in an angled plate, colored by arm. */
 .tok { --a: var(--steel); display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 46px; height: 28px; padding: 0 7px;
   font: 700 14px Rajdhani, sans-serif; letter-spacing: .1em; color: var(--a); white-space: nowrap;
   background: linear-gradient(135deg, color-mix(in srgb, var(--a) 26%, #07090c), color-mix(in srgb, var(--a) 6%, #07090c));
@@ -92,7 +92,7 @@ table.rep th { font: 600 11px Rajdhani, sans-serif; letter-spacing: .15em; text-
 .tok.sm { min-width: 34px; height: 20px; font-size: 11px; padding: 0 5px; vertical-align: middle; }
 .tok.lg { min-width: 58px; height: 38px; font-size: 17px; }
 .tok.xl { min-width: 120px; height: 72px; font-size: 32px; letter-spacing: .14em; margin-bottom: 10px; }
-.arm-infantry { --a: var(--a-infantry); } .arm-fighter { --a: var(--a-fighter); } .arm-armour { --a: var(--a-armour); } .arm-hero { --a: var(--a-hero); } .arm-gear { --a: var(--a-gear); }
+.arm-infantry { --a: var(--a-infantry); } .arm-fighter { --a: var(--a-fighter); } .arm-armor { --a: var(--a-armor); } .arm-hero { --a: var(--a-hero); } .arm-gear { --a: var(--a-gear); }
 .tok.arm-enemy { --a: var(--c); }
 
 .pips { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0 3px; }
@@ -145,7 +145,7 @@ ol.ladder { list-style: none; padding: 0; margin: 0; }
 /* Planner */
 .stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .stagecard { border-top: 2px solid var(--steel); }
-.stagecard.th-space { border-top-color: var(--a-fighter); } .stagecard.th-ground { border-top-color: var(--a-armour); } .stagecard.th-objective { border-top-color: var(--a-infantry); } .stagecard.th-covert { border-top-color: var(--a-hero); }
+.stagecard.th-space { border-top-color: var(--a-fighter); } .stagecard.th-ground { border-top-color: var(--a-armor); } .stagecard.th-objective { border-top-color: var(--a-infantry); } .stagecard.th-covert { border-top-color: var(--a-hero); }
 .enemies { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .erow { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .lineup { background: #0a0d12; padding: 6px 8px; margin-bottom: 4px; line-height: 1.9; }
@@ -326,8 +326,8 @@ b.us { color: var(--blue); } b.them { color: #ff9aa8; }
 .penb { font: 700 10px Rajdhani, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #1a1205; background: var(--warn); padding: 0 4px; align-self: flex-start; white-space: nowrap; }
 .ucard.pen { box-shadow: inset 0 0 0 1px rgba(240,192,74,.55); }
 .ucard.pen .bar > i { background: var(--warn); }
-.armoury .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.armoury .filters .seg button { padding: 5px 9px; font-size: 12px; }
+.armory .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.armory .filters .seg button { padding: 5px 9px; font-size: 12px; }
 .arm-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
 .roster { position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; overflow-x: hidden; }
 .rrow { padding: 6px; margin-bottom: 6px; background: #0b0f14; border: 1px solid transparent; border-left: 2px solid var(--line); transition: border-color .12s, background .12s, opacity .12s; }

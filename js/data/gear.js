@@ -9,14 +9,14 @@
 //   vs        { arm: +% attack against it }  support  +% air-strike strength (fighters, after a won space battle)
 //   survival  -points off the chance a member put out of action is lost for good
 //   xpPct     +% experience from missions
-//   env       an environment this kit is made for (armour slot, infantry only): no penalty there
+//   env       an environment this kit is made for (armor slot, infantry only): no penalty there
 export const GEAR_SLOTS = ['weapon', 'armor', 'device'];
 // What each slot is called on each arm.
 export const SLOT_NAMES = {
-  infantry: { weapon: 'Weapons', armor: 'Armour', device: 'Device' },
+  infantry: { weapon: 'Weapons', armor: 'Armor', device: 'Device' },
   fighter: { weapon: 'Ordnance', armor: 'Hull', device: 'Systems' },
-  armour: { weapon: 'Main guns', armor: 'Plating', device: 'Systems' },
-  hero: { weapon: 'Weapon', armor: 'Armour', device: 'Device' },
+  armor: { weapon: 'Main guns', armor: 'Plating', device: 'Systems' },
+  hero: { weapon: 'Weapon', armor: 'Armor', device: 'Device' },
 };
 
 // weight = drop weight per 1000 unboosted rolls. affixes = how many it rolls; tier = index into affix values.
@@ -37,14 +37,14 @@ export const ITEMS = [
   { id: 'dlt19', slot: 'weapon', arm: 'infantry', name: 'DLT-19 Heavy Blasters', mods: { atkPct: 3, vs: { infantry: 14 } }, desc: 'Sustained fire that pins infantry down.' },
   { id: 't21', slot: 'weapon', arm: 'infantry', name: 'T-21 Light Repeaters', mods: { atkPct: 10, spd: -1 }, desc: 'Hits hard, slow to bring to bear.' },
   { id: 'e11s', slot: 'weapon', arm: 'infantry', name: 'E-11s Sniper Rifles', mods: { atkPct: 2, spd: 2 }, desc: 'Marksmen fire first.' },
-  { id: 'plx1', slot: 'weapon', arm: 'infantry', name: 'PLX-1 Missile Launchers', mods: { vs: { armour: 35, structure: 30 } }, desc: 'A launcher in every squad. Bad news for vehicles and turrets.' },
+  { id: 'plx1', slot: 'weapon', arm: 'infantry', name: 'PLX-1 Missile Launchers', mods: { vs: { armor: 35, structure: 30 } }, desc: 'A launcher in every squad. Bad news for vehicles and turrets.' },
   { id: 'd72w', slot: 'weapon', arm: 'infantry', name: 'D-72w Incinerators', mods: { vs: { infantry: 20, structure: 16 } }, desc: 'Flame troopers clear rooms and bunkers.' },
 
-  // ---- Infantry armour (standard, then environment kits) ----
+  // ---- Infantry armor (standard, then environment kits) ----
   { id: 'plastoid', slot: 'armor', arm: 'infantry', name: 'Reinforced Plastoid', mods: { armor: 8 }, desc: 'Thicker plates over the standard shell.' },
   { id: 'assault_plate', slot: 'armor', arm: 'infantry', name: 'Heavy Assault Plate', mods: { armor: 14, spd: -1 }, desc: 'Heavier, slower, harder to kill.' },
-  { id: 'recon_shell', slot: 'armor', arm: 'infantry', name: 'Recon Shell', mods: { armor: 3, spd: 1 }, desc: 'Cut-down armour for moving fast.' },
-  { id: 'kit_arctic', slot: 'armor', arm: 'infantry', env: 'arctic', name: 'Snowtrooper Cold-Assault Kit', mods: { armor: 5 }, desc: 'Heated suits, insulated kama, polarised snow goggles.' },
+  { id: 'recon_shell', slot: 'armor', arm: 'infantry', name: 'Recon Shell', mods: { armor: 3, spd: 1 }, desc: 'Cut-down armor for moving fast.' },
+  { id: 'kit_arctic', slot: 'armor', arm: 'infantry', env: 'arctic', name: 'Snowtrooper Cold-Assault Kit', mods: { armor: 5 }, desc: 'Heated suits, insulated kama, polarized snow goggles.' },
   { id: 'kit_desert', slot: 'armor', arm: 'infantry', env: 'desert', name: 'Sandtrooper Desert Kit', mods: { armor: 5 }, desc: 'Cooling units, sand filters and survival packs.' },
   { id: 'kit_tropical', slot: 'armor', arm: 'infantry', env: 'tropical', name: 'Shoretrooper Coastal Kit', mods: { armor: 5 }, desc: 'Sealed against salt, heat and humidity.' },
   { id: 'kit_volcanic', slot: 'armor', arm: 'infantry', env: 'volcanic', name: 'Magma Trooper Kit', mods: { armor: 6 }, desc: 'Heat-resistant plating and rebreathers for worlds on fire.' },
@@ -71,15 +71,15 @@ export const ITEMS = [
   { id: 'jammers', slot: 'device', arm: 'fighter', name: 'Sensor Jammers', mods: { armor: 6, spd: 1 }, desc: 'Harder to lock on to.' },
   { id: 'ejection', slot: 'device', arm: 'fighter', name: 'Ejection Systems', mods: { survival: 20 }, desc: 'Pilots come home even when the craft does not.' },
 
-  // ---- Armour ----
-  { id: 'heavy_lasers', slot: 'weapon', arm: 'armour', name: 'Heavy Laser Cannons', mods: { atkPct: 8 }, desc: 'Uprated chin guns.' },
-  { id: 'grenade_launchers', slot: 'weapon', arm: 'armour', name: 'Concussion Grenade Launchers', mods: { vs: { infantry: 30 } }, desc: 'Scatters infantry in the open.' },
-  { id: 'siege_cannons', slot: 'weapon', arm: 'armour', name: 'Siege Cannons', mods: { vs: { structure: 40, armour: 20 } }, desc: 'For walls, bunkers and other walkers.' },
-  { id: 'durasteel', slot: 'armor', arm: 'armour', name: 'Reinforced Durasteel Plating', mods: { armor: 12 }, desc: 'Shrugs off small-arms fire entirely.' },
-  { id: 'ablative', slot: 'armor', arm: 'armour', name: 'Ablative Plating', mods: { hpPct: 15 }, desc: 'Burns away so the hull does not.' },
-  { id: 'adv_sensors', slot: 'device', arm: 'armour', name: 'Advanced Targeting Sensors', mods: { atkPct: 6 }, desc: 'Sees through smoke, dust and snow.' },
-  { id: 'actuators', slot: 'device', arm: 'armour', name: 'Tuned Drive Actuators', mods: { spd: 2 }, desc: 'Faster off the landing barge.' },
-  { id: 'repair_droids', slot: 'device', arm: 'armour', name: 'Field Repair Droids', mods: { survival: 20 }, desc: 'Wrecks get dragged back and rebuilt.' },
+  // ---- Armor ----
+  { id: 'heavy_lasers', slot: 'weapon', arm: 'armor', name: 'Heavy Laser Cannons', mods: { atkPct: 8 }, desc: 'Uprated chin guns.' },
+  { id: 'grenade_launchers', slot: 'weapon', arm: 'armor', name: 'Concussion Grenade Launchers', mods: { vs: { infantry: 30 } }, desc: 'Scatters infantry in the open.' },
+  { id: 'siege_cannons', slot: 'weapon', arm: 'armor', name: 'Siege Cannons', mods: { vs: { structure: 40, armor: 20 } }, desc: 'For walls, bunkers and other walkers.' },
+  { id: 'durasteel', slot: 'armor', arm: 'armor', name: 'Reinforced Durasteel Plating', mods: { armor: 12 }, desc: 'Shrugs off small-arms fire entirely.' },
+  { id: 'ablative', slot: 'armor', arm: 'armor', name: 'Ablative Plating', mods: { hpPct: 15 }, desc: 'Burns away so the hull does not.' },
+  { id: 'adv_sensors', slot: 'device', arm: 'armor', name: 'Advanced Targeting Sensors', mods: { atkPct: 6 }, desc: 'Sees through smoke, dust and snow.' },
+  { id: 'actuators', slot: 'device', arm: 'armor', name: 'Tuned Drive Actuators', mods: { spd: 2 }, desc: 'Faster off the landing barge.' },
+  { id: 'repair_droids', slot: 'device', arm: 'armor', name: 'Field Repair Droids', mods: { survival: 20 }, desc: 'Wrecks get dragged back and rebuilt.' },
 
   // ---- Heroes ----
   { id: 'custom_blaster', slot: 'weapon', arm: 'hero', name: 'Custom Blaster', mods: { atkPct: 10 }, desc: 'Hand-tuned, and illegal for anyone of lower rank.' },
@@ -99,9 +99,9 @@ export const ITEM_BY_ID = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 export const AFFIXES = [
   { id: 'overcharged', name: 'Overcharged', slots: ['weapon'], key: 'atkPct', values: [4, 7, 11] },
   { id: 'quickdraw', name: 'Quick-Draw', slots: ['weapon'], key: 'spd', values: [1, 1, 2] },
-  { id: 'anti_personnel', name: 'Anti-Personnel', slots: ['weapon'], arms: ['infantry', 'armour', 'hero'], key: 'vs', vs: 'infantry', values: [8, 12, 18] },
-  { id: 'armour_piercing', name: 'Armour-Piercing', slots: ['weapon'], arms: ['infantry', 'armour'], key: 'vs', vs: 'armour', values: [12, 18, 28] },
-  { id: 'breaching', name: 'Breaching', slots: ['weapon'], arms: ['infantry', 'armour'], key: 'vs', vs: 'structure', values: [12, 18, 28] },
+  { id: 'anti_personnel', name: 'Anti-Personnel', slots: ['weapon'], arms: ['infantry', 'armor', 'hero'], key: 'vs', vs: 'infantry', values: [8, 12, 18] },
+  { id: 'armor_piercing', name: 'Armor-Piercing', slots: ['weapon'], arms: ['infantry', 'armor'], key: 'vs', vs: 'armor', values: [12, 18, 28] },
+  { id: 'breaching', name: 'Breaching', slots: ['weapon'], arms: ['infantry', 'armor'], key: 'vs', vs: 'structure', values: [12, 18, 28] },
   { id: 'dogfighter', name: 'Dogfighter', slots: ['weapon'], arms: ['fighter'], key: 'vs', vs: 'fighter', values: [8, 12, 18] },
   { id: 'ship_killer', name: 'Ship-Killer', slots: ['weapon'], arms: ['fighter'], key: 'vs', vs: 'capital', values: [12, 18, 28] },
   { id: 'reinforced', name: 'Reinforced', slots: ['armor'], key: 'armor', values: [3, 5, 8] },

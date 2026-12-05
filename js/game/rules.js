@@ -8,7 +8,7 @@
 //   needShipName,                  true after a promotion until the new flagship is named
 //   units:  [{ uid, type, name, xp, str, out: [ms...], gear }]   str = members on the roll; out = return times of those recovering / in transit
 //   heroes: [{ uid, id, xp, woundedUntil, unit, gear }]          unit = uid of the unit they lead, or null
-//   gear:   [item]                 the Armoury: equipment not issued to anyone. item = { uid, base, rarity, affixes } (data/gear.js)
+//   gear:   [item]                 the Armory: equipment not issued to anyone. item = { uid, base, rarity, affixes } (data/gear.js)
 //                                  unit.gear / hero.gear = { weapon?, armor?, device? }, each an item. It is lost with them.
 //   board: { until, offers: [mission] }, cards: [mission],   mission = genMission() + { id, kind?, arc?, step? }
 //   arcs: { [arcId]: { step, done } }, log: [...], memorial: [...], stats: {...}, nextId,
@@ -21,7 +21,7 @@ import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
 import { UNITS, UNIT_BY_ID, NAMES } from '../data/units.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
 import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, berths, boardSize, timerPct, allTracksMaxed } from '../data/hulls.js';
-import { THEATRES, RETREAT, VET_XP, vetOf } from '../data/combat.js';
+import { THEATERS, RETREAT, VET_XP, vetOf } from '../data/combat.js';
 import { ARCS, ARC_BY_ID, envOf } from '../data/missions.js';
 import { GEAR_SLOTS, RARITIES, RARITY_BY_ID, RARITY_ORDER, ITEMS, ITEM_BY_ID, AFFIXES, gearMods, itemName, itemScore } from '../data/gear.js';
 import * as E from '../data/economy.js';
@@ -37,7 +37,7 @@ export const active = (u, now) => Math.max(0, u.str - u.out.filter(t => t > now)
 export const leaderOf = (g, uid) => g.heroes.find(h => h.unit === uid) || null;
 export const tier = (g) => hullIndex(g.ship.hull);
 export function berthsUsed(g) {
-  const n = { infantry: 0, fighter: 0, armour: 0, hero: g.heroes.length };
+  const n = { infantry: 0, fighter: 0, armor: 0, hero: g.heroes.length };
   for (const u of g.units) n[UNIT_BY_ID[u.type].arm]++;
   return n;
 }
@@ -66,7 +66,7 @@ export function canEquip(item, owner) {
 // The arms this Captain can use gear for right now.
 export function gearArms(g) {
   const cap = berths(g.ship), arms = ['infantry', 'fighter'];
-  if (cap.armour > 0) arms.push('armour');
+  if (cap.armor > 0) arms.push('armor');
   if (g.heroes.length) arms.push('hero');
   return arms;
 }
@@ -210,9 +210,9 @@ export function rollItem(g, rng, o) {
   return { uid: 'g' + g.nextId++, base: base.id, rarity: rar.id, affixes };
 }
 
-// Issue an item from the Armoury to a unit or hero. Whatever was in that slot goes back to the Armoury.
+// Issue an item from the Armory to a unit or hero. Whatever was in that slot goes back to the Armory.
 export function equip(g, itemUid, ownerUid) {
-  const i = g.gear.findIndex(x => x.uid === itemUid); if (i < 0) fail('That item is not in the Armoury.');
+  const i = g.gear.findIndex(x => x.uid === itemUid); if (i < 0) fail('That item is not in the Armory.');
   const owner = ownerByUid(g, ownerUid); if (!owner) fail('No such unit or officer.');
   const item = g.gear[i], base = ITEM_BY_ID[item.base];
   if (!canEquip(item, owner)) fail(base.force && base.arm === ownerArm(owner) ? `Only a Force user can carry ${base.name}.` : `${ownerName(owner)} cannot use ${base.name}.`);
@@ -230,7 +230,7 @@ export function unequip(g, ownerUid, slot) {
   return {};
 }
 
-// Fill each slot with the best item in the Armoury if it beats what is issued. Environment kits are left to you.
+// Fill each slot with the best item in the Armory if it beats what is issued. Environment kits are left to you.
 export function autoEquip(g, ownerUid) {
   const owner = ownerByUid(g, ownerUid); if (!owner) fail('No such unit or officer.');
   let changed = 0;
@@ -310,7 +310,7 @@ export function openPack(g, packId) {
   const p = E.PACK_BY_ID[packId]; if (!p) fail('No such requisition.');
   const rng = createRng(randomSeed());
   if (p.arm === 'gear') {
-    if (g.gear.length + p.items > E.GEAR_MAX) fail('The Armoury is full. Scrap or issue some equipment first.');
+    if (g.gear.length + p.items > E.GEAR_MAX) fail('The Armory is full. Scrap or issue some equipment first.');
     pay(g, p.price);
     const arms = gearArms(g), items = [];
     for (let n = 0; n < p.items; n++) items.push(rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: n === 0 ? p.floor : 'standard', boost: p.boost }));
@@ -353,13 +353,13 @@ export function runMission(g, plan, now) {
   if (!offer) fail('That mission is no longer available.');
   const retreat = RETREAT[plan.retreat] ? plan.retreat : 'never';
   const uids = uniqIds(plan.units), solo = uniqIds(plan.solo);
-  const arms = new Set(offer.stages.flatMap(s => THEATRES[s.theatre].arms));
+  const arms = new Set(offer.stages.flatMap(s => THEATERS[s.theater].arms));
 
   const force = [];
   for (const uid of uids) {
     const u = unitById(g, uid); if (!u) fail('One of those units no longer exists.');
     const def = UNIT_BY_ID[u.type];
-    if (!arms.has(def.arm)) fail(`${u.name} has no theatre to fight in on this mission.`);
+    if (!arms.has(def.arm)) fail(`${u.name} has no theater to fight in on this mission.`);
     const alive = active(u, now);
     if (alive < 1) fail(`${u.name} has nobody fit for duty.`);
     const h = leaderOf(g, uid);
@@ -368,7 +368,7 @@ export function runMission(g, plan, now) {
   for (const huid of solo) {
     const h = heroByUid(g, huid); if (!h) fail('One of those officers is no longer aboard.');
     const def = HERO_BY_ID[h.id];
-    if (!arms.has('hero')) fail(`${def.name} has no theatre to fight in on this mission.`);
+    if (!arms.has('hero')) fail(`${def.name} has no theater to fight in on this mission.`);
     if (h.woundedUntil > now) fail(`${def.name} is still in the medbay.`);
     if (h.unit && uids.includes(h.unit)) fail(`${def.name} is leading a unit on this mission. Relieve them to send them alone.`);
     force.push({ uid: h.uid, solo: h.id, name: def.name, alive: 1, vet: vetOf(h.xp), gear: kitOf(h) });
@@ -376,10 +376,10 @@ export function runMission(g, plan, now) {
   if (!force.length) fail('Commit at least one unit.');
   const sent = new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)));
   offer.stages.forEach((s, i) => {
-    const th = THEATRES[s.theatre];
+    const th = THEATERS[s.theater];
     if (th.arms.some(a => sent.has(a))) return;
-    if (s.theatre === 'space' && i < offer.stages.length - 1) return;      // you may concede the sky and land under fire
-    fail(`You need ${th.arms.map(a => ({ infantry: 'infantry', fighter: 'starfighters', armour: 'armour', hero: 'a hero going alone' }[a])).join(' or ')} for the ${th.name}.`);
+    if (s.theater === 'space' && i < offer.stages.length - 1) return;      // you may concede the sky and land under fire
+    fail(`You need ${th.arms.map(a => ({ infantry: 'infantry', fighter: 'starfighters', armor: 'armor', hero: 'a hero going alone' }[a])).join(' or ')} for the ${th.name}.`);
   });
 
   const input = {

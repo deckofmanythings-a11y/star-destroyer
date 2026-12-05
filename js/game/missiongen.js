@@ -17,8 +17,8 @@ function weighted(rng, rows, weightOf) {
   return rows[rows.length - 1];
 }
 
-function fillStage(rng, faction, theatre, budget, diff) {
-  const pool = ENEMIES.filter(e => e.faction === faction && e.theatres.includes(theatre));
+function fillStage(rng, faction, theater, budget, diff) {
+  const pool = ENEMIES.filter(e => e.faction === faction && e.theaters.includes(theater));
   const cheapest = Math.min(...pool.map(e => e.pts));
   const picks = [];
   let left = budget;
@@ -52,14 +52,14 @@ export function genMission(seed, o) {
   const planet = o.planet || PLANETS[rng.int(PLANETS.length)];
   const shared = tpl.stages.filter(t => t === 'ground' || t === 'objective').length;
   let spent = 0;
-  const stages = tpl.stages.map((theatre) => {
+  const stages = tpl.stages.map((theater) => {
     let budget = Math.floor((TIER_BUDGET[tier] * DIFF_PCT[diff]) / 100);
-    if (theatre === 'space') budget = Math.floor((budget * SPACE_PCT) / 100);
-    else if (theatre === 'covert') budget = Math.floor((budget * COVERT_BUDGET_PCT) / 100);
+    if (theater === 'space') budget = Math.floor((budget * SPACE_PCT) / 100);
+    else if (theater === 'covert') budget = Math.floor((budget * COVERT_BUDGET_PCT) / 100);
     else budget = Math.floor((budget * SHARED_PCT[shared]) / 100);
-    const s = fillStage(rng, faction, theatre, budget, diff);
+    const s = fillStage(rng, faction, theater, budget, diff);
     spent += s.spent;
-    return { theatre, enemies: s.enemies };
+    return { theater, enemies: s.enemies };
   });
   const rewardPct = o.rewardPct || 100;
   return {

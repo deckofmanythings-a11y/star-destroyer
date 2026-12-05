@@ -5,8 +5,8 @@ import { UNITS, UNIT_BY_ID } from '../data/units.js';
 import { ENEMIES, FACTIONS } from '../data/enemies.js';
 import { HEROES, HERO_RARITY, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
 import { HULLS, TRACKS, TRACK_BASE_COST, BOARD_BASE, MEDBAY_PCT } from '../data/hulls.js';
-import { ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATRES, MIN_DEATH_PCT } from '../data/combat.js';
-import { THEATRES, ARMS, MAX_ROUNDS, VET_XP, VET_NAMES, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, DEATH_PCT, LEADER_HIT_CAP, LEADER_DEATH_PCT } from '../data/combat.js';
+import { ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS, MIN_DEATH_PCT } from '../data/combat.js';
+import { THEATERS, ARMS, MAX_ROUNDS, VET_XP, VET_NAMES, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, DEATH_PCT, LEADER_HIT_CAP, LEADER_DEATH_PCT } from '../data/combat.js';
 import * as E from '../data/economy.js';
 import { TEMPLATES, ARCS, ENVIRONMENTS, PLANET_ENV } from '../data/missions.js';
 import { GEAR_SLOTS, SLOT_NAMES, RARITIES, ITEMS, AFFIXES } from '../data/gear.js';
@@ -19,10 +19,10 @@ const vs = (d) => [d.vs ? Object.entries(d.vs).map(([a, p]) => `${p}% vs ${a}`).
 
 export function renderCodex(panel) {
   const unitRows = UNITS.map(d => [token(d.short, d.arm, 'sm'), `<b>${esc(d.name)}</b><div class="small dim">${esc(d.desc)}</div>`, ARMS[d.arm], d.size, d.slack, d.mhp, d.atk, d.armor, d.spd, vs(d), esc(HULLS[d.tier].short), d.buy ? credits(d.cost) : `<span class="dim">Requisition</span>`]);
-  const enemyBlocks = Object.values(FACTIONS).map(f => `<h3 style="color:${f.color}">${esc(f.name)}</h3>` + table(['', 'Unit', 'Kind', 'Size', 'HP', 'Atk', 'Armour', 'Spd', 'Special', 'Seen in', 'Threat'],
-    ENEMIES.filter(e => e.faction === f.id).map(e => [token(e.short, 'enemy', 'sm', `--c:${f.color}`), esc(e.name), e.arm, e.size, e.mhp, e.atk, e.armor, e.spd, vs(e), e.theatres.map(t => THEATRES[t].name).join(', '), e.pts])));
+  const enemyBlocks = Object.values(FACTIONS).map(f => `<h3 style="color:${f.color}">${esc(f.name)}</h3>` + table(['', 'Unit', 'Kind', 'Size', 'HP', 'Atk', 'Armor', 'Spd', 'Special', 'Seen in', 'Threat'],
+    ENEMIES.filter(e => e.faction === f.id).map(e => [token(e.short, 'enemy', 'sm', `--c:${f.color}`), esc(e.name), e.arm, e.size, e.mhp, e.atk, e.armor, e.spd, vs(e), e.theaters.map(t => THEATERS[t].name).join(', '), e.pts])));
   const heroRows = HEROES.map(h => [`<b>${esc(h.name)}</b><div class="small dim">${esc(h.title)}</div>`, HERO_RARITY[h.rar].name, h.canon ? 'Canon' : 'Original', h.leads.map(a => ARMS[a]).join(', ') || '–', h.leads.length ? `+${h.aura.atk}% / +${h.aura.armor}` : '–', `${h.solo.atk} / ${h.solo.armor} / ${h.solo.hp} / ${h.solo.spd}`]);
-  const hullRows = HULLS.map((h, i) => [`<b>${esc(h.name)}</b>`, h.len, `${h.base.infantry} / ${h.base.fighter} / ${h.base.armour} / ${h.base.hero}`, h.trackMax, `${credits(TRACK_BASE_COST * h.costMul)}–${credits(TRACK_BASE_COST * h.costMul * h.trackMax)}`, credits(E.NEW_ORDERS_COST[i]), credits(E.TIER_BUDGET[i])]);
+  const hullRows = HULLS.map((h, i) => [`<b>${esc(h.name)}</b>`, h.len, `${h.base.infantry} / ${h.base.fighter} / ${h.base.armor} / ${h.base.hero}`, h.trackMax, `${credits(TRACK_BASE_COST * h.costMul)}–${credits(TRACK_BASE_COST * h.costMul * h.trackMax)}`, credits(E.NEW_ORDERS_COST[i]), credits(E.TIER_BUDGET[i])]);
   const effRows = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(a => [a, `${efficacy(a, 10, 2)}%`]);
   const vetRows = VET_NAMES.map((n, i) => [n, VET_XP[i], `+${VET_ATK * i}%`, `+${VET_ARMOR * i}`, `+${HERO_AURA_PER_LVL * i}% aura, +${HERO_SOLO_PER_LVL * i}% solo`]);
   const deathRows = Object.entries(DEATH_PCT).map(([a, [w, l]]) => [ARMS[a], `${w}%`, `${l}%`]);
@@ -36,7 +36,7 @@ export function renderCodex(panel) {
   const packBlocks = E.PACKS.map(p => {
     if (p.arm === 'gear') {
       const first = rarOdds(p.floor, p.boost), rest = rarOdds('standard', p.boost);
-      return `<h3>${esc(p.name)} · ${credits(p.price)} cr</h3><p>${esc(p.desc)} No berth needed, but it cannot be opened if the Armoury would go over ${E.GEAR_MAX} items.</p>` +
+      return `<h3>${esc(p.name)} · ${credits(p.price)} cr</h3><p>${esc(p.desc)} No berth needed, but it cannot be opened if the Armory would go over ${E.GEAR_MAX} items.</p>` +
         table(['Rarity', 'First item', `Other ${p.items - 1}`], RARITIES.map((r, i) => [`<span style="color:${r.color}">${esc(r.name)}</span>`, first[i], rest[i]]));
     }
     if (!p.table) {
@@ -56,15 +56,15 @@ export function renderCodex(panel) {
 
     <h2>Missions</h2>
     <p>The board holds ${BOARD_BASE} missions plus one per Bridge level (at most 9) and is redealt every ${min(E.BOARD_MS)}; you can pay to redeal it sooner. A board mission is gone once you attempt it, win or lose. Special Orders (cards) stay in your hand until you win them.</p>
-    ${table(['Mission', 'Stages', 'From', 'Against'], TEMPLATES.map(t => [`<b>${esc(t.name)}</b><div class="small dim">${esc(t.text)}</div>`, t.stages.map(s => THEATRES[s].name).join(' → '), esc(HULLS[t.minTier].short), t.factions.map(f => FACTIONS[f].short).join(', ') + (t.heroOnly ? ' <span class="small dim">(only offered once you have a hero)</span>' : '')]))}
+    ${table(['Mission', 'Stages', 'From', 'Against'], TEMPLATES.map(t => [`<b>${esc(t.name)}</b><div class="small dim">${esc(t.text)}</div>`, t.stages.map(s => THEATERS[s].name).join(' → '), esc(HULLS[t.minTier].short), t.factions.map(f => FACTIONS[f].short).join(', ') + (t.heroOnly ? ' <span class="small dim">(only offered once you have a hero)</span>' : '')]))}
     ${table(['Difficulty', 'Enemy strength', 'Pay per 100 threat', 'How often', 'Special Order drop on a win'], E.DIFF_NAMES.slice(1).map((n, i) => [`${i + 1}. ${n}`, `${E.DIFF_PCT[i + 1]}%`, `${E.REWARD_PCT[i + 1]} cr`, pct(E.DIFF_WEIGHTS[i + 1], dsum), `${E.CARD_DROP_PCT[i + 1]}%`]))}
     <p>Win: the full reward, and every surviving unit gains the mission's xp. Lose or withdraw: no credits, a third of the xp. Special Operations pay ${E.CARD_REWARD_PCT}% of a normal mission. Each win also has a ${E.ARC_DROP_PCT}% chance to start a story arc you haven't begun; winning a chapter deals the next one.</p>
     <h3>Story arcs</h3>
     <ul>${ARCS.map(a => `<li><b>${esc(a.name)}</b> (${esc(FACTIONS[a.faction].name)}): ${a.chapters.map(c => esc(c.name)).join(' → ')}</li>`).join('')}</ul>
 
     <h2>Battle</h2>
-    <p>A mission is a sequence of stages, each fought in one theatre. In every stage both sides line up in lanes. Your force order is your lane order: the first units that can fight in that theatre take the lanes, the rest wait in reserve and step in when a lane empties. Each round every unit in a lane attacks the enemy opposite, or the nearest one if that lane is empty; faster units shoot first. A stage not won in ${MAX_ROUNDS} rounds is lost.</p>
-    ${table(['Theatre', 'Lanes', 'Who fights'], Object.values(THEATRES).map(t => [`<b>${t.name}</b>`, t.width, t.arms.map(a => ARM_WORD[a]).join(', ')]))}
+    <p>A mission is a sequence of stages, each fought in one theater. In every stage both sides line up in lanes. Your force order is your lane order: the first units that can fight in that theater take the lanes, the rest wait in reserve and step in when a lane empties. Each round every unit in a lane attacks the enemy opposite, or the nearest one if that lane is empty; faster units shoot first. A stage not won in ${MAX_ROUNDS} rounds is lost.</p>
+    ${table(['Theater', 'Lanes', 'Who fights'], Object.values(THEATERS).map(t => [`<b>${t.name}</b>`, t.width, t.arms.map(a => ARM_WORD[a]).join(', ')]))}
     <h3>Carry-over between stages</h3>
     <ul>
       <li>Units keep their losses from stage to stage. Only survivors fight on.</li>
@@ -88,17 +88,17 @@ export function renderCodex(panel) {
     <p>Each Medbay level makes recovery and reinforcement ${MEDBAY_PCT}% faster (down to 36% of the time). Reinforcing costs ${E.REINFORCE_COST_PCT}% of a member's share of the unit's price per missing member; the replacements are green and dilute the unit's experience. Dismissing a unit refunds ${E.DISMISS_REFUND_PCT}% of its price, scaled by its strength.</p>
 
     <h2>Veterancy</h2>
-    ${table(['Rank', 'XP', 'Attack', 'Armour', 'Hero level bonus'], vetRows)}
+    ${table(['Rank', 'XP', 'Attack', 'Armor', 'Hero level bonus'], vetRows)}
 
     <h2>Your units</h2>
-    ${table(['', 'Unit', 'Arm', 'Size', 'Slack', 'HP', 'Atk', 'Armour', 'Spd', 'Special', 'From', 'Cost'], unitRows)}
+    ${table(['', 'Unit', 'Arm', 'Size', 'Slack', 'HP', 'Atk', 'Armor', 'Spd', 'Special', 'From', 'Cost'], unitRows)}
 
     <h2>Heroes</h2>
     <p>Officers lead a unit (it gets their aura and they go with it) or go alone as a one-member unit into Ground, Objective and Covert stages. They level on the same xp ladder as units. They can be wounded and killed.</p>
-    ${table(['Officer', 'Rarity', '', 'Leads', 'Aura (atk / armour)', 'Solo (atk / armour / hp / spd)'], heroRows)}
+    ${table(['Officer', 'Rarity', '', 'Leads', 'Aura (atk / armor)', 'Solo (atk / armor / hp / spd)'], heroRows)}
 
     <h2>The flagship</h2>
-    ${table(['Hull', 'Length', 'Berths (inf / fighter / armour / hero)', 'Track max', 'Upgrade prices', 'New orders', 'Enemy budget'], hullRows)}
+    ${table(['Hull', 'Length', 'Berths (inf / fighter / armor / hero)', 'Track max', 'Upgrade prices', 'New orders', 'Enemy budget'], hullRows)}
     ${table(['System', 'Effect'], TRACKS.map(t => [`<b>${t.name}</b>`, esc(t.desc)]))}
     <p>When every system is at the hull's limit, a Proving Action (difficulty ${E.PROVING_DIFF}, double pay) appears in your Special Orders. Win it and you are given the next hull, which you name. Your units and officers move with you; the new hull's systems start again at level 0, from bigger base berths.</p>
 
@@ -114,10 +114,10 @@ export function renderCodex(panel) {
 }
 
 // ---------- Equipment ----------
-const SLOT_WORD = { weapon: 'Weapon', armor: 'Armour', device: 'Device' };
-const AFFIX_WORD = { atkPct: '+% attack', spd: '+ speed', armor: '+ armour', hpPct: '+% hit points', xpPct: '+% experience', survival: '+ survival', support: '+% air strikes' };
+const SLOT_WORD = { weapon: 'Weapon', armor: 'Armor', device: 'Device' };
+const AFFIX_WORD = { atkPct: '+% attack', spd: '+ speed', armor: '+ armor', hpPct: '+% hit points', xpPct: '+% experience', survival: '+ survival', support: '+% air strikes' };
 function equipment() {
-  const slotRows = ['infantry', 'fighter', 'armour', 'hero'].map(a => [ARMS[a], ...GEAR_SLOTS.map(sl => esc(SLOT_NAMES[a][sl]))]);
+  const slotRows = ['infantry', 'fighter', 'armor', 'hero'].map(a => [ARMS[a], ...GEAR_SLOTS.map(sl => esc(SLOT_NAMES[a][sl]))]);
   const rarRows = RARITIES.map(r => [`<b style="color:${r.color}">${esc(r.name)}</b>`, `${r.mult}%`, r.affixes, `${credits(r.scrap)} cr`]);
   const envRows = Object.values(ENVIRONMENTS).filter(e => e.kit).map(e => {
     const planets = Object.entries(PLANET_ENV).filter(([, env]) => env === e.id).map(([p]) => esc(p));
@@ -126,22 +126,22 @@ function equipment() {
   });
   const affRows = AFFIXES.map(a => [esc(a.name), a.slots.map(sl => SLOT_WORD[sl]).join(', '), a.arms ? a.arms.map(x => ARMS[x]).join(', ') : 'Any', a.key === 'vs' ? `+% vs ${esc(a.vs)}` : AFFIX_WORD[a.key] || esc(a.key), a.values.join(' / ')]);
   return `<h2>Equipment</h2>
-    <p>Every unit and every officer has three slots: a weapon, armour and a device. One item kits out the whole unit. Items belong to one arm: infantry gear only fits infantry, and so on. A few officer items are for Force users only. Unissued gear waits in the Armoury (at most ${E.GEAR_MAX} items); scrap what you do not need for credits.</p>
-    ${table(['Arm', 'Weapon slot', 'Armour slot', 'Device slot'], slotRows)}
+    <p>Every unit and every officer has three slots: a weapon, armor and a device. One item kits out the whole unit. Items belong to one arm: infantry gear only fits infantry, and so on. A few officer items are for Force users only. Unissued gear waits in the Armory (at most ${E.GEAR_MAX} items); scrap what you do not need for credits.</p>
+    ${table(['Arm', 'Weapon slot', 'Armor slot', 'Device slot'], slotRows)}
     <h3>Rarity</h3>
     <p>Better items have bigger numbers (the base item's bonuses scaled, penalties are not) and extra named properties (affixes), whose size also depends on the rarity.</p>
     ${table(['Rarity', 'Base bonuses', 'Affixes', 'Scrap value'], rarRows)}
     ${table(['Affix', 'Slot', 'Arms', 'Adds', 'Mil-Spec / Prototype / Relic'], affRows)}
     <p class="small dim">Survival takes points off the chance that someone put out of action is lost for good (never below ${MIN_DEATH_PCT}%).</p>
     <h3>Environments</h3>
-    <p>Some worlds are hostile. On their surface (${ENV_THEATRES.map(t => THEATRES[t].name).join(' and ')} stages) ${ENV_ARMS.map(a => ARMS[a].toLowerCase()).join(', ')} without the matching armour kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armour and starfighters are not affected, and space battles never are. Every other world is temperate. Auto-equip never swaps an environment kit in or out: that is your call.</p>
+    <p>Some worlds are hostile. On their surface (${ENV_THEATERS.map(t => THEATERS[t].name).join(' and ')} stages) ${ENV_ARMS.map(a => ARMS[a].toLowerCase()).join(', ')} without the matching armor kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armor and starfighters are not affected, and space battles never are. Every other world is temperate. Auto-equip never swaps an environment kit in or out: that is your call.</p>
     ${table(['Environment', 'Planets', 'Kit'], envRows)}
     <h3>Where gear comes from, and where it goes</h3>
     <ul>
       <li>Won missions: one item ${E.GEAR_DROP_PCT.slice(1).map(p => `${p}%`).join(' / ')} of the time by difficulty 1–5, with better rarities on harder missions.</li>
       <li>Special Operations always drop at least a Mil-Spec item; story chapters and Proving Actions at least a Prototype; the last chapter of a story arc a Relic.</li>
-      <li>Armoury Crates in Requisition.</li>
-      <li>Gear is lost with a unit that is destroyed or an officer who falls. On a won mission each of those items has a ${E.SALVAGE_PCT}% chance to be recovered from the field. A dismissed unit hands its gear back to the Armoury.</li>
+      <li>Armory Crates in Requisition.</li>
+      <li>Gear is lost with a unit that is destroyed or an officer who falls. On a won mission each of those items has a ${E.SALVAGE_PCT}% chance to be recovered from the field. A dismissed unit hands its gear back to the Armory.</li>
       <li>A hero leading a unit adds their aura, not their gear, to the unit: their own gear only helps them survive. All of it counts when they go alone.</li>
     </ul>`;
 }

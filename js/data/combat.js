@@ -1,15 +1,15 @@
 // Combat constants shared by the engine, the rules and the UI. Integers only.
 
-// A mission is an ordered list of stages; each stage is fought in one theatre.
+// A mission is an ordered list of stages; each stage is fought in one theater.
 //   arms  = which of your arms can fight there
 //   width = lanes: at most this many units per side are engaged, the rest wait in reserve
-export const THEATRES = {
+export const THEATERS = {
   space:     { id: 'space',     name: 'Space Battle',   arms: ['fighter'],                   width: 4 },
-  ground:    { id: 'ground',    name: 'Ground Assault', arms: ['armour', 'infantry', 'hero'], width: 5 },
+  ground:    { id: 'ground',    name: 'Ground Assault', arms: ['armor', 'infantry', 'hero'], width: 5 },
   objective: { id: 'objective', name: 'Objective',      arms: ['infantry', 'hero'],          width: 3 },
   covert:    { id: 'covert',    name: 'Covert Action',  arms: ['hero'],                      width: 2 },
 };
-export const ARMS = { infantry: 'Infantry', fighter: 'Starfighters', armour: 'Armour', hero: 'Heroes' };
+export const ARMS = { infantry: 'Infantry', fighter: 'Starfighters', armor: 'Armor', hero: 'Heroes' };
 
 export const MAX_ROUNDS = 14;            // a stage that isn't won by then is lost (the enemy holds)
 
@@ -23,11 +23,11 @@ export const vetOf = (xp) => { let v = 0; for (let i = 1; i < VET_XP.length; i++
 // Withdrawal orders: pull out when the committed force's remaining strength falls below this % .
 export const RETREAT = {
   never:    { id: 'never',    name: 'Fight to the last', pct: 0,  desc: 'No withdrawal. Victory or death.' },
-  heavy:    { id: 'heavy',    name: 'Withdraw at heavy losses', pct: 40, desc: 'Pull out when the force in a theatre is below 40% strength.' },
-  cautious: { id: 'cautious', name: 'Withdraw early', pct: 65, desc: 'Pull out when the force in a theatre is below 65% strength.' },
+  heavy:    { id: 'heavy',    name: 'Withdraw at heavy losses', pct: 40, desc: 'Pull out when the force in a theater is below 40% strength.' },
+  cautious: { id: 'cautious', name: 'Withdraw early', pct: 65, desc: 'Pull out when the force in a theater is below 65% strength.' },
 };
 
-// Carry-over between theatres.
+// Carry-over between theaters.
 export const AIR_SUPPORT_PCT = 40;       // a surviving squadron's opening strike on a ground stage (bombers override with def.support)
 export const ORBITAL_ATK = 70;           // one strike per Turbolaser level at the start of a ground stage
 export const STRAFE_ATK = 32;            // enemy fighters hit every unit landing after a lost space battle
@@ -37,7 +37,7 @@ export const efficacy = (alive, size, slack) =>
   alive <= 0 ? 0 : alive >= size - slack ? 100 : Math.floor((alive * 100) / (size - slack));
 
 // Aftermath: chance (%) that a member put out of action is lost for good, by arm, [mission won, mission lost].
-export const DEATH_PCT = { infantry: [50, 70], fighter: [65, 80], armour: [50, 70], hero: [45, 65] };
+export const DEATH_PCT = { infantry: [50, 70], fighter: [65, 80], armor: [50, 70], hero: [45, 65] };
 // A hero leading a unit: hit chance = the unit's loss %, capped; then this chance to die [won, lost, unit wiped out].
 export const LEADER_HIT_CAP = 90;
 export const LEADER_DEATH_PCT = [30, 50, 60];
@@ -45,5 +45,5 @@ export const LEADER_DEATH_PCT = [30, 50, 60];
 // Gear and environments.
 export const ENV_PENALTY_PCT = 75;       // attack % of infantry fighting in a hostile environment without the kit for it
 export const ENV_ARMS = ['infantry'];    // who needs a kit; heroes, walkers and craft do not
-export const ENV_THEATRES = ['ground', 'objective'];
+export const ENV_THEATERS = ['ground', 'objective'];
 export const MIN_DEATH_PCT = 5;          // survival gear never takes the chance of a permanent loss below this

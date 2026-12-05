@@ -1,4 +1,4 @@
-// Equipment pieces shared by the Armoury, Forces, Requisition and the after-action report:
+// Equipment pieces shared by the Armory, Forces, Requisition and the after-action report:
 // item cards and chips, an owner's three slots, and the pickers that issue and remove gear.
 import * as G from './state.js';
 import { el, esc, credits, toast, modal, closeModal } from './ui.js';
@@ -9,15 +9,15 @@ import { kitOf, ownerByUid, ownerArm, ownerName, canEquip } from '../game/rules.
 import { token } from './parts.js';
 
 // What each slot is called when it could belong to any arm.
-export const SLOT_WORD = { weapon: 'Weapons', armor: 'Armour', device: 'Devices' };
-const VS_WORD = { infantry: 'infantry', armour: 'armour', structure: 'structures', capital: 'capital ships', fighter: 'starfighters' };
+export const SLOT_WORD = { weapon: 'Weapons', armor: 'Armor', device: 'Devices' };
+const VS_WORD = { infantry: 'infantry', armor: 'armor', structure: 'structures', capital: 'capital ships', fighter: 'starfighters' };
 const signed = (n) => (n < 0 ? `−${-n}` : `+${n}`);
 
 // Short readable lines for a mods object (one item's itemMods, or a whole kit's gearMods).
 export function effectLines(m) {
   const out = [];
   if (m.atkPct) out.push(`${signed(m.atkPct)}% attack`);
-  if (m.armor) out.push(`${signed(m.armor)} armour`);
+  if (m.armor) out.push(`${signed(m.armor)} armor`);
   if (m.hpPct) out.push(`${signed(m.hpPct)}% hit points`);
   if (m.spd) out.push(`${signed(m.spd)} speed`);
   for (const arm of Object.keys(m.vs || {}).sort()) if (m.vs[arm]) out.push(`${signed(m.vs[arm])}% vs ${VS_WORD[arm] || arm}`);
@@ -31,7 +31,7 @@ export function effectLines(m) {
 export const rarityOf = (it) => RARITY_BY_ID[it.rarity] || RARITY_BY_ID.standard;
 export const slotName = (arm, slot) => (SLOT_NAMES[arm] || SLOT_NAMES.hero)[slot];
 const armOfItem = (it) => (ITEM_BY_ID[it.base] ? ITEM_BY_ID[it.base].arm : 'infantry');
-const ARM_SHORT = { infantry: 'Infantry', fighter: 'Starfighter', armour: 'Armour', hero: 'Hero' };
+const ARM_SHORT = { infantry: 'Infantry', fighter: 'Starfighter', armor: 'Armor', hero: 'Hero' };
 
 // Best first: rarity, then worth, then name.
 export function sortItems(list) {
@@ -51,7 +51,7 @@ export function itemCard(it, opts = {}) {
   </div>`;
 }
 
-// One line, rarity coloured. Used in slots and lists.
+// One line, rarity colored. Used in slots and lists.
 export const itemChip = (it, extra = '') => `<span class="ichip ${extra}" style="--rc:${rarityOf(it).color}" title="${esc(rarityOf(it).name)}: ${esc(effectLines(itemMods(it)).join(', '))}">${esc(itemName(it))}</span>`;
 
 export const ownerToken = (o, size = 'sm') => (o.type ? token(UNIT_BY_ID[o.type].short, UNIT_BY_ID[o.type].arm, size) : token('HERO', 'hero', size));
@@ -69,7 +69,7 @@ export function slotsHtml(o, compact = false) {
   const arm = ownerArm(o), g = gearOf(o);
   return `<div class="slots ${compact ? 'compact' : ''}">${GEAR_SLOTS.map(slot => {
     const it = g[slot];
-    return `<button type="button" class="slot ${it ? 'full' : 'empty'}" data-slot-owner="${esc(o.uid)}" data-slot="${slot}" ${it ? `style="--rc:${rarityOf(it).color}"` : ''} title="${it ? 'Details, swap or remove' : 'Issue something from the Armoury'}">
+    return `<button type="button" class="slot ${it ? 'full' : 'empty'}" data-slot-owner="${esc(o.uid)}" data-slot="${slot}" ${it ? `style="--rc:${rarityOf(it).color}"` : ''} title="${it ? 'Details, swap or remove' : 'Issue something from the Armory'}">
       <span class="slbl">${esc(slotName(arm, slot))}</span>${it ? `<span class="sname">${esc(itemName(it))}</span>` : '<span class="sname dim">Empty</span>'}</button>`;
   }).join('')}</div>`;
 }
@@ -85,7 +85,7 @@ export async function autoEquip(ctx, ownerUid) {
   const r = await ctx.run(() => G.act('autoEquip', { owner: ownerUid }));
   if (!r) return;
   const o = ownerByUid(G.state(), ownerUid);
-  toast(r.changed ? `${o ? ownerName(o) : 'Kit'}: ${r.changed} item${r.changed === 1 ? '' : 's'} issued.` : 'Nothing in the Armoury beats what is already issued.');
+  toast(r.changed ? `${o ? ownerName(o) : 'Kit'}: ${r.changed} item${r.changed === 1 ? '' : 's'} issued.` : 'Nothing in the Armory beats what is already issued.');
   ctx.render();
 }
 
@@ -94,25 +94,25 @@ const issue = async (ctx, itemUid, ownerUid) => {
   if (await ctx.run(() => G.act('equip', { item: itemUid, owner: ownerUid }))) ctx.render();
 };
 
-// A slot was clicked: show what is in it (with Remove), and everything in the Armoury that fits.
+// A slot was clicked: show what is in it (with Remove), and everything in the Armory that fits.
 export function slotPicker(ctx, o, slot) {
   const arm = ownerArm(o), have = gearOf(o)[slot];
   const fits = sortItems(G.state().gear.filter(it => ITEM_BY_ID[it.base] && ITEM_BY_ID[it.base].slot === slot && canEquip(it, o)));
   const box = el(`<div class="box picker"><div class="kicker">${esc(ownerName(o))}</div><h3>${esc(slotName(arm, slot))}</h3>
-    ${have ? `<div class="lbl">Issued now</div>${itemCard(have, { actions: '<button id="rm" class="danger">Remove to the Armoury</button>' })}` : '<p class="small dim">Nothing issued in this slot.</p>'}
-    <div class="lbl" style="margin-top:12px">${have ? 'Swap for' : 'Issue from the Armoury'}</div>
+    ${have ? `<div class="lbl">Issued now</div>${itemCard(have, { actions: '<button id="rm" class="danger">Remove to the Armory</button>' })}` : '<p class="small dim">Nothing issued in this slot.</p>'}
+    <div class="lbl" style="margin-top:12px">${have ? 'Swap for' : 'Issue from the Armory'}</div>
     ${fits.length ? `<div class="ilist">${fits.map(it => itemCard(it, { actions: `<button class="primary" data-issue="${esc(it.uid)}">${have ? 'Swap in' : 'Issue'}</button>` })).join('')}</div>`
-      : `<div class="empty-note">Nothing in the Armoury fits this slot. Equipment comes from won missions, Armoury Crates in Requisition and story chapters.</div>`}
-    <div class="row" style="margin-top:12px"><button id="n">Close</button><button id="toarm">Open the Armoury</button></div></div>`);
+      : `<div class="empty-note">Nothing in the Armory fits this slot. Equipment comes from won missions, Armory Crates in Requisition and story chapters.</div>`}
+    <div class="row" style="margin-top:12px"><button id="n">Close</button><button id="toarm">Open the Armory</button></div></div>`);
   box.querySelector('#n').onclick = closeModal;
-  box.querySelector('#toarm').onclick = () => { closeModal(); ctx.go('armoury'); };
+  box.querySelector('#toarm').onclick = () => { closeModal(); ctx.go('armory'); };
   const rm = box.querySelector('#rm');
   if (rm) rm.onclick = async () => { closeModal(); if (await ctx.run(() => G.act('unequip', { owner: o.uid, slot }))) ctx.render(); };
   box.querySelectorAll('[data-issue]').forEach(b => { b.onclick = () => issue(ctx, b.dataset.issue, o.uid); });
   modal(box);
 }
 
-// An Armoury item: who can take it, and what each of them has in that slot now.
+// An Armory item: who can take it, and what each of them has in that slot now.
 export function ownerPicker(ctx, it) {
   const base = ITEM_BY_ID[it.base];
   const fit = allOwners().filter(o => canEquip(it, o));

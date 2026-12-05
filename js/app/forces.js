@@ -45,7 +45,7 @@ function armTab(body, ctx, arm, used, cap) {
       <div class="row acts">
         ${u.str < d.size ? `<button data-reinf="${esc(u.uid)}" title="Replacements arrive in about ${repMin} min and dilute the unit's experience">Reinforce · ${credits(G.reinforceCost(u))} cr</button>` : ''}
         ${canLead ? `<button data-lead="${esc(u.uid)}">${lead ? 'Change leader' : 'Assign leader'}</button>` : ''}
-        <button data-auto="${esc(u.uid)}" title="Fill each slot with the best item in the Armoury (never swaps environment kits)">Auto-equip</button>
+        <button data-auto="${esc(u.uid)}" title="Fill each slot with the best item in the Armory (never swaps environment kits)">Auto-equip</button>
         <button class="danger" data-dismiss="${esc(u.uid)}">Dismiss</button>
       </div></div>`;
   };
@@ -75,11 +75,11 @@ function armTab(body, ctx, arm, used, cap) {
   bindSlots(body, ctx);
 }
 
-export const statLine = (d) => `<div class="statline"><span><b>${d.size}</b>members</span><span><b>${d.mhp}</b>hp each</span><span><b>${d.atk}</b>attack</span><span><b>${d.armor}</b>armour</span><span><b>${d.spd}</b>speed</span></div>
+export const statLine = (d) => `<div class="statline"><span><b>${d.size}</b>members</span><span><b>${d.mhp}</b>hp each</span><span><b>${d.atk}</b>attack</span><span><b>${d.armor}</b>armor</span><span><b>${d.spd}</b>speed</span></div>
   ${d.vs ? `<div class="small dim">${Object.entries(d.vs).map(([a, p]) => `${p}% vs ${a}`).join(' · ')}</div>` : ''}${d.support ? `<div class="small dim">Air strike at ${d.support}% of attack</div>` : ''}`;
 
 function confirmDismiss(ctx, u) {
-  const box = el(`<div class="box"><h3>Dismiss ${esc(u.name)}?</h3><p>The unit is struck off the roll and its berth is freed. Its experience is lost; its equipment goes back to the Armoury. Sector Command refunds <b>${credits(G.dismissRefund(u))} cr</b>.</p>
+  const box = el(`<div class="box"><h3>Dismiss ${esc(u.name)}?</h3><p>The unit is struck off the roll and its berth is freed. Its experience is lost; its equipment goes back to the Armory. Sector Command refunds <b>${credits(G.dismissRefund(u))} cr</b>.</p>
     <div class="row"><button class="primary danger" id="y">Dismiss</button><button id="n">Keep</button></div></div>`);
   box.querySelector('#n').onclick = closeModal;
   box.querySelector('#y').onclick = async () => { closeModal(); if (await ctx.run(() => G.act('dismiss', { unit: u.uid }))) { toast(`${u.name} dismissed.`); ctx.render(); } };
@@ -105,7 +105,7 @@ function pickLeader(ctx, u) {
   const box = el(`<div class="box"><h3>Leader for ${esc(u.name)}</h3>
     <p class="small dim">A leader gives the unit an aura and goes into battle with it. One leader per unit; assigning a hero moves them from any unit they lead now.</p>
     <div class="pickl">${fit.map(h => { const d = HERO_BY_ID[h.id], cur = h.unit ? G.unitById(h.unit) : null; return `<button data-h="${esc(h.uid)}" class="${h.unit === u.uid ? 'on' : ''}">
-      <b>${esc(d.name)}</b> <span class="small">+${d.aura.atk + HERO_AURA_PER_LVL * vetOf(h.xp)}% atk, +${d.aura.armor} armour</span>
+      <b>${esc(d.name)}</b> <span class="small">+${d.aura.atk + HERO_AURA_PER_LVL * vetOf(h.xp)}% atk, +${d.aura.armor} armor</span>
       <span class="small dim">${cur ? `now leading ${esc(cur.name)}` : 'unassigned'}${h.woundedUntil > G.now() ? ' · wounded' : ''}</span></button>`; }).join('')}</div>
     <div class="row">${G.leaderOf(u.uid) ? '<button id="relieve">Relieve current leader</button>' : ''}<button id="n">Cancel</button></div></div>`);
   box.querySelector('#n').onclick = closeModal;
@@ -123,14 +123,14 @@ function heroTab(body, ctx, used, cap) {
       <div class="uhead">${token('HERO', 'hero', 'lg')}<div class="grow"><b class="hname">${esc(d.name)}</b><div class="small dim">${esc(d.title)}</div></div>
         <div class="right"><span class="rar">${HERO_RARITY[d.rar].name}</span><div class="small dim">${d.canon ? 'Canon' : 'Original'}</div></div></div>
       <div class="small">Level <b>${lvl}</b> · ${xp.text}</div><div class="bar xp"><i style="width:${xp.pct}%"></i></div>
-      <div class="small">${d.leads.length ? `Leads ${d.leads.map(a => ARMS[a]).join(', ')}: <b>+${d.aura.atk + HERO_AURA_PER_LVL * lvl}% attack, +${d.aura.armor} armour</b>` : '<span class="dim">Leads no one: works alone</span>'}</div>
-      <div class="small">Solo: ${d.solo.atk} attack (+${HERO_SOLO_PER_LVL * lvl}%) · ${d.solo.armor} armour · ${d.solo.hp} hp · ${d.solo.spd} speed</div>
+      <div class="small">${d.leads.length ? `Leads ${d.leads.map(a => ARMS[a]).join(', ')}: <b>+${d.aura.atk + HERO_AURA_PER_LVL * lvl}% attack, +${d.aura.armor} armor</b>` : '<span class="dim">Leads no one: works alone</span>'}</div>
+      <div class="small">Solo: ${d.solo.atk} attack (+${HERO_SOLO_PER_LVL * lvl}%) · ${d.solo.armor} armor · ${d.solo.hp} hp · ${d.solo.spd} speed</div>
       <div class="small">${h.woundedUntil > now ? `<span class="warn">Wounded, in the medbay for ${countdown(h.woundedUntil)}</span>` : '<span class="good">Fit for duty</span>'}</div>
       <div class="small">${u ? `Leading <b>${esc(u.name)}</b>` : '<span class="dim">Not leading a unit</span>'}</div>
       ${slotsHtml(h)}${kitSummary(h)}
       <div class="small dim">While leading a unit, a hero's gear only protects the hero (survival). All of it counts when the hero goes alone.</div>
       <div class="row acts">${d.leads.length ? `<button data-assign="${esc(h.uid)}">${u ? 'Reassign' : 'Assign'}</button>` : ''}${u ? `<button data-relieve="${esc(h.uid)}">Relieve</button>` : ''}
-        <button data-auto="${esc(h.uid)}" title="Fill each slot with the best item in the Armoury">Auto-equip</button></div></div>`;
+        <button data-auto="${esc(h.uid)}" title="Fill each slot with the best item in the Armory">Auto-equip</button></div></div>`;
   };
   body.append(el(`<div>
     <div class="spread head"><h2>Heroes</h2><span class="lbl">Berths ${used.hero}/${cap.hero}</span></div>

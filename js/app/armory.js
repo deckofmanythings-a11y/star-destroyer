@@ -1,4 +1,4 @@
-// Armoury: equipment not issued to anyone. Issue it (click, or drag onto the roster), or scrap it.
+// Armory: equipment not issued to anyone. Issue it (click, or drag onto the roster), or scrap it.
 import * as G from './state.js';
 import { el, esc, credits, toast, modal, closeModal } from './ui.js';
 import { GEAR_SLOTS, RARITY_BY_ID, ITEM_BY_ID } from '../data/gear.js';
@@ -8,9 +8,9 @@ import { ARMS } from './parts.js';
 import { SLOT_WORD, itemCard, sortItems, slotsHtml, bindSlots, ownerToken, ownerPicker, scrapItem, allOwners } from './gear-ui.js';
 
 let armF = 'all', slotF = 'all';
-const ARM_F = ['all', 'infantry', 'fighter', 'armour', 'hero'];
+const ARM_F = ['all', 'infantry', 'fighter', 'armor', 'hero'];
 
-export function renderArmoury(panel, ctx) {
+export function renderArmory(panel, ctx) {
   const s = G.state(), stock = s.gear || [];
   const shown = sortItems(stock.filter(it => {
     const b = ITEM_BY_ID[it.base]; if (!b) return armF === 'all' && slotF === 'all';
@@ -29,17 +29,17 @@ export function renderArmoury(panel, ctx) {
     const list = owners.filter(o => ownerArm(o) === arm);
     if (!list.length) return '';
     return `<div class="armgroup"><div class="armhead arm-${arm}">${ARMS[arm]}</div>${list.map(o => `<div class="rrow" data-drop="${esc(o.uid)}">
-      <div class="row">${ownerToken(o)}<b class="grow">${esc(ownerName(o))}</b><button class="mini" data-auto="${esc(o.uid)}" title="Fill each slot with the best item in the Armoury">Auto</button></div>
+      <div class="row">${ownerToken(o)}<b class="grow">${esc(ownerName(o))}</b><button class="mini" data-auto="${esc(o.uid)}" title="Fill each slot with the best item in the Armory">Auto</button></div>
       ${slotsHtml(o, true)}</div>`).join('')}</div>`;
   };
 
-  const empty = `<div class="card empty-note"><h3>The Armoury is empty</h3>
-    <p>Equipment comes from won missions (harder missions drop it more often, and better), Armoury Crates in Requisition, and story chapters, which always pay out in gear.</p>
+  const empty = `<div class="card empty-note"><h3>The Armory is empty</h3>
+    <p>Equipment comes from won missions (harder missions drop it more often, and better), Armory Crates in Requisition, and story chapters, which always pay out in gear.</p>
     <p class="small dim">Issued gear goes into battle with its unit or officer. It is lost if the unit is destroyed or the hero falls; on a won mission each lost item has a ${SALVAGE_PCT}% chance to be recovered from the field.</p>
     <button data-go="requisition">To Requisition</button></div>`;
 
-  const wrap = el(`<div class="armoury">
-    <div class="spread head"><div><h2>Armoury</h2><div class="small ${full ? 'bad' : 'dim'}">Stock <b>${stock.length}</b> / ${GEAR_MAX}${full ? ': full. Crates cannot be opened until you issue or scrap something.' : ''}</div></div>
+  const wrap = el(`<div class="armory">
+    <div class="spread head"><div><h2>Armory</h2><div class="small ${full ? 'bad' : 'dim'}">Stock <b>${stock.length}</b> / ${GEAR_MAX}${full ? ': full. Crates cannot be opened until you issue or scrap something.' : ''}</div></div>
       <button id="scrapstd" class="danger" ${std.length ? '' : 'disabled'}>Scrap all Standard${std.length ? ` (${std.length})` : ''}</button></div>
     <div class="arm-cols">
       <section class="stock">
@@ -51,7 +51,7 @@ export function renderArmoury(panel, ctx) {
       </section>
       <aside class="roster card"><h3>Your forces</h3>
         <p class="small dim">Click a slot to see it, swap it or remove it.</p>
-        ${['infantry', 'fighter', 'armour', 'hero'].map(group).join('') || '<p class="dim">No one aboard.</p>'}</aside>
+        ${['infantry', 'fighter', 'armor', 'hero'].map(group).join('') || '<p class="dim">No one aboard.</p>'}</aside>
     </div></div>`);
 
   wrap.querySelectorAll('[data-af]').forEach(b => { b.onclick = () => { armF = b.dataset.af; ctx.render(); }; });
@@ -69,7 +69,7 @@ export function renderArmoury(panel, ctx) {
 function scrapStandard(ctx, std) {
   const kits = std.filter(it => ITEM_BY_ID[it.base] && ITEM_BY_ID[it.base].env);
   const box = el(`<div class="box"><h3>Scrap all Standard equipment?</h3>
-    <p>Every Standard item in the Armoury is broken down for ${RARITY_BY_ID.standard.scrap} cr each. Issued gear is not touched. This cannot be undone.</p>
+    <p>Every Standard item in the Armory is broken down for ${RARITY_BY_ID.standard.scrap} cr each. Issued gear is not touched. This cannot be undone.</p>
     ${kits.length ? `<label class="check"><input type="checkbox" id="keep" checked> Keep environment kits (${kits.length})</label>` : ''}
     <p id="sum"></p>
     <div class="row"><button class="primary danger" id="y">Scrap</button><button id="n">Cancel</button></div></div>`);

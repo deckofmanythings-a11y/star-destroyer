@@ -10,7 +10,7 @@ import { renderOrders } from './orders.js';
 import { renderPlanner } from './planner.js';
 import { renderBattle, playing, abandonBattle } from './battle-view.js';
 import { renderForces } from './forces.js';
-import { renderArmoury } from './armoury.js';
+import { renderArmory } from './armory.js';
 import { renderRequisition } from './requisition.js';
 import { renderFlagship } from './flagship.js';
 import { renderRecords } from './records.js';
@@ -24,7 +24,7 @@ const panel = document.getElementById('panel');
 const nav = document.getElementById('nav');
 const acct = document.getElementById('acct');
 const devcr = document.getElementById('devcr');
-const ROUTES = ['bridge', 'orders', 'plan', 'battle', 'forces', 'armoury', 'requisition', 'flagship', 'records', 'codex'];
+const ROUTES = ['bridge', 'orders', 'plan', 'battle', 'forces', 'armory', 'requisition', 'flagship', 'records', 'codex'];
 let route = location.hash.slice(1).split('&')[0] || 'bridge';
 let authMode = api.isRecoveryLink ? 'recover' : 'signin';
 let needsName = false;
@@ -68,7 +68,7 @@ export function render() {
     if (route === 'codex') { panel.append(el('<p class="small"><a href="#bridge">← Back to sign in</a></p>')); return renderCodex(panel); }
     return needsName ? commissionScreen() : api.OFFLINE ? start() : authScreen();
   }
-  const screens = { bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, armoury: renderArmoury, requisition: renderRequisition, flagship: renderFlagship, records: renderRecords, codex: renderCodex };
+  const screens = { bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, armory: renderArmory, requisition: renderRequisition, flagship: renderFlagship, records: renderRecords, codex: renderCodex };
   screens[route](panel, ctx);
   if (route !== 'battle') checkShip();
 }
