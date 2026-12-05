@@ -3,3 +3,9 @@ node_modules/
 supabase/functions/_shared/sd/
 supabase/.temp/
 .dev-save.json
+
+# Reference images for the art tracer are other people's work: keep them out of the repo.
+art-ref/*.jpg
+art-ref/*.jpeg
+art-ref/*.png
+art-ref/*.webp

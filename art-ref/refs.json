@@ -1,0 +1,4 @@
+{
+  "_help": "One entry per drawing. Key = unit, hull or item id. file = an image in this folder on a white or plain light background. views = { name: [x0, y0, x1, y1] } crop boxes in pixels; leave views out to trace the whole image as one view called 'main'. Hulls use views named top, side, front.",
+  "raider": { "file": "raider-ref.jpg", "views": { "top": [505, 300, 1570, 805], "side": [505, 50, 1570, 260], "front": [35, 55, 480, 265] } }
+}
