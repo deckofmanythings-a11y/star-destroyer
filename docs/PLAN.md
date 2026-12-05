@@ -12,6 +12,8 @@ Sibling of Breach Team: same stack, same Supabase project and accounts, separate
 6. Fresh Captain name; nothing crosses over with Breach Team. The player names each flagship, and each one gets its own name.
 7. Co-op for up to four. If nobody joins, the accepting player may run it solo at a reduced reward, or cancel.
 8. Web only for now. A Unity client later.
+9. Equipment as in Breach Team: weapons, armour and devices with rarities and affixes. Environment-specific Stormtroopers (Snowtrooper, Sandtrooper, Shoretrooper and so on) are an armour kit issued to a platoon, not separate squads.
+10. Gear is lost with a destroyed unit or a fallen hero. On a won mission each item has a small chance (25%) of being salvaged.
 
 ## Stack
 
@@ -29,11 +31,15 @@ Sibling of Breach Team: same stack, same Supabase project and accounts, separate
 - **Carry-over:** win the Space Battle and surviving squadrons open each Ground Assault with an air strike, and Turbolasers add orbital strikes. Lose it (when it is not the last stage) and the mission goes on, but the landing is strafed and gets no support.
 - **Board:** dealt by the server, redealt hourly, sized by the Bridge. A board mission is gone once attempted.
 - **Cards:** Special Operations and story-arc chapters are rare drops from won missions and requisitions. They stay in hand until won. Winning an arc chapter gives the next one.
+- **Equipment:** one item kits out a whole unit or one hero. Three slots (weapon, armour, device) per unit, with different items per arm. Rarities Standard, Mil-Spec, Prototype, Relic; rarer items have a higher multiplier and rolled affixes (`js/data/gear.js`). Gear not issued sits in the Armoury (`save.gear`).
+- **Environments:** each planet has one (`js/data/missions.js`). On a hostile world, infantry without the matching armour kit attack at 75% in Ground and Objective stages. Heroes, walkers and fighters are unaffected.
+- **Loot:** a chance of one item on any win (better odds and rarities at higher difficulty), guaranteed from Special Operations, story chapters and Proving Actions, and three per Armoury Crate. A leading hero's gear only affects that hero's survival; all of it counts when they go alone.
 - **Flagship:** six upgrade tracks per hull. Maxing them all puts a Proving Action card in hand; winning it grants the next hull, which the player names. Raider → Arquitens → Victory → Imperial → Executor.
 
 ## Phases
 
 1. **Done (0.1.0):** scaffold, data, engine, rules, mission board, requisition, heroes, flagship ladder, story arcs, lane playback, offline dev server, tests.
+1b. **Done (0.2.0):** equipment, environments and kits, Armoury, loot drops, loss and salvage, Armoury Crate.
 2. Deploy: `sd_` migration, `fleet-api`, GitHub Pages repo.
 3. Co-op: Realtime presence, Joint Operations offered to online players, join modal, shared lobby, one battle for the combined forces (`sd_coop`).
 4. Balance pass per hull (the late hulls are untuned), more enemy types, bases and capital ships as targets.

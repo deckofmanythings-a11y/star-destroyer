@@ -6,8 +6,10 @@
 //   v, credits,
 //   ship: { hull, name, tracks: { barracks, hangar, bay, bridge, turbo, medbay }, at }, pastShips: [{ hull, name, from, to }],
 //   needShipName,                  true after a promotion until the new flagship is named
-//   units:  [{ uid, type, name, xp, str, out: [ms...] }]     str = members on the roll; out = return times of those recovering / in transit
-//   heroes: [{ uid, id, xp, woundedUntil, unit }]            unit = uid of the unit they lead, or null
+//   units:  [{ uid, type, name, xp, str, out: [ms...], gear }]   str = members on the roll; out = return times of those recovering / in transit
+//   heroes: [{ uid, id, xp, woundedUntil, unit, gear }]          unit = uid of the unit they lead, or null
+//   gear:   [item]                 the Armoury: equipment not issued to anyone. item = { uid, base, rarity, affixes } (data/gear.js)
+//                                  unit.gear / hero.gear = { weapon?, armor?, device? }, each an item. It is lost with them.
 //   board: { until, offers: [mission] }, cards: [mission],   mission = genMission() + { id, kind?, arc?, step? }
 //   arcs: { [arcId]: { step, done } }, log: [...], memorial: [...], stats: {...}, nextId,
 // }
@@ -20,7 +22,8 @@ import { UNITS, UNIT_BY_ID, NAMES } from '../data/units.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
 import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, berths, boardSize, timerPct, allTracksMaxed } from '../data/hulls.js';
 import { THEATRES, RETREAT, VET_XP, vetOf } from '../data/combat.js';
-import { ARCS, ARC_BY_ID } from '../data/missions.js';
+import { ARCS, ARC_BY_ID, envOf } from '../data/missions.js';
+import { GEAR_SLOTS, RARITIES, RARITY_BY_ID, RARITY_ORDER, ITEMS, ITEM_BY_ID, AFFIXES, gearMods, itemName, itemScore } from '../data/gear.js';
 import * as E from '../data/economy.js';
 
 export class GameError extends Error {}
@@ -49,6 +52,24 @@ export const dismissRefund = (u) => {
 };
 export const canRecruit = (g, type) => { const d = UNIT_BY_ID[type]; return !!d && !!d.buy && d.tier <= tier(g); };
 export const nextHull = (g) => HULLS[tier(g) + 1] || null;
+// Gear. An owner is a unit or a hero; its arm decides what it can be issued.
+export const kitOf = (owner) => GEAR_SLOTS.map(s => owner.gear && owner.gear[s]).filter(Boolean);
+export const ownerByUid = (g, uid) => unitById(g, uid) || heroByUid(g, uid) || null;
+export const ownerArm = (owner) => (owner.type ? UNIT_BY_ID[owner.type].arm : 'hero');
+export const ownerName = (owner) => (owner.type ? owner.name : HERO_BY_ID[owner.id].name);
+export function canEquip(item, owner) {
+  const base = ITEM_BY_ID[item.base];
+  if (!base || base.arm !== ownerArm(owner)) return false;
+  if (base.force && !(owner.id && HERO_BY_ID[owner.id].force)) return false;
+  return true;
+}
+// The arms this Captain can use gear for right now.
+export function gearArms(g) {
+  const cap = berths(g.ship), arms = ['infantry', 'fighter'];
+  if (cap.armour > 0) arms.push('armour');
+  if (g.heroes.length) arms.push('hero');
+  return arms;
+}
 
 // ---------- Setup ----------
 function cleanName(raw, what, max) {
@@ -70,7 +91,7 @@ function unitName(g, def) {
 }
 function addUnit(g, type, vet = 0) {
   const def = UNIT_BY_ID[type];
-  const u = { uid: 'u' + g.nextId++, type, name: unitName(g, def), xp: VET_XP[vet] || 0, str: def.size, out: [] };
+  const u = { uid: 'u' + g.nextId++, type, name: unitName(g, def), xp: VET_XP[vet] || 0, str: def.size, out: [], gear: {} };
   g.units.push(u);
   return u;
 }
@@ -88,7 +109,7 @@ function dealBoard(g, now) {
 export function newGame(now, shipName) {
   const g = {
     v: SAVE_VERSION, credits: E.START_CREDITS, ship: newShip('raider', cleanName(shipName, 'Ship name', 28), now), pastShips: [], needShipName: false,
-    units: [], heroes: [], nextId: 1, board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
+    units: [], heroes: [], gear: [], nextId: 1, board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
     stats: { missions: 0, wins: 0, losses: 0, withdrawn: 0, membersLost: 0, unitsLost: 0, heroesLost: 0, earned: 0 },
   };
   for (const t of E.START_UNITS) addUnit(g, t);
@@ -96,7 +117,12 @@ export function newGame(now, shipName) {
   return g;
 }
 
-export function migrate(g) { return g; }
+export function migrate(g) {
+  if (!g.gear) g.gear = [];
+  for (const o of [...g.units, ...g.heroes]) if (!o.gear) o.gear = {};
+  g.v = SAVE_VERSION;
+  return g;
+}
 
 // Runs on every load: timers, the board, the Proving mission, and a safety net.
 export function upkeep(g, now) {
@@ -145,6 +171,7 @@ export function reinforce(g, uid, now) {
 export function dismiss(g, uid) {
   const u = unitById(g, uid); if (!u) fail('No such unit.');
   g.credits += dismissRefund(u);
+  g.gear.push(...kitOf(u));                                // a dismissed unit hands its kit back
   for (const h of g.heroes) if (h.unit === uid) h.unit = null;
   g.units = g.units.filter(x => x !== u);
   return {};
@@ -166,6 +193,68 @@ export function assignHero(g, heroUid, unitUid) {
   for (const o of g.heroes) if (o.unit === unitUid) o.unit = null;      // one leader per unit
   h.unit = unitUid;
   return {};
+}
+
+// ---------- Equipment ----------
+// Roll one item. o = { arm, floor?: rarity id, boost?: % on the non-Standard weights }
+export function rollItem(g, rng, o) {
+  const floor = Math.max(0, RARITY_ORDER.indexOf(o.floor || 'standard'));
+  const rows = RARITIES.filter((r, i) => i >= floor).map(r => [r.id, r.id === 'standard' ? r.weight : Math.floor((r.weight * (o.boost || 100)) / 100)]);
+  const rar = RARITY_BY_ID[weighted(rng, rows)];
+  // Items with a fixed rarity only turn up at that rarity.
+  const pool = ITEMS.filter(i => i.arm === o.arm && (!i.rarity || i.rarity === rar.id));
+  const base = pool[rng.int(pool.length)];
+  const affixes = [];
+  const can = AFFIXES.filter(a => a.slots.includes(base.slot) && (!a.arms || a.arms.includes(base.arm)));
+  while (affixes.length < rar.affixes && can.length) affixes.push({ id: can.splice(rng.int(can.length), 1)[0].id, tier: rar.tier });
+  return { uid: 'g' + g.nextId++, base: base.id, rarity: rar.id, affixes };
+}
+
+// Issue an item from the Armoury to a unit or hero. Whatever was in that slot goes back to the Armoury.
+export function equip(g, itemUid, ownerUid) {
+  const i = g.gear.findIndex(x => x.uid === itemUid); if (i < 0) fail('That item is not in the Armoury.');
+  const owner = ownerByUid(g, ownerUid); if (!owner) fail('No such unit or officer.');
+  const item = g.gear[i], base = ITEM_BY_ID[item.base];
+  if (!canEquip(item, owner)) fail(base.force && base.arm === ownerArm(owner) ? `Only a Force user can carry ${base.name}.` : `${ownerName(owner)} cannot use ${base.name}.`);
+  g.gear.splice(i, 1);
+  if (owner.gear[base.slot]) g.gear.push(owner.gear[base.slot]);
+  owner.gear[base.slot] = item;
+  return {};
+}
+
+export function unequip(g, ownerUid, slot) {
+  const owner = ownerByUid(g, ownerUid); if (!owner) fail('No such unit or officer.');
+  if (!GEAR_SLOTS.includes(slot) || !owner.gear[slot]) fail('Nothing is issued in that slot.');
+  g.gear.push(owner.gear[slot]);
+  delete owner.gear[slot];
+  return {};
+}
+
+// Fill each slot with the best item in the Armoury if it beats what is issued. Environment kits are left to you.
+export function autoEquip(g, ownerUid) {
+  const owner = ownerByUid(g, ownerUid); if (!owner) fail('No such unit or officer.');
+  let changed = 0;
+  for (const slot of GEAR_SLOTS) {
+    const have = owner.gear[slot];
+    if (have && ITEM_BY_ID[have.base].env) continue;
+    let best = null;
+    for (const it of g.gear) {
+      const b = ITEM_BY_ID[it.base];
+      if (b.slot !== slot || b.env || !canEquip(it, owner)) continue;
+      if (!best || itemScore(it) > itemScore(best)) best = it;
+    }
+    if (best && (!have || itemScore(best) > itemScore(have))) { equip(g, best.uid, ownerUid); changed++; }
+  }
+  return { changed };
+}
+
+export function scrap(g, itemUids) {
+  const ids = new Set(uniqIds(itemUids));
+  let credits = 0, n = 0;
+  g.gear = g.gear.filter(it => { if (!ids.has(it.uid)) return true; credits += RARITY_BY_ID[it.rarity].scrap; n++; return false; });
+  if (!n) fail('Nothing to scrap.');
+  g.credits += credits;
+  return { scrapped: n, credits };
 }
 
 // ---------- Flagship ----------
@@ -220,6 +309,16 @@ function weighted(rng, rows) {
 export function openPack(g, packId) {
   const p = E.PACK_BY_ID[packId]; if (!p) fail('No such requisition.');
   const rng = createRng(randomSeed());
+  if (p.arm === 'gear') {
+    if (g.gear.length + p.items > E.GEAR_MAX) fail('The Armoury is full. Scrap or issue some equipment first.');
+    pay(g, p.price);
+    const arms = gearArms(g), items = [];
+    for (let n = 0; n < p.items; n++) items.push(rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: n === 0 ? p.floor : 'standard', boost: p.boost }));
+    g.gear.push(...items);
+    const out = { pulled: { kind: 'gear', items } };
+    if (rng.roll(E.PACK_CARD_PCT)) out.card = (rng.roll(35) && startArc(g, rng)) || specialCard(g);
+    return out;
+  }
   if (!freeBerth(g, p.arm)) fail(p.arm === 'hero' ? 'No free hero berth. Upgrade the Bridge.' : 'No free berth for that. Upgrade the flagship or dismiss a unit.');
   const out = {};
   if (p.arm === 'hero') {
@@ -230,7 +329,7 @@ export function openPack(g, packId) {
     const rar = weighted(rng, Object.entries(HERO_RARITY).map(([id, r]) => [id, r.w]));
     const pool = free.filter(h => h.rar === rar);
     const def = (pool.length ? pool : free)[rng.int((pool.length ? pool : free).length)];
-    const h = { uid: 'h' + g.nextId++, id: def.id, xp: 0, woundedUntil: 0, unit: null };
+    const h = { uid: 'h' + g.nextId++, id: def.id, xp: 0, woundedUntil: 0, unit: null, gear: {} };
     g.heroes.push(h);
     out.pulled = { kind: 'hero', hero: h };
   } else {
@@ -264,7 +363,7 @@ export function runMission(g, plan, now) {
     const alive = active(u, now);
     if (alive < 1) fail(`${u.name} has nobody fit for duty.`);
     const h = leaderOf(g, uid);
-    force.push({ uid, type: u.type, name: u.name, alive, vet: vetOf(u.xp), hero: h && h.woundedUntil <= now ? { id: h.id, lvl: vetOf(h.xp) } : null });
+    force.push({ uid, type: u.type, name: u.name, alive, vet: vetOf(u.xp), gear: kitOf(u), hero: h && h.woundedUntil <= now ? { id: h.id, lvl: vetOf(h.xp), gear: kitOf(h) } : null });
   }
   for (const huid of solo) {
     const h = heroByUid(g, huid); if (!h) fail('One of those officers is no longer aboard.');
@@ -272,7 +371,7 @@ export function runMission(g, plan, now) {
     if (!arms.has('hero')) fail(`${def.name} has no theatre to fight in on this mission.`);
     if (h.woundedUntil > now) fail(`${def.name} is still in the medbay.`);
     if (h.unit && uids.includes(h.unit)) fail(`${def.name} is leading a unit on this mission. Relieve them to send them alone.`);
-    force.push({ uid: h.uid, solo: h.id, name: def.name, alive: 1, vet: vetOf(h.xp) });
+    force.push({ uid: h.uid, solo: h.id, name: def.name, alive: 1, vet: vetOf(h.xp), gear: kitOf(h) });
   }
   if (!force.length) fail('Commit at least one unit.');
   const sent = new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)));
@@ -284,7 +383,7 @@ export function runMission(g, plan, now) {
   });
 
   const input = {
-    engineVersion: ENGINE_VERSION, seed: randomSeed(), stages: offer.stages, force, ship: { turbo: g.ship.tracks.turbo }, retreat,
+    engineVersion: ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: offer.stages, force, ship: { turbo: g.ship.tracks.turbo }, retreat,
     mission: { id: offer.id, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, tpl: offer.tpl, kind: offer.kind || null },
   };
   const battle = simulate(input);
@@ -292,7 +391,17 @@ export function runMission(g, plan, now) {
   const won = battle.result === 'win';
   const pct = timerPct(g.ship);
   const xp = won ? offer.xp : Math.floor(offer.xp / 3);
-  const report = { input, hash: battle.hash, result: battle.result, credits: 0, xp, losses: [], heroes: [], drops: [], promoted: null };
+  const report = { input, hash: battle.hash, result: battle.result, credits: 0, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
+  const lootRng = createRng(randomSeed());
+  const withXp = (owner) => Math.floor((xp * (100 + gearMods(kitOf(owner)).xpPct)) / 100);
+  // Gear goes down with whoever carried it. On a won mission some of it is recovered from the field.
+  const loseKit = (owner) => {
+    for (const it of kitOf(owner)) {
+      if (won && lootRng.roll(E.SALVAGE_PCT)) { g.gear.push(it); report.salvaged.push({ item: it, from: ownerName(owner) }); }
+      else report.gearLost.push({ item: it, from: ownerName(owner) });
+    }
+    owner.gear = {};
+  };
   const mem = (e) => { g.memorial.unshift({ at: now, mission: offer.name, planet: offer.planet, ...e }); if (g.memorial.length > E.MEMORIAL_MAX) g.memorial.length = E.MEMORIAL_MAX; };
 
   let dead = 0;
@@ -308,7 +417,8 @@ export function runMission(g, plan, now) {
       for (const h of g.heroes) if (h.unit === u.uid) h.unit = null;
       g.stats.unitsLost++;
       mem({ kind: 'unit', name: u.name, type: u.type, vet: vetOf(u.xp) });
-    } else u.xp += xp;
+      loseKit(u);
+    } else u.xp += withXp(u);
     if (a.dead || a.out) report.losses.push({ uid: u.uid, name: u.name, type: u.type, dead: a.dead, out: a.out, destroyed });
   });
   for (const hf of after.heroes) {
@@ -317,8 +427,9 @@ export function runMission(g, plan, now) {
       g.heroes = g.heroes.filter(x => x !== h);
       g.stats.heroesLost++;
       mem({ kind: 'hero', name: HERO_BY_ID[h.id].name, hero: h.id, vet: vetOf(h.xp) });
+      loseKit(h);
     } else {
-      h.xp += xp;
+      h.xp += withXp(h);
       if (hf.fate === 'wounded') h.woundedUntil = now + Math.floor((E.RECOVER_MS.hero * pct) / 100);
     }
     report.heroes.push({ id: hf.id, fate: hf.fate });
@@ -332,6 +443,14 @@ export function runMission(g, plan, now) {
     g.credits += offer.credits; g.stats.earned += offer.credits; report.credits = offer.credits;
     if (fromCards) g.cards = g.cards.filter(o => o !== offer);                   // a card stays in hand until it is won
     const rng = createRng(randomSeed());
+    // Equipment: a chance on any win, guaranteed (and better) from story chapters and Proving Actions.
+    const arms = [...new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)))];
+    const last = offer.kind === 'arc' && offer.step + 1 >= ARC_BY_ID[offer.arc].chapters.length;
+    const floor = last ? 'relic' : offer.kind === 'arc' || offer.kind === 'proving' ? 'prototype' : offer.kind === 'special' ? 'milspec' : null;
+    if (floor || rng.roll(E.GEAR_DROP_PCT[offer.diff])) {
+      const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: floor || 'standard', boost: E.GEAR_BOOST_PCT[offer.diff] });
+      g.gear.push(it); report.gear.push(it);
+    }
     if (offer.kind === 'arc') {
       const arc = ARC_BY_ID[offer.arc];
       if (offer.step + 1 < arc.chapters.length) { const c = arcCard(g, arc.id, offer.step + 1); report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: arc.name }); }

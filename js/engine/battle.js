@@ -5,8 +5,10 @@
 // input = {
 //   engineVersion, seed,
 //   stages: [{ theatre, enemies: [{ type, vet }] }],
-//   force:  [{ uid, type, name, alive, vet, hero: { id, lvl } | null }      a unit, optionally led by a hero
-//          | { uid, solo: heroId, name, alive: 1, vet: lvl }],              a hero going alone
+//   env,                        the planet's environment (data/missions.js); infantry without the kit for it are penalised
+//   force:  [{ uid, type, name, alive, vet, gear: [item...], hero: { id, lvl, gear } | null }   a unit, optionally led by a hero
+//          | { uid, solo: heroId, name, alive: 1, vet: lvl, gear: [item...] }],                 a hero going alone
+//   gear = item instances (data/gear.js). A leader's own gear only matters for their survival (aftermath).
 //   ship: { turbo },            Turbolaser level (orbital strikes)
 //   retreat: 'never' | 'heavy' | 'cautious',
 // }
@@ -14,7 +16,7 @@
 // are reserves that step in when a lane empties.
 //
 // events (for playback):
-//   { t:'stage', i, theatre, p:[force index...], e:[{ type, vet, alive }] }
+//   { t:'stage', i, theatre, p:[force index...], e:[{ type, vet, alive }], pen:[force index...] }   pen = fighting without the right environment kit
 //   { t:'in', s:'p'|'e', u, lane }                    a unit takes a lane (u = force index, or enemy index in this stage)
 //   { t:'sup', k:'air'|'orb'|'strafe', u, to, dmg, down, alive }   opening support fire; air/orb hit enemy `to`, strafe hits our `to`
 //   { t:'round', n }
@@ -26,7 +28,8 @@ import { createRng, fnv1a } from './rng.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
-import { THEATRES, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy } from '../data/combat.js';
+import { THEATRES, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATRES } from '../data/combat.js';
+import { gearMods } from '../data/gear.js';
 
 function playerUnit(f, idx) {
   let def, atkPct = 100, armorAdd = 0;
@@ -43,8 +46,15 @@ function playerUnit(f, idx) {
       armorAdd += h.aura.armor;
     }
   }
+  // Gear: a private copy of the definition with the kit's numbers folded in.
+  const m = gearMods(f.gear);
+  atkPct = Math.floor((atkPct * (100 + m.atkPct)) / 100);
+  armorAdd += m.armor;
+  const vs = { ...(def.vs || {}) };
+  for (const arm of Object.keys(m.vs).sort()) vs[arm] = (vs[arm] || 100) + m.vs[arm];
+  def = { ...def, vs, mhp: Math.max(1, Math.floor((def.mhp * (100 + m.hpPct)) / 100)), spd: Math.max(0, def.spd + m.spd), support: (def.support || AIR_SUPPORT_PCT) + m.support };
   const alive = Math.max(0, Math.min(def.size, f.alive | 0));
-  return { side: 'p', idx, def, alive, start: alive, dmg: 0, atkPct, armorAdd };
+  return { side: 'p', idx, def, alive, start: alive, dmg: 0, atkPct, armorAdd, envs: m.envs, pen: 100 };
 }
 function enemyUnit(e, idx) {
   const def = ENEMY_BY_ID[e.type], vet = e.vet || 0;
@@ -58,6 +68,7 @@ export function simulate(input) {
   const force = input.force.map(playerUnit);
   const turbo = Math.max(0, (input.ship && input.ship.turbo) | 0);
   const retreatPct = (RETREAT[input.retreat] || RETREAT.never).pct;
+  const env = input.env || 'temperate';
 
   // Damage of one hit. pct scales it (support strikes).
   const hit = (atk, atkPct, effPct, vsPct, pct, t) => {
@@ -66,7 +77,7 @@ export function simulate(input) {
     return Math.max(1, Math.floor((raw * 100) / (100 + t.def.armor + t.armorAdd)));
   };
   const strike = (a, t, pct = 100) =>
-    hit(a.def.atk, a.atkPct, efficacy(a.alive, a.def.size, a.def.slack), (a.def.vs && a.def.vs[t.def.arm]) || 100, pct, t);
+    hit(a.def.atk, a.atkPct, efficacy(a.alive, a.def.size, a.def.slack), (a.def.vs && a.def.vs[t.def.arm]) || 100, Math.floor((pct * (a.pen || 100)) / 100), t);
   // Apply damage; returns members put out of action.
   const wound = (t, d) => {
     let down = 0;
@@ -80,7 +91,9 @@ export function simulate(input) {
     const th = THEATRES[st.theatre];
     const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0);
     const foes = st.enemies.map(enemyUnit);
-    ev.push({ t: 'stage', i, theatre: st.theatre, p: mine.map(u => u.idx), e: foes.map(u => ({ type: u.def.id, vet: (u.atkPct - 100) / VET_ATK, alive: u.alive })) });
+    const hostile = env !== 'temperate' && ENV_THEATRES.includes(st.theatre);
+    for (const u of force) u.pen = hostile && ENV_ARMS.includes(u.def.arm) && !u.envs.includes(env) ? ENV_PENALTY_PCT : 100;
+    ev.push({ t: 'stage', i, theatre: st.theatre, p: mine.map(u => u.idx), e: foes.map(u => ({ type: u.def.id, vet: (u.atkPct - 100) / VET_ATK, alive: u.alive })), pen: mine.filter(u => u.pen < 100).map(u => u.idx) });
     if (!mine.length) return 'lost';
     const startHp = mine.reduce((n, u) => n + u.start * u.def.mhp, 0);
     const anyAlive = (list) => list.some(u => u.alive > 0);
@@ -92,7 +105,7 @@ export function simulate(input) {
         for (const f of force) {
           if (f.def.arm !== 'fighter' || f.alive <= 0) continue;
           const t = pickAlive(foes); if (!t) break;
-          const d = strike(f, t, f.def.support || AIR_SUPPORT_PCT), down = wound(t, d);
+          const d = strike(f, t, f.def.support), down = wound(t, d);
           ev.push({ t: 'sup', k: 'air', u: f.idx, to: t.idx, dmg: d, down, alive: t.alive });
         }
       }

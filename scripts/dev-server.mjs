@@ -37,6 +37,10 @@ const actions = {
   dismiss: (b) => withSave((g) => R.dismiss(g, String(b.unit || ''))),
   rename: (b) => withSave((g) => R.rename(g, String(b.unit || ''), b.name)),
   assignHero: (b) => withSave((g) => R.assignHero(g, String(b.hero || ''), b.unit ? String(b.unit) : null)),
+  equip: (b) => withSave((g) => R.equip(g, String(b.item || ''), String(b.owner || ''))),
+  unequip: (b) => withSave((g) => R.unequip(g, String(b.owner || ''), String(b.slot || ''))),
+  autoEquip: (b) => withSave((g) => R.autoEquip(g, String(b.owner || ''))),
+  scrap: (b) => withSave((g) => R.scrap(g, b.items)),
   upgrade: (b) => withSave((g) => R.upgrade(g, String(b.track || ''))),
   nameShip: (b) => withSave((g) => R.nameShip(g, b.name)),
   newOrders: () => withSave((g, now) => R.newOrders(g, now)),
@@ -44,6 +48,8 @@ const actions = {
   deploy: (b) => withSave((g, now) => ({ report: R.runMission(g, b.plan || {}, now).report })),
   // Dev only: free credits.
   devCredits: (b) => withSave((g) => { g.credits += +b.n || 5000; }),
+  // Dev only: one random item per arm you can use, at a chosen rarity floor.
+  devGear: (b) => withSave((g) => { const rng = { int: (n) => Math.floor(Math.random() * n) }; for (const arm of R.gearArms(g)) g.gear.push(R.rollItem(g, rng, { arm, floor: b.floor || 'standard' })); }),
 };
 
 createServer((req, res) => {

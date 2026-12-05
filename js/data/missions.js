@@ -26,7 +26,30 @@ export const TEMPLATE_BY_ID = Object.fromEntries(TEMPLATES.map(t => [t.id, t]));
 
 export const PLANETS = ['Lothal', 'Garel', 'Ryloth', 'Onderon', 'Mandalore', 'Jedha', 'Scarif', 'Kashyyyk', 'Mimban', 'Corellia', 'Christophsis', 'Dantooine', 'Yavin', 'Ord Mantell',
   'Kessel', 'Tatooine', 'Bespin', 'Sullust', 'Mon Cala', 'Naboo', 'Ghorman', 'Ferrix', 'Aldhani', 'Atollon', 'Malastare', 'Rodia', 'Felucia', 'Saleucami', 'Umbara', 'Batuu',
-  'Nar Shaddaa', 'Florrum', 'Vandor', 'Savareen', 'Takodana', 'Lah\'mu', 'Eadu', 'Wobani', 'Abafar', 'Raada'];
+  'Nar Shaddaa', 'Florrum', 'Vandor', 'Savareen', 'Takodana', 'Lah\'mu', 'Eadu', 'Wobani', 'Abafar', 'Raada',
+  'Hoth', 'Mygeeto', 'Rhen Var', 'Mustafar', 'Nal Hutta', 'Polis Massa', 'The Anoat Belt', 'Geonosis'];
+
+// Hostile environments. Infantry without the matching armour kit fight at a penalty on the surface
+// (Ground and Objective stages). Planets not listed are temperate: no kit needed.
+export const ENVIRONMENTS = {
+  temperate: { id: 'temperate', name: 'Temperate', kit: null, color: '#7fae7a' },
+  arctic:    { id: 'arctic',    name: 'Arctic',    kit: 'Snowtrooper', color: '#bfe3f2' },
+  desert:    { id: 'desert',    name: 'Desert',    kit: 'Sandtrooper', color: '#e0b35a' },
+  tropical:  { id: 'tropical',  name: 'Tropical',  kit: 'Shoretrooper', color: '#3fc7a0' },
+  volcanic:  { id: 'volcanic',  name: 'Volcanic',  kit: 'Magma Trooper', color: '#e2603a' },
+  swamp:     { id: 'swamp',     name: 'Swamp',     kit: 'Swamp Trooper', color: '#8a9a4a' },
+  vacuum:    { id: 'vacuum',    name: 'Vacuum',    kit: 'Spacetrooper', color: '#9aa4c8' },
+};
+const ENV_PLANETS = {
+  arctic: ['Vandor', 'Hoth', 'Mygeeto', 'Rhen Var'],
+  desert: ['Tatooine', 'Jedha', 'Ryloth', 'Savareen', 'Abafar', 'Florrum', 'Saleucami', 'Geonosis'],
+  tropical: ['Scarif', 'Kashyyyk', 'Yavin', 'Felucia', 'Onderon', 'Atollon', 'Mon Cala'],
+  volcanic: ['Sullust', 'Mustafar'],
+  swamp: ['Mimban', 'Rodia', 'Nal Hutta', 'Umbara'],
+  vacuum: ['Polis Massa', 'The Anoat Belt', 'Kessel'],
+};
+export const PLANET_ENV = Object.fromEntries(Object.entries(ENV_PLANETS).flatMap(([env, list]) => list.map(p => [p, env])));
+export const envOf = (planet) => PLANET_ENV[planet] || 'temperate';
 
 // Story arcs: you find chapter 1 as a rare drop; winning a chapter gives you the next one.
 // Each chapter is built from a template at your current flagship's scale. A chapter you lose stays

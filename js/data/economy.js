@@ -46,6 +46,8 @@ export const PACKS = [
     vet: [[0, 65], [1, 26], [2, 9]] },
   { id: 'command', name: 'Imperial Command Dispatch', arm: 'hero', price: 900,
     desc: 'One named character joins your crew. You never get one you already have.' },
+  { id: 'armoury', name: 'Armoury Crate', arm: 'gear', price: 380, items: 3, floor: 'milspec', boost: 125,
+    desc: 'Three pieces of equipment for the forces you carry. At least one is Mil-Spec or better.' },
 ];
 export const PACK_BY_ID = Object.fromEntries(PACKS.map(p => [p.id, p]));
 export const PACK_CARD_PCT = 8;               // any Requisition can also contain a Special Operation card
@@ -53,3 +55,9 @@ export const PACK_CARD_PCT = 8;               // any Requisition can also contai
 export const LOG_MAX = 40;
 export const MEMORIAL_MAX = 150;
 export const RESCUE_BELOW = 160;              // with no units and fewer credits than this, Sector Command sends a platoon
+
+// Equipment.
+export const GEAR_DROP_PCT = [0, 22, 30, 40, 55, 70];         // a won mission drops one item, by difficulty
+export const GEAR_BOOST_PCT = [0, 100, 115, 135, 165, 210];   // multiplies the non-Standard rarity weights of that drop
+export const SALVAGE_PCT = 25;                                // on a WON mission, each item of a destroyed unit or fallen hero is recovered this often
+export const GEAR_MAX = 150;                                  // Armoury stock limit: crates cannot be opened past it

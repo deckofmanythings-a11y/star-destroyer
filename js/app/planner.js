@@ -6,8 +6,11 @@ import { el, esc, credits, toast } from './ui.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID } from '../data/enemies.js';
 import { HERO_BY_ID, HERO_RARITY, HERO_AURA_PER_LVL } from '../data/heroes.js';
-import { THEATRES, RETREAT, VET_NAMES, vetOf } from '../data/combat.js';
-import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, countdown, findMission, factionTag, diffTag, cardKindLabel } from './parts.js';
+import { THEATRES, RETREAT, VET_NAMES, vetOf, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATRES } from '../data/combat.js';
+import { ENVIRONMENTS } from '../data/missions.js';
+import { gearMods } from '../data/gear.js';
+import { kitOf } from '../game/rules.js';
+import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, countdown, findMission, factionTag, diffTag, cardKindLabel, envTag, missionEnv } from './parts.js';
 import { showBattle } from './battle-view.js';
 
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat }
@@ -29,6 +32,15 @@ export function renderPlanner(panel, ctx) {
   const sent = new Set([...chosen.map(u => UNIT_BY_ID[u.type].arm), ...(soloHeroes.length ? ['hero'] : [])]);
   const last = m.stages.length - 1;
   let blocker = plan.units.length + plan.solo.length ? '' : 'Commit at least one unit.';
+  // Hostile environment: infantry without the kit fight at a penalty in Ground and Objective stages.
+  const envId = missionEnv(m), env = ENVIRONMENTS[envId] || ENVIRONMENTS.temperate;
+  const hostile = !!env.kit && m.stages.some(st => ENV_THEATRES.includes(st.theatre));
+  const kitted = (u) => gearMods(kitOf(u)).envs.includes(envId);
+  const envNote = (u) => {
+    if (!hostile || !ENV_ARMS.includes(UNIT_BY_ID[u.type].arm)) return '';
+    return kitted(u) ? `<div class="small good">${esc(env.kit)} kit issued: no penalty here</div>`
+      : `<div class="small warn">Fights at ${ENV_PENALTY_PCT}% attack here: no ${esc(env.kit)} kit</div>`;
+  };
 
   const stageHtml = m.stages.map((st, i) => {
     const th = THEATRES[st.theatre];
@@ -45,6 +57,7 @@ export function renderPlanner(panel, ctx) {
       <div class="enemies">${st.enemies.map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
       <div class="small lineup"><span class="lbl">Your lanes</span> ${lanes.map(x => token(x.short, x.arm, 'sm', '') + ' ' + esc(x.name)).join(', ') || '<span class="dim">none</span>'}
       ${res.length ? `<br><span class="lbl">Reserves</span> ${res.map(x => esc(x.name)).join(', ')}` : ''}</div>
+      ${hostile && ENV_THEATRES.includes(st.theatre) ? `<div class="small envline">${envTag(envId)} Infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack.</div>` : ''}
       ${i > 0 ? '<div class="small dim">Only units that survive the earlier stages fight here.</div>' : ''}
       ${warn}
     </div>`;
@@ -58,7 +71,7 @@ export function renderPlanner(panel, ctx) {
     return `<div class="urow ${sel ? 'sel' : ''} ${off ? 'off' : ''}" data-u="${esc(u.uid)}" ${off ? '' : 'role="button" tabindex="0"'}>
       ${token(d.short, d.arm)}<div class="grow"><b>${esc(u.name)}</b> <span class="small dim">${esc(d.name)}</span>
       <div class="small">${s.fit}/${d.size} fit · <b class="${s.eff < 100 ? 'warn' : ''}">${s.eff}%</b> efficacy · ${vetTag(s.vet)}${off ? ` · <span class="bad">nobody fit, back in ${countdown(s.soonest)}</span>` : ''}</div>
-      ${leadTxt ? `<div class="small">${leadTxt}</div>` : ''}</div>
+      ${leadTxt ? `<div class="small">${leadTxt}</div>` : ''}${envNote(u)}</div>
       <span class="pick">${sel ? '✓' : '+'}</span></div>`;
   };
   const pool = ARM_ORDER.map(a => {
@@ -67,7 +80,7 @@ export function renderPlanner(panel, ctx) {
     return `<div class="armgroup"><div class="armhead arm-${a}">${ARMS[a]}</div>${list.map(unitRow).join('') || '<div class="small dim">None aboard.</div>'}</div>`;
   }).join('');
 
-  const forceList = chosen.map((u, i) => { const d = UNIT_BY_ID[u.type]; return `<div class="frow"><span class="n">${i + 1}</span>${token(d.short, d.arm, 'sm')}<span class="grow">${esc(u.name)}</span>
+  const forceList = chosen.map((u, i) => { const d = UNIT_BY_ID[u.type]; return `<div class="frow"><span class="n">${i + 1}</span>${token(d.short, d.arm, 'sm')}<div class="grow">${esc(u.name)}${envNote(u)}</div>
     <button class="mini" data-up="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button><button class="mini" data-down="${i}" ${i === chosen.length - 1 ? 'disabled' : ''} title="Move down">▼</button><button class="mini" data-rm="${esc(u.uid)}" title="Remove">✕</button></div>`; }).join('');
 
   let heroHtml = '';
@@ -87,8 +100,9 @@ export function renderPlanner(panel, ctx) {
   const kind = cardKindLabel(m);
   const wrap = el(`<div class="planner">
     <div class="spread head"><div>${kind ? `<div class="kicker">${kind}</div>` : ''}<h2>${esc(m.name)}</h2>
-      <div class="small">${esc(m.planet)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr · <b>${m.xp}</b> xp</div>
+      <div class="small">${esc(m.planet)} ${envTag(envId)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr · <b>${m.xp}</b> xp</div>
       <p class="flav">${esc(m.text)}</p></div><button id="back">← Orders</button></div>
+    ${hostile ? `<div class="warnbox envbox" style="--c:${env.color}"><b>${esc(env.name)} world.</b> In the Ground and Objective stages, infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armour and starfighters are not affected. Issue kits on the Forces screen or in the Armoury.${(() => { const bare = chosen.filter(u => ENV_ARMS.includes(UNIT_BY_ID[u.type].arm) && !kitted(u)); return bare.length ? `<br>Without a kit: <b>${bare.map(u => esc(u.name)).join(', ')}</b>.` : ''; })()}</div>` : ''}
     <div class="stages">${stageHtml}</div>
     <div class="planner-cols">
       <section class="card"><h3>Available forces</h3>${pool}${heroHtml}</section>

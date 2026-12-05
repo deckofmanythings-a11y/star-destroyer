@@ -9,8 +9,10 @@ import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef } from '../data/heroes.js';
 import { HULL_BY_ID } from '../data/hulls.js';
-import { THEATRES, VET_NAMES } from '../data/combat.js';
-import { token, aAn } from './parts.js';
+import { THEATRES, VET_NAMES, ENV_PENALTY_PCT, ENV_THEATRES } from '../data/combat.js';
+import { ENVIRONMENTS } from '../data/missions.js';
+import { token, aAn, envTag } from './parts.js';
+import { itemCard } from './gear-ui.js';
 
 let cur = null;   // { report, done, running, paused, speed, stop: 'skip'|'cancel'|null, sim, replay }
 export function showBattle(report) { cur = { report, done: false, running: false, paused: false, speed: 1, stop: null, sim: null, replay: false }; }
@@ -47,7 +49,9 @@ export function renderBattle(panel, ctx) {
     const alive = Math.max(0, Math.min(def.size, f.alive | 0));
     return { name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: def.short, arm: def.arm, size: def.size, mhp: def.mhp, alive, dmg: 0, vet: f.vet || 0, lead: f.hero ? HERO_BY_ID[f.hero.id].name : '' };
   });
-  let foes = [], stage = null;
+  let foes = [], stage = null, pen = new Set();
+  const env = ENVIRONMENTS[inp.env] || ENVIRONMENTS.temperate;
+  const penTitle = env.kit ? `No ${env.name} kit: ${ENV_PENALTY_PCT}% attack` : '';
 
   const wrap = el(`<div class="bv">
     <div class="bv-top spread"><div><div class="kicker">${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div>
@@ -95,12 +99,12 @@ export function renderBattle(panel, ctx) {
     let p = ''; for (let n = 0; n < u.size; n++) p += `<i class="p ${n < u.alive ? 'fit' : 'lost'}"></i>`;
     const hp = u.alive <= 0 ? 0 : Math.max(0, Math.floor(((u.alive * u.mhp - u.dmg) * 100) / (u.size * u.mhp)));
     const tok = s === 'p' ? token(u.short, u.arm) : token(u.short, 'enemy', '', `--c:${u.color}`);
-    return `${tok}<div class="nm">${esc(u.name)}</div>${u.vet ? `<div class="vt">${VET_NAMES[u.vet]}</div>` : ''}${u.lead ? `<div class="vt">Led by ${esc(u.lead)}</div>` : ''}
+    return `${tok}<div class="nm">${esc(u.name)}</div>${u.vet ? `<div class="vt">${VET_NAMES[u.vet]}</div>` : ''}${u.lead ? `<div class="vt">Led by ${esc(u.lead)}</div>` : ''}${s === 'p' && pen.has(i) ? `<div class="penb" title="${esc(penTitle)}">No kit · ${ENV_PENALTY_PCT}%</div>` : ''}
       <div class="pips ${u.size > 12 ? 'dense' : ''}">${p}</div><div class="bar"><i style="width:${hp}%"></i></div>`;
   }
   const keyEls = (s, i) => wrap.querySelectorAll(`[data-k="${s}${i}"]`);
   const paint = (s, i) => { for (const n of keyEls(s, i)) { if (n.classList.contains('ucard')) n.innerHTML = cardHtml(s, i); else n.innerHTML = queueChip(s, i); n.classList.toggle('dead', unitOf(s, i).alive <= 0); } };
-  const queueChip = (s, i) => { const u = unitOf(s, i); return `${s === 'p' ? token(u.short, u.arm, 'sm') : token(u.short, 'enemy', 'sm', `--c:${u.color}`)}<span>${u.alive}/${u.size}</span>`; };
+  const queueChip = (s, i) => { const u = unitOf(s, i); return `${s === 'p' ? token(u.short, u.arm, 'sm') : token(u.short, 'enemy', 'sm', `--c:${u.color}`)}<span>${u.alive}/${u.size}</span>${s === 'p' && pen.has(i) ? `<span class="penb" title="${esc(penTitle)}">${ENV_PENALTY_PCT}%</span>` : ''}`; };
   function drawQueues() {
     for (const s of ['p', 'e']) {
       const q = $(s === 'p' ? 'pq' : 'eq');
@@ -113,7 +117,7 @@ export function renderBattle(panel, ctx) {
       const row = $(s === 'p' ? 'pl' : 'el');
       row.style.setProperty('--w', stage.width);
       row.innerHTML = stage[s + 'L'].map((i, lane) => (i === null ? `<div class="lane empty"><span>Lane ${lane + 1}</span></div>`
-        : `<div class="lane"><div class="ucard ${s === 'p' ? 'ours' : 'theirs'} ${unitOf(s, i).alive <= 0 ? 'dead' : ''}" data-k="${s}${i}">${cardHtml(s, i)}</div></div>`)).join('');
+        : `<div class="lane"><div class="ucard ${s === 'p' ? 'ours' : 'theirs'} ${s === 'p' && pen.has(i) ? 'pen' : ''} ${unitOf(s, i).alive <= 0 ? 'dead' : ''}" data-k="${s}${i}" ${s === 'p' && pen.has(i) ? `title="${esc(penTitle)}"` : ''}>${cardHtml(s, i)}</div></div>`)).join('');
     }
   }
   function floatDmg(s, i, dmg, down) {
@@ -141,12 +145,15 @@ export function renderBattle(panel, ctx) {
       if (e.t === 'stage') {
         const th = THEATRES[e.theatre];
         foes = e.e.map(x => { const d = ENEMY_BY_ID[x.type]; return { name: d.name, short: d.short, arm: d.arm, size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, vet: x.vet || 0, color: FACTIONS[d.faction].color }; });
+        pen = new Set(e.pen || []);
+        const envHere = env.kit && ENV_THEATRES.includes(e.theatre) ? env : null;
         stage = { width: th.width, pL: new Array(th.width).fill(null), eL: new Array(th.width).fill(null), pQ: e.p.slice(), eQ: foes.map((_, i) => i) };
         wrap.querySelector('.arena').className = 'arena th-' + e.theatre;
-        $('stg').textContent = `Stage ${e.i + 1}/${total} · ${th.name}`; $('rnd').textContent = ''; $('sup').textContent = '';
+        $('stg').textContent = `Stage ${e.i + 1}/${total} · ${th.name}${envHere ? ` · ${envHere.name}` : ''}`; $('rnd').textContent = ''; $('sup').textContent = '';
         drawLanes(); drawQueues();
-        log(`<span class="lbl">Stage ${e.i + 1} · ${esc(th.name)}</span>`, 'stagehead');
-        await banner(`<div class="kicker">Stage ${e.i + 1} of ${total}</div><div class="tc-big">${esc(th.name)}</div><div>${esc(inp.mission.planet)}</div>`, 'title', T.stage);
+        log(`<span class="lbl">Stage ${e.i + 1} · ${esc(th.name)}</span>${envHere ? ` ${envTag(inp.env)}` : ''}`, 'stagehead');
+        if (pen.size) log(`<span class="warn">${[...pen].map(i => esc(ours[i].name)).join(', ')}: no ${esc(env.kit)} kit, ${ENV_PENALTY_PCT}% attack.</span>`);
+        await banner(`<div class="kicker">Stage ${e.i + 1} of ${total}</div><div class="tc-big">${esc(th.name)}</div><div>${esc(inp.mission.planet)}${envHere ? ` · ${esc(envHere.name)}` : ''}</div>`, 'title', T.stage);
         if (!e.p.length) log(`No unit of yours can fight in the ${esc(th.name)}.`, 'bad');
       } else if (e.t === 'in') {
         const q = e.s + 'Q', l = e.s + 'L';
@@ -225,6 +232,13 @@ function afterAction(ctx) {
   const drop = (d) => d.kind === 'special' ? `New Special Order found: <b>${esc(d.name)}</b>`
     : d.kind === 'arc' ? `Story arc <b>${esc(d.arc)}</b>: next chapter, <b>${esc(d.name)}</b>, is in your orders`
     : `Story arc <b>${esc(d.arc)}</b> complete`;
+  const got = rep.gear || [], salv = rep.salvaged || [], lost = rep.gearLost || [];
+  const fromLine = (x) => `<div class="small dim">${esc(x.from)} carried it</div>`;
+  const gearHtml = [
+    got.length ? `<section class="card"><h3>Equipment recovered</h3><div class="ilist">${got.map(it => itemCard(it)).join('')}</div></section>` : '',
+    salv.length ? `<section class="card"><h3>Recovered from the field</h3><div class="ilist">${salv.map(x => itemCard(x.item, { actions: fromLine(x) })).join('')}</div></section>` : '',
+    lost.length ? `<section class="card"><h3>Lost with the unit</h3><div class="ilist">${lost.map(x => itemCard(x.item, { extra: 'lost', actions: fromLine(x) })).join('')}</div></section>` : '',
+  ].join('');
   const stages = cur.sim ? cur.sim.stages.map((s, i) => `<span class="chip th-${s.theatre}">${i + 1}. ${esc(THEATRES[s.theatre].name)}: <b class="${STAGE_R[s.result][1]}">${STAGE_R[s.result][0]}</b></span>`).join('') : '';
 
   const box = el(`<div class="aar">
@@ -236,9 +250,10 @@ function afterAction(ctx) {
         ${rep.result !== 'win' ? '<p class="small dim">No credits for a failed mission; survivors still learn something.</p>' : ''}</section>
       <section class="card"><h3>Casualties</h3>${rep.losses.length ? `<ul class="plain">${rep.losses.map(l => `<li>${lossLine(l)}</li>`).join('')}</ul><p class="small dim">The wounded and damaged return to duty after a spell in the medbay or repair bay.</p>` : '<p class="good">No casualties.</p>'}</section>
       ${rep.heroes.length ? `<section class="card"><h3>Officers</h3><ul class="plain">${rep.heroes.map(h => `<li><b>${esc(HERO_BY_ID[h.id].name)}</b>: <span class="${FATE[h.fate][1]}">${FATE[h.fate][0]}</span></li>`).join('')}</ul></section>` : ''}
+      ${gearHtml}
       ${rep.drops.length ? `<section class="card"><h3>Intelligence</h3><ul class="plain">${rep.drops.map(d => `<li>${drop(d)}</li>`).join('')}</ul></section>` : ''}
     </div>
-    <div class="row"><button class="primary" data-go="orders">Back to Orders</button><button data-go="forces">Forces</button><button data-go="bridge">Bridge</button>${cur.sim ? '<button id="again">Watch again</button>' : ''}</div>
+    <div class="row"><button class="primary" data-go="orders">Back to Orders</button><button data-go="forces">Forces</button>${got.length || salv.length ? '<button data-go="armoury">Armoury</button>' : ''}<button data-go="bridge">Bridge</button>${cur.sim ? '<button id="again">Watch again</button>' : ''}</div>
   </div>`);
   box.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => ctx.go(b.dataset.go); });
   const again = box.querySelector('#again');

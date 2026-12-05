@@ -5,7 +5,7 @@ import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { THEATRES, ARMS, VET_NAMES, VET_XP, vetOf, efficacy } from '../data/combat.js';
 import { DIFF_NAMES } from '../data/economy.js';
-import { ARC_BY_ID } from '../data/missions.js';
+import { ARC_BY_ID, ENVIRONMENTS, envOf } from '../data/missions.js';
 
 export const ARM_ORDER = ['infantry', 'fighter', 'armour'];
 // What the Codex and the planner call each arm when it fights.
@@ -52,6 +52,14 @@ export function xpProgress(xp) {
   return { v, pct: Math.floor(((xp - lo) * 100) / (hi - lo)), text: `${xp}/${hi} xp to ${VET_NAMES[v + 1]}` };
 }
 
+// The planet's environment, as a tag; nothing for a temperate world.
+export const missionEnv = (m) => m.env || envOf(m.planet);
+export function envTag(env) {
+  const e = ENVIRONMENTS[env];
+  if (!e || !e.kit) return '';
+  return `<span class="envtag" style="--c:${e.color}" title="${esc(e.name)}: infantry without a ${esc(e.kit)} kit fight at reduced attack on the surface">${esc(e.name)}</span>`;
+}
+
 export const factionTag = (id) => `<span class="fac" style="--c:${FACTIONS[id].color}">${esc(FACTIONS[id].name)}</span>`;
 export const diffTag = (d) => `<span class="diff d${d}" title="Difficulty ${d} of 5">${'◆'.repeat(d)}${'◇'.repeat(5 - d)} ${esc(DIFF_NAMES[d])}</span>`;
 export const theatreChips = (stages) =>
@@ -80,7 +88,7 @@ export function missionCard(m) {
   return `<div class="card click mission k-${m.kind || 'board'}" data-mission="${esc(m.id)}" style="--c:${FACTIONS[m.faction].color}">
     ${kind ? `<div class="kind">${kind}</div>` : ''}
     <div class="spread"><h3>${esc(m.name)}</h3>${diffTag(m.diff)}</div>
-    <div class="small"><span class="planet">${esc(m.planet)}</span> · ${factionTag(m.faction)}</div>
+    <div class="small"><span class="planet">${esc(m.planet)}</span>${envTag(missionEnv(m)) ? ' ' + envTag(missionEnv(m)) : ''} · ${factionTag(m.faction)}</div>
     <div class="mrow">${theatreChips(m.stages)}</div>
     <div class="small dim">Needs: ${armsNeeded(m.stages)}</div>
     <div class="small dim">Enemy units: ${m.stages.map(s => s.enemies.length).join(' / ')}</div>

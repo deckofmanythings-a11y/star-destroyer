@@ -41,3 +41,9 @@ export const DEATH_PCT = { infantry: [50, 70], fighter: [65, 80], armour: [50, 7
 // A hero leading a unit: hit chance = the unit's loss %, capped; then this chance to die [won, lost, unit wiped out].
 export const LEADER_HIT_CAP = 90;
 export const LEADER_DEATH_PCT = [30, 50, 60];
+
+// Gear and environments.
+export const ENV_PENALTY_PCT = 75;       // attack % of infantry fighting in a hostile environment without the kit for it
+export const ENV_ARMS = ['infantry'];    // who needs a kit; heroes, walkers and craft do not
+export const ENV_THEATRES = ['ground', 'objective'];
+export const MIN_DEATH_PCT = 5;          // survival gear never takes the chance of a permanent loss below this

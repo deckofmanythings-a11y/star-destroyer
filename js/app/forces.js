@@ -8,6 +8,7 @@ import { HULLS, berths, timerPct } from '../data/hulls.js';
 import { REINFORCE_MS } from '../data/economy.js';
 import { vetOf } from '../data/combat.js';
 import { ARM_ORDER, ARMS, aAn, token, pips, unitStatus, vetTag, xpProgress, countdown } from './parts.js';
+import { slotsHtml, kitSummary, bindSlots } from './gear-ui.js';
 
 let tab = 'infantry';
 const TABS = [...ARM_ORDER, 'hero'];
@@ -39,10 +40,12 @@ function armTab(body, ctx, arm, used, cap) {
       ${pips(st.fit, st.rec, st.lost)}
       <div class="small">${st.fit} fit${st.rec ? ` · <span class="warn">${st.rec} ${w}, first back in ${countdown(st.soonest)}</span>` : ''}${st.lost ? ` · <span class="bad">${st.lost} ${k}</span>` : ''}</div>
       <div class="small">Efficacy <b class="${st.eff < 100 ? 'warn' : 'good'}">${st.eff}%</b> <span class="dim">(full while no more than ${d.slack} of ${d.size} are out)</span></div>
+      ${slotsHtml(u)}${kitSummary(u)}
       <div class="small">${lead ? `Leader: <b>${esc(HERO_BY_ID[lead.id].name)}</b>${lead.woundedUntil > G.now() ? ' <span class="warn">(wounded)</span>' : ''}` : '<span class="dim">No leader</span>'}</div>
       <div class="row acts">
         ${u.str < d.size ? `<button data-reinf="${esc(u.uid)}" title="Replacements arrive in about ${repMin} min and dilute the unit's experience">Reinforce · ${credits(G.reinforceCost(u))} cr</button>` : ''}
         ${canLead ? `<button data-lead="${esc(u.uid)}">${lead ? 'Change leader' : 'Assign leader'}</button>` : ''}
+        <button data-auto="${esc(u.uid)}" title="Fill each slot with the best item in the Armoury (never swaps environment kits)">Auto-equip</button>
         <button class="danger" data-dismiss="${esc(u.uid)}">Dismiss</button>
       </div></div>`;
   };
@@ -69,13 +72,14 @@ function armTab(body, ctx, arm, used, cap) {
   body.querySelectorAll('[data-dismiss]').forEach(b => { b.onclick = () => confirmDismiss(ctx, G.unitById(b.dataset.dismiss)); });
   body.querySelectorAll('[data-rename]').forEach(a => { a.onclick = (e) => { e.preventDefault(); renameUnit(ctx, G.unitById(a.dataset.rename)); }; });
   body.querySelectorAll('[data-lead]').forEach(b => { b.onclick = () => pickLeader(ctx, G.unitById(b.dataset.lead)); });
+  bindSlots(body, ctx);
 }
 
 export const statLine = (d) => `<div class="statline"><span><b>${d.size}</b>members</span><span><b>${d.mhp}</b>hp each</span><span><b>${d.atk}</b>attack</span><span><b>${d.armor}</b>armour</span><span><b>${d.spd}</b>speed</span></div>
   ${d.vs ? `<div class="small dim">${Object.entries(d.vs).map(([a, p]) => `${p}% vs ${a}`).join(' · ')}</div>` : ''}${d.support ? `<div class="small dim">Air strike at ${d.support}% of attack</div>` : ''}`;
 
 function confirmDismiss(ctx, u) {
-  const box = el(`<div class="box"><h3>Dismiss ${esc(u.name)}?</h3><p>The unit is struck off the roll and its berth is freed. Its experience is lost. Sector Command refunds <b>${credits(G.dismissRefund(u))} cr</b>.</p>
+  const box = el(`<div class="box"><h3>Dismiss ${esc(u.name)}?</h3><p>The unit is struck off the roll and its berth is freed. Its experience is lost; its equipment goes back to the Armoury. Sector Command refunds <b>${credits(G.dismissRefund(u))} cr</b>.</p>
     <div class="row"><button class="primary danger" id="y">Dismiss</button><button id="n">Keep</button></div></div>`);
   box.querySelector('#n').onclick = closeModal;
   box.querySelector('#y').onclick = async () => { closeModal(); if (await ctx.run(() => G.act('dismiss', { unit: u.uid }))) { toast(`${u.name} dismissed.`); ctx.render(); } };
@@ -123,7 +127,10 @@ function heroTab(body, ctx, used, cap) {
       <div class="small">Solo: ${d.solo.atk} attack (+${HERO_SOLO_PER_LVL * lvl}%) · ${d.solo.armor} armour · ${d.solo.hp} hp · ${d.solo.spd} speed</div>
       <div class="small">${h.woundedUntil > now ? `<span class="warn">Wounded, in the medbay for ${countdown(h.woundedUntil)}</span>` : '<span class="good">Fit for duty</span>'}</div>
       <div class="small">${u ? `Leading <b>${esc(u.name)}</b>` : '<span class="dim">Not leading a unit</span>'}</div>
-      <div class="row acts">${d.leads.length ? `<button data-assign="${esc(h.uid)}">${u ? 'Reassign' : 'Assign'}</button>` : ''}${u ? `<button data-relieve="${esc(h.uid)}">Relieve</button>` : ''}</div></div>`;
+      ${slotsHtml(h)}${kitSummary(h)}
+      <div class="small dim">While leading a unit, a hero's gear only protects the hero (survival). All of it counts when the hero goes alone.</div>
+      <div class="row acts">${d.leads.length ? `<button data-assign="${esc(h.uid)}">${u ? 'Reassign' : 'Assign'}</button>` : ''}${u ? `<button data-relieve="${esc(h.uid)}">Relieve</button>` : ''}
+        <button data-auto="${esc(h.uid)}" title="Fill each slot with the best item in the Armoury">Auto-equip</button></div></div>`;
   };
   body.append(el(`<div>
     <div class="spread head"><h2>Heroes</h2><span class="lbl">Berths ${used.hero}/${cap.hero}</span></div>
@@ -131,6 +138,7 @@ function heroTab(body, ctx, used, cap) {
     <div class="grid">${s.heroes.map(card).join('') || '<p class="dim">No officers aboard.</p>'}</div></div>`));
   body.querySelectorAll('[data-relieve]').forEach(b => { b.onclick = async () => { if (await ctx.run(() => G.act('assignHero', { hero: b.dataset.relieve, unit: null }))) ctx.render(); }; });
   body.querySelectorAll('[data-assign]').forEach(b => { b.onclick = () => assignFor(ctx, G.heroByUid(b.dataset.assign)); });
+  bindSlots(body, ctx);
 }
 
 function assignFor(ctx, h) {

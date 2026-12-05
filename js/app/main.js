@@ -10,20 +10,21 @@ import { renderOrders } from './orders.js';
 import { renderPlanner } from './planner.js';
 import { renderBattle, playing, abandonBattle } from './battle-view.js';
 import { renderForces } from './forces.js';
+import { renderArmoury } from './armoury.js';
 import { renderRequisition } from './requisition.js';
 import { renderFlagship } from './flagship.js';
 import { renderRecords } from './records.js';
 import { renderCodex } from './codex.js';
 import { aAn } from './parts.js';
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 document.getElementById('ver').textContent = `Ver. ${APP_VERSION} · engine v${ENGINE_VERSION}`;
 
 const panel = document.getElementById('panel');
 const nav = document.getElementById('nav');
 const acct = document.getElementById('acct');
 const devcr = document.getElementById('devcr');
-const ROUTES = ['bridge', 'orders', 'plan', 'battle', 'forces', 'requisition', 'flagship', 'records', 'codex'];
+const ROUTES = ['bridge', 'orders', 'plan', 'battle', 'forces', 'armoury', 'requisition', 'flagship', 'records', 'codex'];
 let route = location.hash.slice(1).split('&')[0] || 'bridge';
 let authMode = api.isRecoveryLink ? 'recover' : 'signin';
 let needsName = false;
@@ -67,7 +68,7 @@ export function render() {
     if (route === 'codex') { panel.append(el('<p class="small"><a href="#bridge">← Back to sign in</a></p>')); return renderCodex(panel); }
     return needsName ? commissionScreen() : api.OFFLINE ? start() : authScreen();
   }
-  const screens = { bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, requisition: renderRequisition, flagship: renderFlagship, records: renderRecords, codex: renderCodex };
+  const screens = { bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, armoury: renderArmoury, requisition: renderRequisition, flagship: renderFlagship, records: renderRecords, codex: renderCodex };
   screens[route](panel, ctx);
   if (route !== 'battle') checkShip();
 }

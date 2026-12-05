@@ -5,9 +5,11 @@ import { UNITS, UNIT_BY_ID } from '../data/units.js';
 import { ENEMIES, FACTIONS } from '../data/enemies.js';
 import { HEROES, HERO_RARITY, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
 import { HULLS, TRACKS, TRACK_BASE_COST, BOARD_BASE, MEDBAY_PCT } from '../data/hulls.js';
+import { ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATRES, MIN_DEATH_PCT } from '../data/combat.js';
 import { THEATRES, ARMS, MAX_ROUNDS, VET_XP, VET_NAMES, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, DEATH_PCT, LEADER_HIT_CAP, LEADER_DEATH_PCT } from '../data/combat.js';
 import * as E from '../data/economy.js';
-import { TEMPLATES, ARCS } from '../data/missions.js';
+import { TEMPLATES, ARCS, ENVIRONMENTS, PLANET_ENV } from '../data/missions.js';
+import { GEAR_SLOTS, SLOT_NAMES, RARITIES, ITEMS, AFFIXES } from '../data/gear.js';
 import { token, ARM_WORD } from './parts.js';
 
 const min = (ms) => `${Math.round(ms / 60000)} min`;
@@ -24,7 +26,19 @@ export function renderCodex(panel) {
   const effRows = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(a => [a, `${efficacy(a, 10, 2)}%`]);
   const vetRows = VET_NAMES.map((n, i) => [n, VET_XP[i], `+${VET_ATK * i}%`, `+${VET_ARMOR * i}`, `+${HERO_AURA_PER_LVL * i}% aura, +${HERO_SOLO_PER_LVL * i}% solo`]);
   const deathRows = Object.entries(DEATH_PCT).map(([a, [w, l]]) => [ARMS[a], `${w}%`, `${l}%`]);
+  // Rarity odds of one item: Standard keeps its weight, the rest are boosted; a floor removes the rarities below it.
+  const rarOdds = (floor, boost) => {
+    const fi = RARITIES.findIndex(r => r.id === (floor || 'standard'));
+    const rows = RARITIES.map((r, i) => (i < fi ? 0 : r.id === 'standard' ? r.weight : Math.floor((r.weight * (boost || 100)) / 100)));
+    const tot = rows.reduce((a, b) => a + b, 0);
+    return rows.map(w => (w ? pct(w, tot) : '–'));
+  };
   const packBlocks = E.PACKS.map(p => {
+    if (p.arm === 'gear') {
+      const first = rarOdds(p.floor, p.boost), rest = rarOdds('standard', p.boost);
+      return `<h3>${esc(p.name)} · ${credits(p.price)} cr</h3><p>${esc(p.desc)} No berth needed, but it cannot be opened if the Armoury would go over ${E.GEAR_MAX} items.</p>` +
+        table(['Rarity', 'First item', `Other ${p.items - 1}`], RARITIES.map((r, i) => [`<span style="color:${r.color}">${esc(r.name)}</span>`, first[i], rest[i]]));
+    }
     if (!p.table) {
       const tot = Object.values(HERO_RARITY).reduce((n, r) => n + r.w, 0);
       return `<h3>${esc(p.name)} · ${credits(p.price)} cr</h3><p>${esc(p.desc)}</p>` + table(['Rarity', 'Chance'], Object.values(HERO_RARITY).map(r => [r.name, pct(r.w, tot)]));
@@ -92,7 +106,42 @@ export function renderCodex(panel) {
     <p>Boosters rolled by Sector Command. Each needs a free berth of its arm. Any of them has a ${E.PACK_CARD_PCT}% chance to also hold a Special Order. Units your hull cannot yet carry are left out of the draw.</p>
     ${packBlocks}
 
+    ${equipment()}
+
     <h2>Enemies</h2>
     ${enemyBlocks}
   </div>`));
+}
+
+// ---------- Equipment ----------
+const SLOT_WORD = { weapon: 'Weapon', armor: 'Armour', device: 'Device' };
+const AFFIX_WORD = { atkPct: '+% attack', spd: '+ speed', armor: '+ armour', hpPct: '+% hit points', xpPct: '+% experience', survival: '+ survival', support: '+% air strikes' };
+function equipment() {
+  const slotRows = ['infantry', 'fighter', 'armour', 'hero'].map(a => [ARMS[a], ...GEAR_SLOTS.map(sl => esc(SLOT_NAMES[a][sl]))]);
+  const rarRows = RARITIES.map(r => [`<b style="color:${r.color}">${esc(r.name)}</b>`, `${r.mult}%`, r.affixes, `${credits(r.scrap)} cr`]);
+  const envRows = Object.values(ENVIRONMENTS).filter(e => e.kit).map(e => {
+    const planets = Object.entries(PLANET_ENV).filter(([, env]) => env === e.id).map(([p]) => esc(p));
+    const kit = ITEMS.find(i => i.env === e.id);
+    return [`<b style="color:${e.color}">${esc(e.name)}</b>`, planets.join(', '), kit ? esc(kit.name) : esc(e.kit)];
+  });
+  const affRows = AFFIXES.map(a => [esc(a.name), a.slots.map(sl => SLOT_WORD[sl]).join(', '), a.arms ? a.arms.map(x => ARMS[x]).join(', ') : 'Any', a.key === 'vs' ? `+% vs ${esc(a.vs)}` : AFFIX_WORD[a.key] || esc(a.key), a.values.join(' / ')]);
+  return `<h2>Equipment</h2>
+    <p>Every unit and every officer has three slots: a weapon, armour and a device. One item kits out the whole unit. Items belong to one arm: infantry gear only fits infantry, and so on. A few officer items are for Force users only. Unissued gear waits in the Armoury (at most ${E.GEAR_MAX} items); scrap what you do not need for credits.</p>
+    ${table(['Arm', 'Weapon slot', 'Armour slot', 'Device slot'], slotRows)}
+    <h3>Rarity</h3>
+    <p>Better items have bigger numbers (the base item's bonuses scaled, penalties are not) and extra named properties (affixes), whose size also depends on the rarity.</p>
+    ${table(['Rarity', 'Base bonuses', 'Affixes', 'Scrap value'], rarRows)}
+    ${table(['Affix', 'Slot', 'Arms', 'Adds', 'Mil-Spec / Prototype / Relic'], affRows)}
+    <p class="small dim">Survival takes points off the chance that someone put out of action is lost for good (never below ${MIN_DEATH_PCT}%).</p>
+    <h3>Environments</h3>
+    <p>Some worlds are hostile. On their surface (${ENV_THEATRES.map(t => THEATRES[t].name).join(' and ')} stages) ${ENV_ARMS.map(a => ARMS[a].toLowerCase()).join(', ')} without the matching armour kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armour and starfighters are not affected, and space battles never are. Every other world is temperate. Auto-equip never swaps an environment kit in or out: that is your call.</p>
+    ${table(['Environment', 'Planets', 'Kit'], envRows)}
+    <h3>Where gear comes from, and where it goes</h3>
+    <ul>
+      <li>Won missions: one item ${E.GEAR_DROP_PCT.slice(1).map(p => `${p}%`).join(' / ')} of the time by difficulty 1–5, with better rarities on harder missions.</li>
+      <li>Special Operations always drop at least a Mil-Spec item; story chapters and Proving Actions at least a Prototype; the last chapter of a story arc a Relic.</li>
+      <li>Armoury Crates in Requisition.</li>
+      <li>Gear is lost with a unit that is destroyed or an officer who falls. On a won mission each of those items has a ${E.SALVAGE_PCT}% chance to be recovered from the field. A dismissed unit hands its gear back to the Armoury.</li>
+      <li>A hero leading a unit adds their aura, not their gear, to the unit: their own gear only helps them survive. All of it counts when they go alone.</li>
+    </ul>`;
 }
