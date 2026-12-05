@@ -17,7 +17,7 @@ export const hasArt = (id) => !!TRACED[id];
 export function artFor(id, cls = '', view = null) {
   const t = TRACED[id]; if (!t) return '';
   const v = t[view] || t.top || t.main || Object.values(t)[0];
-  return `<svg class="art ${cls}" viewBox="0 0 ${v.w} ${v.h}" aria-hidden="true">${draw(v)}</svg>`;
+  return `<svg class="art ${cls}" viewBox="0 0 ${v.w} ${v.h}" preserveAspectRatio="xMaxYMid meet" aria-hidden="true">${draw(v)}</svg>`;
 }
 export const unitArt = (type) => artFor(type, 'a-unit');
 export const hullArt = (id) => artFor(id, 'a-hull', 'top');

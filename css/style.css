@@ -370,7 +370,8 @@ label.check { flex-direction: row; align-items: center; gap: 8px; text-transform
 /* Blueprint art (js/app/art.js). Behind a card: above its background, below its content. */
 .card, .item { isolation: isolate; }
 .item { position: relative; overflow: hidden; }
-.art { position: absolute; z-index: -1; pointer-events: none; right: 6px; top: 50%; transform: translateY(-50%); width: min(60%, 320px); height: auto; color: var(--blue); opacity: .3; }
+/* The drawing is fitted inside a box on the right of the card, whatever its shape. */
+.art { position: absolute; z-index: -1; pointer-events: none; right: 6px; top: 6px; width: min(60%, 320px); height: calc(100% - 12px); color: var(--blue); opacity: .3; }
 .card.rec .art { opacity: .2; }
 .item .art { color: var(--rc); width: min(50%, 220px); }
 .flag.card .art { width: min(78%, 620px); right: -3%; opacity: .34; }

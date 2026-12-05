@@ -1,5 +1,5 @@
 {
-  "_help": "One entry per drawing. Key = unit, hull or item id. file = an image in this folder on a white or plain light background. views = { name: [x0, y0, x1, y1] } crop boxes in pixels; leave views out to trace the whole image as one view called 'main'. Hulls use views named top, side, front. erase = [[x0, y0, x1, y1], ...] boxes painted out before tracing (label lines). skip = true leaves an entry out.",
+  "_help": "One entry per drawing. Key = unit, hull or item id. file = an image in this folder on a white or plain light background. views = { name: [x0, y0, x1, y1] } crop boxes in pixels; leave views out to trace the whole image as one view called 'main'. Hulls use views named top, side, front. erase = [[x0, y0, x1, y1], ...] boxes painted out before tracing (label lines). skip = true leaves an entry out. tol = how far from the background tone counts as the subject (default 16; raise it for gradient backgrounds).",
   "raider": {
     "file": "raider-ref.jpg",
     "views": {
@@ -138,15 +138,19 @@
     }
   },
   "gunboat": {
-    "file": "gunboat.webp",
+    "file": "gunboat.png",
     "views": {
       "main": [
-        86,
-        238,
-        252,
-        320
+        185,
+        230,
+        1105,
+        600
       ]
     },
+    "tol": 60
+  },
+  "_unused_skipray": {
+    "file": "gunboat.webp",
     "skip": true
   }
 }
