@@ -12,7 +12,7 @@ import { leaderOf, unitById } from '../game/rules.js';
 import { ARM_ORDER, ARMS, aAn, token, pips, unitStatus, vetTag, xpProgress, countdown, returnText } from './parts.js';
 import { scopeOf } from './scope.js';
 import { slotsHtml, kitSummary, bindSlots } from './gear-ui.js';
-import { unitArt } from './art.js';
+import { unitArt, heroArt } from './art.js';
 
 let tab = 'infantry';
 const TABS = [...ARM_ORDER, 'hero'];
@@ -136,7 +136,7 @@ export function heroCard(h, ctx) {
     const sc = scopeOf(ctx), s = sc.save(), now = sc.clock();
     const d = HERO_BY_ID[h.id], lvl = vetOf(h.xp), xp = xpProgress(h.xp), u = h.unit ? unitById(s, h.unit) : null;
     const store = sc.isRun ? "the run's stock" : 'the Armory';
-    return `<div class="card hero rar-${d.rar}">
+    return `<div class="card hero rar-${d.rar}">${heroArt(h.id)}
       <div class="uhead">${token('HERO', 'hero', 'lg')}<div class="grow"><b class="hname">${esc(d.name)}</b><div class="small dim">${esc(d.title)}</div></div>
         <div class="right"><span class="rar">${HERO_RARITY[d.rar].name}</span><div class="small dim">${d.canon ? 'Canon' : 'Original'}</div></div></div>
       <div class="small">Level <b>${lvl}</b> · ${xp.text}</div><div class="bar xp"><i style="width:${xp.pct}%"></i></div>

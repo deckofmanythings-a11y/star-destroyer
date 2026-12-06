@@ -21,6 +21,7 @@ export function artFor(id, cls = '', view = null) {
 }
 export const unitArt = (type) => artFor(type, 'a-unit');
 export const hullArt = (id) => artFor(id, 'a-hull', 'top');
+export const heroArt = (id) => artFor(id, 'a-hero');
 export const itemArt = (it) => { const base = ITEM_BY_ID[it && it.base]; return base ? artFor(base.id, 'a-item') : ''; };
 
 // A full blueprint sheet: grid, up to three views (top, side, front), the length, and a title block.
@@ -34,8 +35,10 @@ export function blueprintSheet(id, info) {
   const label = (text, x, y) => `<text x="${x}" y="${y}">${text}</text>`;
   const top = t.top || t.main || Object.values(t)[0];
   const multi = t.side && t.front;
-  const pTop = multi ? place(top, 400, 262, 1066, 440) : place(top, 60, 60, W - 120, H - 240);
-  let body = put(top, pTop) + label('PLAN VIEW', multi ? 400 : 60, multi ? 258 : 50);
+  const two = !multi && t.front && top !== t.front;         // a side view and a bow view, no plan
+  const pTop = multi ? place(top, 400, 262, 1066, 440) : two ? place(top, 400, 150, 1066, 470) : place(top, 60, 60, W - 120, H - 240);
+  let body = put(top, pTop) + label(t.top ? 'PLAN VIEW' : two ? 'SIDE ELEVATION' : 'ELEVATION', multi || two ? 400 : 60, multi ? 258 : two ? 140 : 50);
+  if (two) { const pFront = place(t.front, 34, 60, 330, 220); body += put(t.front, pFront) + label('BOW ELEVATION', 34, 36); }
   if (multi) {
     const pSide = place(t.side, 400, 44, 1066, 190), pFront = place(t.front, 34, 60, 330, 220);
     body += put(t.side, pSide) + label('SIDE ELEVATION', 400, 36) + put(t.front, pFront) + label('BOW ELEVATION', 34, 36);
@@ -46,7 +49,7 @@ export function blueprintSheet(id, info) {
       <text x="${(x1 + x2) / 2}" y="${y - 7}" text-anchor="middle">LENGTH OVERALL  ${info.length.toUpperCase()}</text>`;
   }
   const rows = [info.maker, ...(info.lines || [])].filter(Boolean).slice(0, 3);
-  const bx = 30, by = multi ? 560 : H - 30 - (48 + rows.length * 38), bw = 330;
+  const bx = 30, by = multi || two ? 560 : H - 30 - (48 + rows.length * 38), bw = 330;
   body += `<path d="M${bx},${by}h${bw}v${48 + rows.length * 38}h${-bw}z${rows.map((r, i) => `M${bx},${by + 48 + i * 38}h${bw}`).join('')}" ${stroke(1)} fill="#0a1a2c"/>
     <text x="${bx + 10}" y="${by + 32}" font-size="22" font-weight="700">${info.title.toUpperCase()}</text>${rows.map((r, i) => label(r.toUpperCase(), bx + 10, by + 48 + i * 38 + 26)).join('')}`;
   return `<svg class="sheet" viewBox="0 0 ${W} ${H}" font-family="Rajdhani, sans-serif" font-size="15" fill="currentColor" letter-spacing="1.5" role="img" aria-label="${info.title} blueprint">
