@@ -1,5 +1,6 @@
 [hidden] { display: none !important; }
 :root {
+  --artifact: #3dffb5;
   --bg: #07090c; --panel: #10141a; --panel2: #171d25; --line: #2a3542; --line2: #3a4756; --text: #e8eef4; --dim: #8a97a6;
   --red: #c8102e; --red2: #e0263f; --blue: #8fc7ff; --steel: #5d6b7a;
   --good: #5ad08a; --warn: #f0c04a; --bad: #ff5468;
@@ -111,6 +112,7 @@ table.rep th { font: 600 11px Rajdhani, sans-serif; letter-spacing: .15em; text-
 .mission .kind { font: 700 11px Rajdhani, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--blue); }
 .mission.k-proving { border-color: var(--red2); box-shadow: inset 0 0 40px rgba(200,16,46,.18); } .mission.k-proving .kind { color: var(--red2); }
 .mission.k-arc .kind { color: var(--warn); }
+.mission.k-final { border-color: var(--red2); box-shadow: inset 0 0 40px rgba(200,16,46,.22); } .mission.k-final .kind { color: var(--red2); }
 .planet { font-weight: 700; letter-spacing: .04em; }
 .flav { color: var(--dim); font-style: italic; margin: 4px 0; font-size: 13px; }
 .reward { margin-top: auto; border-top: 1px solid var(--line); padding-top: 6px; font: 600 14px Rajdhani, sans-serif; letter-spacing: .08em; } .reward b { font-size: 19px; color: var(--blue); }
@@ -124,7 +126,7 @@ table.rep th { font: 600 11px Rajdhani, sans-serif; letter-spacing: .15em; text-
 
 /* Bridge */
 .bridge { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; }
-.bridge > .banner, .bridge > .two-col { grid-column: 1 / -1; }
+.bridge > .banner, .bridge > .two-col, .bridge > .strikepanel { grid-column: 1 / -1; }
 .shipname-big { font: 700 54px/1 Rajdhani, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #fff; text-shadow: 0 0 24px rgba(143,199,255,.25); margin: 6px 0 4px; word-break: break-word; }
 .hullline { font: 600 15px Rajdhani, sans-serif; letter-spacing: .2em; text-transform: uppercase; color: var(--dim); }
 .berths { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 18px 0; }
@@ -271,6 +273,59 @@ b.us { color: var(--blue); } b.them { color: #ff9aa8; }
 .track .spread:last-child { margin-top: 10px; }
 .nexthull { margin-top: 14px; border-left: 3px solid var(--red); }
 
+/* Special rooms (Flagship) */
+.rooms { margin-top: 10px; }
+.rooms .head { margin-bottom: 8px; }
+.room .tp.on { background: var(--artifact); box-shadow: 0 0 6px color-mix(in srgb, var(--artifact) 45%, transparent); }
+.schem { display: inline-flex; align-items: center; gap: 8px; } .schem b { font: 700 24px Rajdhani, sans-serif; color: var(--artifact); }
+
+/* Deep Strike */
+.strikepanel { border-left: 3px solid var(--artifact); }
+.strikepanel h3 { margin: 6px 0 4px; } .strikepanel .schem b, .strikepanel b { color: var(--artifact); }
+.strike ul.rules li { padding: 5px 0; }
+.strike .lastrun { margin-top: 14px; }
+.rship { display: flex; flex-direction: column; gap: 4px; }
+.rship .rname { margin: 0; color: #fff; font-size: 24px; text-transform: uppercase; }
+.rship .art { opacity: .22; }
+.rfoot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+.startlist { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 2px 0 6px; font-size: 12px; }
+.sitem { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+.shipname-big.runname { font-size: 40px; }
+.steps { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.steps li { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; background: #0a0d12; border: 1px solid var(--line); border-top: 3px solid var(--line2); text-align: center; min-width: 0; }
+.steps .pip { width: 30px; height: 30px; display: grid; place-items: center; font: 700 16px/1 Rajdhani, sans-serif; background: #1d2530; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.steps .slbl { font: 600 11px Rajdhani, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.steps .diff { font-size: 11px; }
+.steps li.won { border-top-color: var(--good); } .steps li.won .pip { background: #12321f; color: var(--good); }
+.steps li.now { border-color: var(--red2); border-top-color: var(--red2); background: #1a0b10; } .steps li.now .pip { background: var(--red); color: #fff; } .steps li.now .slbl { color: #fff; }
+.steps li.next { opacity: .7; }
+.steps li.final .slbl { color: var(--red2); }
+.runpay { margin-bottom: 8px; }
+.runberths { grid-template-columns: repeat(5, 1fr); margin: 6px 0 8px; }
+.warnbox.runwarn { margin: 0 0 12px; }
+.spoilgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 12px; align-items: stretch; }
+.spoil { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px; min-height: 300px; border-top: 2px solid var(--artifact); }
+.spoil .kicker { color: var(--artifact); font-size: 13px; }
+.spoil h3 { margin: 0; color: #fff; font-size: 21px; }
+.spoil .tok.xl { align-self: flex-start; }
+.spoilfoot { margin-top: auto; padding-top: 10px; }
+.btnlike { display: inline-block; font: 600 13px Rajdhani, sans-serif; letter-spacing: .08em; text-transform: uppercase; padding: 7px 14px; background: var(--red); border: 1px solid var(--red2); color: #fff;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); }
+.spoil:hover .btnlike, .spoil:focus .btnlike { background: var(--red2); }
+.spoil:focus { outline: 1px solid var(--blue); }
+.summary .aar-grid .big { margin-bottom: 4px; }
+.banner.artifact-banner { border-color: var(--artifact); background: #082a20; color: #c8ffe9; }
+.artifact-word { color: var(--artifact); }
+tr.runlog td { background: rgba(61,255,181,.04); }
+
+/* Artifact rarity: one of a kind, and it should look it. */
+.item.special { background: linear-gradient(135deg, color-mix(in srgb, var(--rc) 12%, #0b0f14), #0b0f14 60%); border-color: color-mix(in srgb, var(--rc) 55%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--rc) 30%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--rc) 25%, transparent); }
+.item.special .iname { text-shadow: 0 0 10px color-mix(in srgb, var(--rc) 60%, transparent); }
+.item.special::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: -1;
+  background: linear-gradient(110deg, transparent 30%, color-mix(in srgb, var(--rc) 18%, transparent) 45%, transparent 60%) -200% 0 / 200% 100% no-repeat; animation: shimmer 4s ease-in-out infinite; }
+@keyframes shimmer { 0%, 30% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
 /* Records */
 .memorial { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
 .mem { display: flex; gap: 10px; align-items: center; padding: 8px 10px; background: #0b0e12; border-left: 2px solid var(--steel); }
@@ -365,6 +420,10 @@ label.check { flex-direction: row; align-items: center; gap: 8px; text-transform
   .arm-cols { grid-template-columns: 1fr; } .roster { position: static; max-height: none; } .dragtip { display: none; }
   .igrid { grid-template-columns: 1fr; }
   .gearreveal .flip-in { min-height: 230px; }
+  .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .runberths { grid-template-columns: repeat(3, 1fr); }
+  .shipname-big.runname { font-size: 30px; }
+  .spoilgrid { grid-template-columns: 1fr; } .spoil { min-height: 0; }
 }
 
 /* Blueprint art (js/app/art.js). Behind a card: above its background, below its content. */

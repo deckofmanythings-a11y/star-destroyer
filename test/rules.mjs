@@ -147,6 +147,56 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
   const old = JSON.parse(JSON.stringify(R.newGame(now, 'Oldsave'))); delete old.gear; old.units.forEach(u => delete u.gear);
   R.migrate(old); ok(Array.isArray(old.gear) && old.units.every(u => u.gear), 'migrate adds gear');
 }
+// ---- Deep Strike (roguelite) and special rooms ----
+{
+  const RN = await import('../js/data/run.js');
+  const { play, retired } = await import('./run-sim.mjs');
+  const fresh = R.newGame(now, 'Fresh');
+  throws(() => R.runStart(fresh, 0, now), 'no retired flagship yet');
+  throws(() => R.runDeploy(fresh, {}, now), 'no run under way');
+  let complete = 0, lostRuns = 0, artifacts = 0;
+  for (let n = 0; n < 60; n++) {
+    const h = retired(n % 4, now), c0 = h.credits, g0 = h.gear.length, mainUnits = JSON.stringify(h.units);
+    const check = (x) => {
+      ok(JSON.stringify(x.units) === mainUnits, 'a run never touches the main forces');
+      const r = x.run; if (!r) return;
+      ok(r.step < r.length && r.wins === r.step, 'run counters');
+      ok(r.phase === 'spoils' ? r.spoils.length >= 1 && new Set(r.spoils.map(o => o.kind)).size === r.spoils.length : r.board.offers.length >= 1, 'run always has a next choice');
+      for (const u of r.units) { const d = UNIT_BY_ID[u.type]; ok(u.str >= 1 && u.str <= d.size && u.out.length <= u.str, 'run unit valid'); }
+      const cap = berths(r.ship), used = R.berthsUsed(r);
+      ok(used.infantry <= cap.infantry && used.fighter <= cap.fighter && used.armor <= cap.armor && used.hero <= cap.hero, 'run within berths');
+      ok(JSON.parse(JSON.stringify(x)).run.step === r.step, 'run is plain JSON');
+    };
+    const res = play(h, 0, now, check);
+    ok(!h.run && h.lastRun === res, 'run ended and reported');
+    ok(res.schematics === RN.schematicsFor(res.wins, res.how === 'complete') && h.schematics === res.schematics, 'schematics paid');
+    ok(h.credits === c0 + res.credits && h.gear.length === g0 + res.items.length, 'credits and items paid to the main account');
+    if (res.how === 'complete') { complete++; ok(res.wins === RN.RUN_LENGTH && res.items.length === 1 && res.items[0].rarity === 'artifact', 'finishing gives an Artifact'); }
+    else { lostRuns++; ok(res.wins < RN.RUN_LENGTH, 'unfinished run'); }
+    artifacts += res.items.filter(i => i.rarity === 'artifact').length;
+    throws(() => R.runStart(h, 0, now + 1000), 'ship still refitting');
+    R.runStart(h, 0, now + RN.RUN_COOLDOWN_MS); ok(h.run && h.run.units.length === RN.RUN_START[n % 4].units.length, 'second run after the refit');
+    throws(() => R.runStart(h, 0, now + 2 * RN.RUN_COOLDOWN_MS), 'one run at a time');
+    throws(() => R.runPick(h, 0), 'no spoils before a win');
+    const ab = R.runAbandon(h, now); ok(!h.run && ab.ended.how === 'abandoned' && ab.ended.wins === 0 && ab.ended.schematics === 0, 'abandon');
+  }
+  ok(complete > 0 && lostRuns > complete, `Deep Strike is deadly but winnable (${complete} of 60 finished)`);
+  // Rooms: only schematics buy them, three levels each, and they change the main game.
+  const h = retired(0, now);
+  throws(() => R.buildRoom(h, 'bacta_ward'), 'no schematics');
+  h.schematics = 6; R.buildRoom(h, 'bacta_ward'); R.buildRoom(h, 'bacta_ward'); R.buildRoom(h, 'bacta_ward');
+  ok(h.rooms.bacta_ward === 3 && h.schematics === 0, 'room built to level 3 for 1 + 2 + 3');
+  h.schematics = 9; throws(() => R.buildRoom(h, 'bacta_ward'), 'room at max'); throws(() => R.buildRoom(h, 'nope'), 'unknown room');
+  R.buildRoom(h, 'ion_battery');
+  h.board.offers = [{ id: 'mm', tpl: 'uprising', name: 'T', text: '', planet: 'Lothal', faction: 'planetary', diff: 1, credits: 10, xp: 10, threat: 20, stages: [{ theater: 'ground', enemies: [{ type: 'pla_militia', vet: 0 }] }] }];
+  const m = R.runMission(h, { mission: 'mm', units: [h.units[0].uid] }, now);
+  ok(m.input.ship.turbo === 1 && m.input.ship.survival === 12 && m.battle.events.some(e => e.t === 'sup' && e.k === 'orb'), 'rooms reach the battle: orbital strike and survival');
+  // Artifacts never come from ordinary rolls.
+  const rng = createRng(5); let seen = 0;
+  for (let n = 0; n < 3000; n++) seen += R.rollItem(h, rng, { arm: 'infantry', floor: 'relic', boost: 400 }).rarity === 'artifact';
+  ok(seen === 0, 'no Artifact from an ordinary roll');
+  const art = R.rollItem(h, rng, { arm: 'hero', rarity: 'artifact' }); ok(art.rarity === 'artifact' && art.affixes.length === 2, 'explicit Artifact roll');
+}
 // board refresh
 const until = g.board.until; R.upkeep(g, until + 1); ok(g.board.until === until + 1 + BOARD_MS, 'board redealt on time');
 console.log(bad ? `rules: ${bad} failures` : 'rules ok'); process.exit(bad ? 1 : 0);

@@ -14,6 +14,9 @@ Sibling of Breach Team: same stack, same Supabase project and accounts, separate
 8. Web only for now. A Unity client later.
 9. Equipment as in Breach Team: weapons, armor and devices with rarities and affixes. Environment-specific Stormtroopers (Snowtrooper, Sandtrooper, Shoretrooper and so on) are an armor kit issued to a platoon, not separate squads.
 10. Gear is lost with a destroyed unit or a fallen hero. On a won mission each item has a small chance (25%) of being salvaged.
+11. American spellings in all text and code.
+12. Blueprint art is traced from reference images (`tools/trace-art.py`, `art-ref/refs.json`), line trace with shading. No hand-drawn art.
+13. Roguelite ("Deep Strike"): a retired flagship goes on a short, very deadly run with a bare-bones force. Rewards go to the main account; some flagship rooms can only be earned there; the rarest rewards (Artifacts) come mostly from it.
 
 ## Stack
 
@@ -34,12 +37,15 @@ Sibling of Breach Team: same stack, same Supabase project and accounts, separate
 - **Equipment:** one item kits out a whole unit or one hero. Three slots (weapon, armor, device) per unit, with different items per arm. Rarities Standard, Mil-Spec, Prototype, Relic; rarer items have a higher multiplier and rolled affixes (`js/data/gear.js`). Gear not issued sits in the Armory (`save.gear`).
 - **Environments:** each planet has one (`js/data/missions.js`). On a hostile world, infantry without the matching armor kit attack at 75% in Ground and Objective stages. Heroes, walkers and fighters are unaffected.
 - **Loot:** a chance of one item on any win (better odds and rarities at higher difficulty), guaranteed from Special Operations, story chapters and Proving Actions, and three per Armory Crate. A leading hero's gear only affects that hero's survival; all of it counts when they go alone.
+- **Deep Strike:** `js/data/run.js`. A run is a small save of its own in `save.run` (own units, heroes, gear), six missions with the mission number as its clock. One loss ends it. The wounded sit out one mission; permanent-loss rolls are 10 points worse. Pick one of three spoils after each win. Each retired ship can go out once per 8 hours. Ending pays credits, Prototype Schematics and gear to the main account; finishing always gives an Artifact (a fifth rarity that never drops from ordinary rolls). Difficulty was tuned so a simple scripted captain finishes about a quarter of runs (`node test/run-sim.mjs`).
+- **Special rooms:** five rooms, three levels each, bought only with schematics and kept across hull promotions: Bacta Ward, Ion Pulse Battery, Simulator Deck, Salvage Bay, ISB Field Office.
 - **Flagship:** six upgrade tracks per hull. Maxing them all puts a Proving Action card in hand; winning it grants the next hull, which the player names. Raider → Arquitens → Victory → Imperial → Executor.
 
 ## Phases
 
 1. **Done (0.1.0):** scaffold, data, engine, rules, mission board, requisition, heroes, flagship ladder, story arcs, lane playback, offline dev server, tests.
 1b. **Done (0.2.0):** equipment, environments and kits, Armory, loot drops, loss and salvage, Armory Crate.
+1c. **Done (0.3.0):** blueprint art pipeline, Deep Strike roguelite, special rooms, Artifacts.
 2. Deploy: `sd_` migration, `fleet-api`, GitHub Pages repo.
 3. Co-op: Realtime presence, Joint Operations offered to online players, join modal, shared lobby, one battle for the combined forces (`sd_coop`).
 4. Balance pass per hull (the late hulls are untuned), more enemy types, bases and capital ships as targets.

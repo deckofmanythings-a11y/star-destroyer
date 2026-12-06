@@ -12,6 +12,10 @@
 //                                  unit.gear / hero.gear = { weapon?, armor?, device? }, each an item. It is lost with them.
 //   board: { until, offers: [mission] }, cards: [mission],   mission = genMission() + { id, kind?, arc?, step? }
 //   arcs: { [arcId]: { step, done } }, log: [...], memorial: [...], stats: {...}, nextId,
+//   Deep Strike (data/run.js):
+//   run: null | { ...a small save of its own: ship, units, heroes, gear, board.offers (the missions to choose from), credits (won so far) ...,
+//                 from (index into pastShips), step, length, wins, phase: 'mission' | 'spoils', spoils: [option] }
+//   lastRun: the report of the last finished run; schematics; rooms: { [roomId]: level }; pastShips[i].sortieAt = when it last went out
 // }
 import { createRng, randomSeed } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
@@ -25,6 +29,7 @@ import { THEATERS, RETREAT, VET_XP, vetOf } from '../data/combat.js';
 import { ARCS, ARC_BY_ID, envOf } from '../data/missions.js';
 import { GEAR_SLOTS, RARITIES, RARITY_BY_ID, RARITY_ORDER, ITEMS, ITEM_BY_ID, AFFIXES, gearMods, itemName, itemScore } from '../data/gear.js';
 import * as E from '../data/economy.js';
+import * as RN from '../data/run.js';
 
 export class GameError extends Error {}
 const fail = (m) => { throw new GameError(m); };
@@ -109,7 +114,7 @@ function dealBoard(g, now) {
 export function newGame(now, shipName) {
   const g = {
     v: SAVE_VERSION, credits: E.START_CREDITS, ship: newShip('raider', cleanName(shipName, 'Ship name', 28), now), pastShips: [], needShipName: false,
-    units: [], heroes: [], gear: [], nextId: 1, board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
+    units: [], heroes: [], gear: [], run: null, lastRun: null, schematics: 0, rooms: {}, nextId: 1, board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
     stats: { missions: 0, wins: 0, losses: 0, withdrawn: 0, membersLost: 0, unitsLost: 0, heroesLost: 0, earned: 0 },
   };
   for (const t of E.START_UNITS) addUnit(g, t);
@@ -120,6 +125,10 @@ export function newGame(now, shipName) {
 export function migrate(g) {
   if (!g.gear) g.gear = [];
   for (const o of [...g.units, ...g.heroes]) if (!o.gear) o.gear = {};
+  if (g.run === undefined) g.run = null;
+  if (g.lastRun === undefined) g.lastRun = null;
+  if (!g.schematics) g.schematics = 0;
+  if (!g.rooms) g.rooms = {};
   g.v = SAVE_VERSION;
   return g;
 }
@@ -199,10 +208,12 @@ export function assignHero(g, heroUid, unitUid) {
 // Roll one item. o = { arm, floor?: rarity id, boost?: % on the non-Standard weights }
 export function rollItem(g, rng, o) {
   const floor = Math.max(0, RARITY_ORDER.indexOf(o.floor || 'standard'));
-  const rows = RARITIES.filter((r, i) => i >= floor).map(r => [r.id, r.id === 'standard' ? r.weight : Math.floor((r.weight * (o.boost || 100)) / 100)]);
-  const rar = RARITY_BY_ID[weighted(rng, rows)];
-  // Items with a fixed rarity only turn up at that rarity.
-  const pool = ITEMS.filter(i => i.arm === o.arm && (!i.rarity || i.rarity === rar.id));
+  const rows = RARITIES.filter((r, i) => i >= floor && !r.special).map(r => [r.id, r.id === 'standard' ? r.weight : Math.floor((r.weight * (o.boost || 100)) / 100)]);
+  const rar = RARITY_BY_ID[o.rarity || weighted(rng, rows)];
+  // Items with a fixed rarity only turn up at that rarity. An Artifact roll is usually one of the named pieces.
+  let pool = ITEMS.filter(i => i.arm === o.arm && (!i.rarity || i.rarity === rar.id));
+  const named = pool.filter(i => i.rarity === rar.id);
+  if (rar.special && named.length && rng.roll(65)) pool = named;
   const base = pool[rng.int(pool.length)];
   const affixes = [];
   const can = AFFIXES.filter(a => a.slots.includes(base.slot) && (!a.arms || a.arms.includes(base.arm)));
@@ -345,7 +356,10 @@ export function openPack(g, packId) {
 // ---------- Missions ----------
 const uniqIds = (a) => [...new Set((Array.isArray(a) ? a : []).slice(0, 80).map(String))];
 
-export function runMission(g, plan, now) {
+// opts.run: the save is a Deep Strike run. The clock is the mission number, more of the fallen die, and
+// the only reward is the mission's credits (kept on the run until it ends).
+export function runMission(g, plan, now, opts = {}) {
+  const isRun = !!opts.run;
   if (g.needShipName) fail('Name your new flagship first.');
   const id = String(plan.mission || '');
   let offer = g.board.offers.find(o => o.id === id), fromCards = false;
@@ -383,21 +397,22 @@ export function runMission(g, plan, now) {
   });
 
   const input = {
-    engineVersion: ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: offer.stages, force, ship: { turbo: g.ship.tracks.turbo }, retreat,
+    engineVersion: ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery'), survival: isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward') }, retreat,
     mission: { id: offer.id, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, tpl: offer.tpl, kind: offer.kind || null },
   };
   const battle = simulate(input);
   const after = aftermath(input, battle);
   const won = battle.result === 'win';
   const pct = timerPct(g.ship);
-  const xp = won ? offer.xp : Math.floor(offer.xp / 3);
+  const xp = Math.floor(((won ? offer.xp : Math.floor(offer.xp / 3)) * (100 + RN.roomBonus(g, 'sim_deck'))) / 100);
+  const backAt = (arm) => (isRun ? now + RN.RUN_RECOVER_STEPS : now + Math.floor((E.RECOVER_MS[arm] * pct) / 100));
   const report = { input, hash: battle.hash, result: battle.result, credits: 0, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
   const lootRng = createRng(randomSeed());
   const withXp = (owner) => Math.floor((xp * (100 + gearMods(kitOf(owner)).xpPct)) / 100);
   // Gear goes down with whoever carried it. On a won mission some of it is recovered from the field.
   const loseKit = (owner) => {
     for (const it of kitOf(owner)) {
-      if (won && lootRng.roll(E.SALVAGE_PCT)) { g.gear.push(it); report.salvaged.push({ item: it, from: ownerName(owner) }); }
+      if (won && lootRng.roll(E.SALVAGE_PCT + RN.roomBonus(g, 'salvage_bay'))) { g.gear.push(it); report.salvaged.push({ item: it, from: ownerName(owner) }); }
       else report.gearLost.push({ item: it, from: ownerName(owner) });
     }
     owner.gear = {};
@@ -409,7 +424,7 @@ export function runMission(g, plan, now) {
     const f = force[i]; if (f.solo) return;
     const u = unitById(g, f.uid), def = UNIT_BY_ID[u.type];
     u.str -= a.dead; dead += a.dead;
-    const back = now + Math.floor((E.RECOVER_MS[def.arm] * pct) / 100);
+    const back = backAt(def.arm);
     for (let n = 0; n < a.out; n++) u.out.push(back);
     const destroyed = u.str <= 0;
     if (destroyed) {
@@ -430,7 +445,7 @@ export function runMission(g, plan, now) {
       loseKit(h);
     } else {
       h.xp += withXp(h);
-      if (hf.fate === 'wounded') h.woundedUntil = now + Math.floor((E.RECOVER_MS.hero * pct) / 100);
+      if (hf.fate === 'wounded') h.woundedUntil = backAt('hero');
     }
     report.heroes.push({ id: hf.id, fate: hf.fate });
   }
@@ -443,6 +458,7 @@ export function runMission(g, plan, now) {
     g.credits += offer.credits; g.stats.earned += offer.credits; report.credits = offer.credits;
     if (fromCards) g.cards = g.cards.filter(o => o !== offer);                   // a card stays in hand until it is won
     const rng = createRng(randomSeed());
+    if (isRun) { /* spoils are dealt by runDeploy */ } else {
     // Equipment: a chance on any win, guaranteed (and better) from story chapters and Proving Actions.
     const arms = [...new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)))];
     const last = offer.kind === 'arc' && offer.step + 1 >= ARC_BY_ID[offer.arc].chapters.length;
@@ -451,6 +467,7 @@ export function runMission(g, plan, now) {
       const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: floor || 'standard', boost: E.GEAR_BOOST_PCT[offer.diff] });
       g.gear.push(it); report.gear.push(it);
     }
+    if (last && rng.roll(RN.ARTIFACT_ARC_PCT)) { const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], rarity: 'artifact' }); g.gear.push(it); report.gear.push(it); }
     if (offer.kind === 'arc') {
       const arc = ARC_BY_ID[offer.arc];
       if (offer.step + 1 < arc.chapters.length) { const c = arcCard(g, arc.id, offer.step + 1); report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: arc.name }); }
@@ -461,11 +478,158 @@ export function runMission(g, plan, now) {
       g.ship = newShip(next.id, '', now); g.needShipName = true;
       report.promoted = next.id;
     } else {
-      if (rng.roll(E.CARD_DROP_PCT[offer.diff])) { const c = specialCard(g); report.drops.push({ kind: 'special', id: c.id, name: c.name }); }
+      if (rng.roll(E.CARD_DROP_PCT[offer.diff] + RN.roomBonus(g, 'isb_office'))) { const c = specialCard(g); report.drops.push({ kind: 'special', id: c.id, name: c.name }); }
       if (rng.roll(E.ARC_DROP_PCT)) { const c = startArc(g, rng); if (c) report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: ARC_BY_ID[c.arc].name }); }
+    }
     }
   }
   g.log.unshift({ at: now, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, result: battle.result, credits: report.credits, dead, kind: offer.kind || null });
   if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
   return { input, battle, after, report };
+}
+
+// ---------- Deep Strike (roguelite) ----------
+const runTier = (r) => hullIndex(r.ship.hull);
+function runOffers(r) {
+  const t = runTier(r), step = r.step, final = step === r.length - 1;
+  const base = { tier: t, heroes: r.heroes.length > 0, diff: RN.RUN_DIFF[step], budgetPct: Math.floor((RN.RUN_BUDGET_PCT[step] * RN.RUN_TIER_PCT[Math.min(t, RN.RUN_TIER_PCT.length - 1)]) / 100) };
+  r.board = { until: Number.MAX_SAFE_INTEGER, offers: [] };
+  if (final) {
+    addMission(r, r.board.offers, genMission(randomSeed(), { ...base, tpl: RN.RUN_FINAL_TPL[t], name: 'Final Objective', text: 'Everything the run was for. There is no falling back from here.' }), { kind: 'final' });
+    return;
+  }
+  // Different kinds of mission to choose from, never one that needs heroes alone.
+  const seen = new Set();
+  for (let tries = 0; tries < 60 && r.board.offers.length < RN.RUN_OFFERS; tries++) {
+    const m = genMission(randomSeed(), { ...base, heroes: false });
+    if (seen.has(m.tpl)) continue;
+    seen.add(m.tpl); addMission(r, r.board.offers, m);
+  }
+}
+const runFree = (r, arm) => berthsUsed(r)[arm] < berths(r.ship)[arm];
+
+function rollSpoils(r, rng) {
+  const t = runTier(r), out = [], kinds = new Set();
+  const hurt = r.units.some(u => u.str < UNIT_BY_ID[u.type].size || u.out.length) || r.heroes.some(h => h.woundedUntil > r.step);
+  for (let tries = 0; tries < 80 && out.length < RN.RUN_SPOILS; tries++) {
+    const kind = weighted(rng, RN.SPOILS.map(s => [s.id, s.w]));
+    if (kinds.has(kind)) continue;
+    let o = null;
+    if (kind === 'unit') {
+      const arms = ['infantry', 'fighter', 'armor'].filter(a => runFree(r, a)); if (!arms.length) continue;
+      const pool = UNITS.filter(u => arms.includes(u.arm) && u.tier <= Math.max(t, 1));
+      const d = pool[rng.int(pool.length)];
+      o = { kind, type: d.id, vet: weighted(rng, [[0, 40], [1, 35], [2, 20], [3, 5]]) };
+    } else if (kind === 'gear') {
+      const arms = [...new Set([...r.units.map(u => UNIT_BY_ID[u.type].arm), ...(r.heroes.length ? ['hero'] : [])])]; if (!arms.length) continue;
+      o = { kind, items: [0, 1].map(() => rollItem(r, rng, { arm: arms[rng.int(arms.length)], floor: 'milspec', boost: 220 })) };
+    } else if (kind === 'refit') { if (!hurt) continue; o = { kind };
+    } else if (kind === 'hero') {
+      if (!runFree(r, 'hero')) continue;
+      const have = new Set(r.heroes.map(h => h.id)), free = HEROES.filter(h => !have.has(h.id));
+      o = { kind, hero: free[rng.int(free.length)].id };
+    } else if (kind === 'drill') { if (!r.units.length) continue; o = { kind };
+    } else if (kind === 'berth') o = { kind };
+    if (o) { kinds.add(kind); out.push(o); }
+  }
+  if (!out.length) out.push({ kind: 'berth' });
+  return out;
+}
+
+export const runReady = (ship, now) => !ship.sortieAt || now >= ship.sortieAt + RN.RUN_COOLDOWN_MS;
+
+// Take a retired flagship out. shipIndex = its place in pastShips.
+export function runStart(g, shipIndex, now) {
+  if (g.run) fail('A Deep Strike is already under way.');
+  const past = g.pastShips[shipIndex | 0]; if (!past) fail('Pick one of your retired flagships.');
+  if (!runReady(past, now)) fail(`${past.name} is still refitting from her last run.`);
+  const t = hullIndex(past.hull), start = RN.RUN_START[Math.min(t, RN.RUN_START.length - 1)];
+  const r = {
+    from: shipIndex | 0, step: 0, length: RN.RUN_LENGTH, wins: 0, phase: 'mission', spoils: null,
+    credits: 0, ship: newShip(past.hull, past.name, now), pastShips: [], needShipName: false, units: [], heroes: [], gear: [], rooms: {}, nextId: 1,
+    board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
+    stats: { missions: 0, wins: 0, losses: 0, withdrawn: 0, membersLost: 0, unitsLost: 0, heroesLost: 0, earned: 0 },
+  };
+  for (const type of start.units) addUnit(r, type);
+  const rng = createRng(randomSeed());
+  const pool = HEROES.filter(h => h.rar === 'common');
+  for (let n = 0; n < start.heroes; n++) { const d = pool.splice(rng.int(pool.length), 1)[0]; r.heroes.push({ uid: 'h' + r.nextId++, id: d.id, xp: 0, woundedUntil: 0, unit: null, gear: {} }); }
+  runOffers(r);
+  past.sortieAt = now;
+  g.run = r; g.stats.runs = (g.stats.runs || 0) + 1;
+  return {};
+}
+
+// End the run and pay the main account. how = 'complete' | 'lost' | 'abandoned'
+function runFinish(g, how, now) {
+  const r = g.run, t = runTier(r), complete = how === 'complete';
+  const rng = createRng(randomSeed());
+  const credits = Math.floor((r.credits * RN.RUN_CREDIT_PCT) / 100) + (complete ? RN.RUN_COMPLETE_CREDITS[Math.min(t, RN.RUN_COMPLETE_CREDITS.length - 1)] : 0);
+  const schematics = RN.schematicsFor(r.wins, complete);
+  const items = [];
+  if (complete || (r.wins >= RN.ARTIFACT_PARTIAL_WINS && rng.roll(RN.ARTIFACT_PARTIAL_PCT))) {
+    const arms = gearArms(g);
+    items.push(rollItem(g, rng, { arm: arms[rng.int(arms.length)], rarity: 'artifact' }));
+  } else if (r.wins >= 2) {
+    const arms = gearArms(g);
+    items.push(rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: r.wins >= 4 ? 'prototype' : 'milspec', boost: 200 }));
+  }
+  g.credits += credits; g.stats.earned += credits; g.schematics += schematics; g.gear.push(...items);
+  if (complete) g.stats.runsWon = (g.stats.runsWon || 0) + 1;
+  g.lastRun = { at: now, how, ship: r.ship.name, hull: r.ship.hull, wins: r.wins, length: r.length, credits, schematics, items, lost: r.stats.membersLost, unitsLost: r.stats.unitsLost, heroesLost: r.stats.heroesLost };
+  g.log.unshift({ at: now, name: `Deep Strike: ${r.ship.name}`, planet: `${r.wins} of ${r.length} missions`, faction: 'rebels', diff: 5, result: complete ? 'win' : how === 'lost' ? 'loss' : 'withdrawn', credits, dead: r.stats.membersLost, kind: 'run' });
+  if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
+  g.run = null;
+  return g.lastRun;
+}
+
+export function runDeploy(g, plan, now) {
+  const r = g.run; if (!r) fail('No Deep Strike is under way.');
+  if (r.phase !== 'mission') fail('Choose your spoils first.');
+  const m = runMission(r, plan, r.step, { run: true });
+  const out = { report: m.report, input: m.input, battle: m.battle };
+  if (m.battle.result !== 'win') { out.ended = runFinish(g, 'lost', now); return out; }
+  r.wins++; r.step++;
+  for (const u of r.units) u.out = u.out.filter(x => x > r.step);
+  if (r.step >= r.length) { out.ended = runFinish(g, 'complete', now); return out; }
+  r.spoils = rollSpoils(r, createRng(randomSeed())); r.phase = 'spoils'; r.board.offers = [];
+  return out;
+}
+
+export function runPick(g, index) {
+  const r = g.run; if (!r) fail('No Deep Strike is under way.');
+  if (r.phase !== 'spoils') fail('There are no spoils to choose.');
+  const o = r.spoils[index | 0]; if (!o) fail('Pick one of the spoils on offer.');
+  if (o.kind === 'unit') addUnit(r, o.type, o.vet);
+  else if (o.kind === 'gear') r.gear.push(...o.items);
+  else if (o.kind === 'refit') { for (const u of r.units) { u.str = UNIT_BY_ID[u.type].size; u.out = []; } for (const h of r.heroes) h.woundedUntil = 0; }
+  else if (o.kind === 'hero') r.heroes.push({ uid: 'h' + r.nextId++, id: o.hero, xp: 0, woundedUntil: 0, unit: null, gear: {} });
+  else if (o.kind === 'drill') { for (const u of r.units) u.xp = VET_XP[Math.min(VET_XP.length - 1, vetOf(u.xp) + 1)]; }
+  else if (o.kind === 'berth') { for (const k of ['barracks', 'hangar', 'bay', 'turbo']) r.ship.tracks[k]++; }
+  r.spoils = null; r.phase = 'mission';
+  runOffers(r);
+  return { picked: o };
+}
+
+export function runAbandon(g, now) {
+  if (!g.run) fail('No Deep Strike is under way.');
+  return { ended: runFinish(g, 'abandoned', now) };
+}
+
+// Gear and leaders inside a run use the ordinary rules on the run's own little save.
+export const runEquip = (g, item, owner) => { if (!g.run) fail('No Deep Strike is under way.'); return equip(g.run, item, owner); };
+export const runUnequip = (g, owner, slot) => { if (!g.run) fail('No Deep Strike is under way.'); return unequip(g.run, owner, slot); };
+export const runAutoEquip = (g, owner) => { if (!g.run) fail('No Deep Strike is under way.'); return autoEquip(g.run, owner); };
+export const runAssignHero = (g, hero, unit) => { if (!g.run) fail('No Deep Strike is under way.'); return assignHero(g.run, hero, unit); };
+
+// ---------- Special rooms ----------
+export const roomCost = (g, id) => RN.ROOM_COST[(g.rooms && g.rooms[id]) || 0];
+export function buildRoom(g, id) {
+  const room = RN.ROOM_BY_ID[id]; if (!room) fail('No such room.');
+  const lvl = g.rooms[id] || 0;
+  if (lvl >= RN.ROOM_MAX) fail(`${room.name} is fully built.`);
+  const cost = RN.ROOM_COST[lvl];
+  if (g.schematics < cost) fail(`Not enough Prototype Schematics (need ${cost}). They come from Deep Strike.`);
+  g.schematics -= cost; g.rooms[id] = lvl + 1;
+  return {};
 }

@@ -1,5 +1,5 @@
 // Builds a mission (an offer on the board, or a card in your hand) from a seed.
-// genMission(seed, { tier, heroes, tpl?, faction?, diff?, planet?, name?, text?, rewardPct? })
+// genMission(seed, { tier, heroes, tpl?, faction?, diff?, planet?, name?, text?, rewardPct?, budgetPct? })   budgetPct scales the enemy (Deep Strike)
 import { createRng } from '../engine/rng.js';
 import { ENEMIES } from '../data/enemies.js';
 import { TEMPLATES, TEMPLATE_BY_ID, PLANETS, envOf } from '../data/missions.js';
@@ -53,7 +53,7 @@ export function genMission(seed, o) {
   const shared = tpl.stages.filter(t => t === 'ground' || t === 'objective').length;
   let spent = 0;
   const stages = tpl.stages.map((theater) => {
-    let budget = Math.floor((TIER_BUDGET[tier] * DIFF_PCT[diff]) / 100);
+    let budget = Math.floor((TIER_BUDGET[tier] * DIFF_PCT[diff] * (o.budgetPct || 100)) / 10000);
     if (theater === 'space') budget = Math.floor((budget * SPACE_PCT) / 100);
     else if (theater === 'covert') budget = Math.floor((budget * COVERT_BUDGET_PCT) / 100);
     else budget = Math.floor((budget * SHARED_PCT[shared]) / 100);

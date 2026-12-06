@@ -1,5 +1,7 @@
 // Small render pieces shared by several screens: unit tokens, member pips, countdowns, mission cards.
 import * as G from './state.js';
+import { active } from '../game/rules.js';
+import { MAIN } from './scope.js';
 import { esc, timeLeft, credits } from './ui.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
@@ -25,8 +27,9 @@ export const enemyToken = (type) => {
   return token(d.short, 'enemy', '', `--c:${FACTIONS[d.faction].color}`);
 };
 
-// Live countdown: the 1-second ticker in main.js rewrites every [data-until].
-export const countdown = (until) => `<span class="cd" data-until="${+until}">${timeLeft(until, G.now())}</span>`;
+// Live countdown: the 1-second ticker in main.js rewrites every [data-until]. rerender: redraw the
+// screen when it runs out (for a countdown that unlocks a button).
+export const countdown = (until, rerender = false) => `<span class="cd" data-until="${+until}"${rerender ? ' data-rerender' : ''}>${timeLeft(until, G.now())}</span>`;
 
 export function pips(fit, recovering, lost) {
   let s = '';
@@ -36,11 +39,19 @@ export function pips(fit, recovering, lost) {
   return `<span class="pips">${s}</span>`;
 }
 
+// When someone out of action is back: a live countdown on the main save, a mission count in a run
+// (whose clock is the mission number). "back in 4:12" / "back after the next mission".
+export function returnText(t, sc = MAIN) {
+  if (!sc.isRun) return `back in ${countdown(t)}`;
+  const n = t - sc.clock();
+  return n <= 1 ? 'back after the next mission' : `back after ${n} missions`;
+}
+
 // A unit's state right now: fit members, those recovering (and the soonest return), those lost.
-export function unitStatus(u) {
-  const d = UNIT_BY_ID[u.type], t = G.now();
+export function unitStatus(u, sc = MAIN) {
+  const d = UNIT_BY_ID[u.type], t = sc.clock();
   const outs = u.out.filter(x => x > t);
-  const fit = G.active(u), rec = Math.min(u.str, outs.length);
+  const fit = active(u, t), rec = Math.min(u.str, outs.length);
   return { def: d, fit, rec, lost: d.size - u.str, soonest: outs.length ? Math.min(...outs) : 0, eff: efficacy(fit, d.size, d.slack), vet: vetOf(u.xp) };
 }
 
@@ -80,6 +91,7 @@ export function cardKindLabel(m) {
   if (m.kind === 'arc') { const a = ARC_BY_ID[m.arc]; return `${esc(a.name)} · Chapter ${m.step + 1} of ${a.chapters.length}`; }
   if (m.kind === 'proving') return 'Proving Action';
   if (m.kind === 'special') return 'Special Operation';
+  if (m.kind === 'final') return 'Final Objective';
   return '';
 }
 
@@ -97,5 +109,5 @@ export function missionCard(m) {
   </div>`;
 }
 
-// A mission offered on the board or held as a card.
-export const findMission = (id) => { const s = G.state(); return s.board.offers.find(o => o.id === id) || s.cards.find(o => o.id === id) || null; };
+// A mission offered on the board or held as a card (in the main save, or in a run).
+export const findMission = (id, s = G.state()) => (s ? s.board.offers.find(o => o.id === id) || (s.cards || []).find(o => o.id === id) || null : null);

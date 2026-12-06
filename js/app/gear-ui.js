@@ -1,5 +1,6 @@
-// Equipment pieces shared by the Armory, Forces, Requisition and the after-action report:
+// Equipment pieces shared by the Armory, Forces, Requisition, Deep Strike and the after-action report:
 // item cards and chips, an owner's three slots, and the pickers that issue and remove gear.
+// The pickers work on the main save, or on a Deep Strike run when ctx.sc is RUN (scope.js).
 import * as G from './state.js';
 import { el, esc, credits, toast, modal, closeModal } from './ui.js';
 import { GEAR_SLOTS, SLOT_NAMES, RARITY_BY_ID, RARITY_ORDER, ITEM_BY_ID, itemMods, gearMods, itemName, itemScore } from '../data/gear.js';
@@ -8,6 +9,7 @@ import { UNIT_BY_ID } from '../data/units.js';
 import { kitOf, ownerByUid, ownerArm, ownerName, canEquip } from '../game/rules.js';
 import { token } from './parts.js';
 import { itemArt } from './art.js';
+import { scopeOf } from './scope.js';
 
 // What each slot is called when it could belong to any arm.
 export const SLOT_WORD = { weapon: 'Weapons', armor: 'Armor', device: 'Devices' };
@@ -43,7 +45,7 @@ export function sortItems(list) {
 export function itemCard(it, opts = {}) {
   const base = ITEM_BY_ID[it.base], r = rarityOf(it), arm = armOfItem(it);
   const lines = effectLines(itemMods(it));
-  return `<div class="item ${opts.extra || ''}" style="--rc:${r.color}" ${opts.attrs || ''}>
+  return `<div class="item ${r.special ? 'special' : ''} ${opts.extra || ''}" style="--rc:${r.color}" ${opts.attrs || ''}>
     ${itemArt(it)}<div class="iname">${esc(itemName(it))}</div>
     <div class="imeta"><span class="irar">${esc(r.name)}</span> · ${esc(ARM_SHORT[arm] || arm)} ${esc(slotName(arm, base ? base.slot : 'weapon').toLowerCase())}${base && base.force ? ' · <span class="warn">Force users only</span>' : ''}</div>
     ${lines.length ? `<ul class="ifx">${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
@@ -56,7 +58,7 @@ export function itemCard(it, opts = {}) {
 export const itemChip = (it, extra = '') => `<span class="ichip ${extra}" style="--rc:${rarityOf(it).color}" title="${esc(rarityOf(it).name)}: ${esc(effectLines(itemMods(it)).join(', '))}">${esc(itemName(it))}</span>`;
 
 export const ownerToken = (o, size = 'sm') => (o.type ? token(UNIT_BY_ID[o.type].short, UNIT_BY_ID[o.type].arm, size) : token('HERO', 'hero', size));
-export const allOwners = () => { const s = G.state(); return [...s.units, ...s.heroes]; };
+export const allOwners = (sc = scopeOf()) => { const s = sc.save(); return [...s.units, ...s.heroes]; };
 export const gearOf = (o) => o.gear || {};
 
 // What the whole kit adds, as one highlighted line (empty string if nothing is issued).
@@ -77,38 +79,41 @@ export function slotsHtml(o, compact = false) {
 
 export function bindSlots(root, ctx) {
   root.querySelectorAll('[data-slot-owner]').forEach(b => {
-    b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const o = ownerByUid(G.state(), b.dataset.slotOwner); if (o) slotPicker(ctx, o, b.dataset.slot); };
+    b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const o = ownerByUid(scopeOf(ctx).save(), b.dataset.slotOwner); if (o) slotPicker(ctx, o, b.dataset.slot); };
   });
   root.querySelectorAll('[data-auto]').forEach(b => { b.onclick = () => autoEquip(ctx, b.dataset.auto); });
 }
 
 export async function autoEquip(ctx, ownerUid) {
-  const r = await ctx.run(() => G.act('autoEquip', { owner: ownerUid }));
+  const sc = scopeOf(ctx);
+  const r = await ctx.run(() => G.act(sc.act.autoEquip, { owner: ownerUid }));
   if (!r) return;
-  const o = ownerByUid(G.state(), ownerUid);
-  toast(r.changed ? `${o ? ownerName(o) : 'Kit'}: ${r.changed} item${r.changed === 1 ? '' : 's'} issued.` : 'Nothing in the Armory beats what is already issued.');
+  const o = ownerByUid(sc.save(), ownerUid);
+  toast(r.changed ? `${o ? ownerName(o) : 'Kit'}: ${r.changed} item${r.changed === 1 ? '' : 's'} issued.` : `Nothing in ${sc.isRun ? "the run's stock" : 'the Armory'} beats what is already issued.`);
   ctx.render();
 }
 
 const issue = async (ctx, itemUid, ownerUid) => {
   closeModal();
-  if (await ctx.run(() => G.act('equip', { item: itemUid, owner: ownerUid }))) ctx.render();
+  if (await ctx.run(() => G.act(scopeOf(ctx).act.equip, { item: itemUid, owner: ownerUid }))) ctx.render();
 };
 
 // A slot was clicked: show what is in it (with Remove), and everything in the Armory that fits.
 export function slotPicker(ctx, o, slot) {
-  const arm = ownerArm(o), have = gearOf(o)[slot];
-  const fits = sortItems(G.state().gear.filter(it => ITEM_BY_ID[it.base] && ITEM_BY_ID[it.base].slot === slot && canEquip(it, o)));
+  const sc = scopeOf(ctx), arm = ownerArm(o), have = gearOf(o)[slot];
+  const store = sc.isRun ? "the run's stock" : 'the Armory';
+  const fits = sortItems(sc.save().gear.filter(it => ITEM_BY_ID[it.base] && ITEM_BY_ID[it.base].slot === slot && canEquip(it, o)));
   const box = el(`<div class="box picker"><div class="kicker">${esc(ownerName(o))}</div><h3>${esc(slotName(arm, slot))}</h3>
-    ${have ? `<div class="lbl">Issued now</div>${itemCard(have, { actions: '<button id="rm" class="danger">Remove to the Armory</button>' })}` : '<p class="small dim">Nothing issued in this slot.</p>'}
-    <div class="lbl" style="margin-top:12px">${have ? 'Swap for' : 'Issue from the Armory'}</div>
+    ${have ? `<div class="lbl">Issued now</div>${itemCard(have, { actions: `<button id="rm" class="danger">Remove to ${store}</button>` })}` : '<p class="small dim">Nothing issued in this slot.</p>'}
+    <div class="lbl" style="margin-top:12px">${have ? 'Swap for' : `Issue from ${store}`}</div>
     ${fits.length ? `<div class="ilist">${fits.map(it => itemCard(it, { actions: `<button class="primary" data-issue="${esc(it.uid)}">${have ? 'Swap in' : 'Issue'}</button>` })).join('')}</div>`
-      : `<div class="empty-note">Nothing in the Armory fits this slot. Equipment comes from won missions, Armory Crates in Requisition and story chapters.</div>`}
-    <div class="row" style="margin-top:12px"><button id="n">Close</button><button id="toarm">Open the Armory</button></div></div>`);
+      : `<div class="empty-note">${sc.isRun ? "Nothing in the run's stock fits this slot. In a Deep Strike, equipment comes from the Equipment cache spoil and from gear salvaged on a won mission." : 'Nothing in the Armory fits this slot. Equipment comes from won missions, Armory Crates in Requisition and story chapters.'}</div>`}
+    <div class="row" style="margin-top:12px"><button id="n">Close</button>${sc.armory ? '<button id="toarm">Open the Armory</button>' : ''}</div></div>`);
   box.querySelector('#n').onclick = closeModal;
-  box.querySelector('#toarm').onclick = () => { closeModal(); ctx.go('armory'); };
+  const toArm = box.querySelector('#toarm');
+  if (toArm) toArm.onclick = () => { closeModal(); ctx.go(sc.armory); };
   const rm = box.querySelector('#rm');
-  if (rm) rm.onclick = async () => { closeModal(); if (await ctx.run(() => G.act('unequip', { owner: o.uid, slot }))) ctx.render(); };
+  if (rm) rm.onclick = async () => { closeModal(); if (await ctx.run(() => G.act(sc.act.unequip, { owner: o.uid, slot }))) ctx.render(); };
   box.querySelectorAll('[data-issue]').forEach(b => { b.onclick = () => issue(ctx, b.dataset.issue, o.uid); });
   modal(box);
 }
@@ -116,27 +121,27 @@ export function slotPicker(ctx, o, slot) {
 // An Armory item: who can take it, and what each of them has in that slot now.
 export function ownerPicker(ctx, it) {
   const base = ITEM_BY_ID[it.base];
-  const fit = allOwners().filter(o => canEquip(it, o));
+  const sc = scopeOf(ctx), fit = allOwners(sc).filter(o => canEquip(it, o));
   const box = el(`<div class="box picker"><div class="kicker">Issue to…</div>${itemCard(it)}
     <div class="pickl">${fit.map(o => { const cur = gearOf(o)[base.slot]; return `<button data-o="${esc(o.uid)}">${ownerToken(o)} <b>${esc(ownerName(o))}</b>
       <span class="small dim">${esc(slotName(ownerArm(o), base.slot))}:</span> ${cur ? itemChip(cur) : '<span class="small dim">empty</span>'}</button>`; }).join('')
-      || `<p class="dim">No one aboard can use this. ${base.force ? 'It needs a Force user.' : `It is ${ARM_SHORT[base.arm].toLowerCase()} equipment.`}</p>`}</div>
+      || `<p class="dim">No one ${sc.isRun ? 'in this run' : 'aboard'} can use this. ${base.force ? 'It needs a Force user.' : `It is ${ARM_SHORT[base.arm].toLowerCase()} equipment.`}</p>`}</div>
     <div class="row"><button id="n">Cancel</button></div></div>`);
   box.querySelector('#n').onclick = closeModal;
   box.querySelectorAll('[data-o]').forEach(b => { b.onclick = () => issue(ctx, it.uid, b.dataset.o); });
   modal(box);
 }
 
-// Scrap one item; Prototype and Relic ask first.
+// Scrap one item; Prototype, Relic and Artifact ask first.
 export async function scrapItem(ctx, it) {
   const r = rarityOf(it);
   const go = async () => {
     const res = await ctx.run(() => G.act('scrap', { items: [it.uid] }));
     if (res) { toast(`Scrapped for ${credits(res.credits)} cr.`); ctx.render(); }
   };
-  if (r.id !== 'prototype' && r.id !== 'relic') return go();
+  if (r.id !== 'prototype' && r.id !== 'relic' && !r.special) return go();
   const box = el(`<div class="box"><h3>Scrap this ${esc(r.name)} item?</h3>${itemCard(it)}
-    <p>It is broken down for <b>${credits(r.scrap)} cr</b>. This cannot be undone.</p>
+    <p>It is broken down for <b>${credits(r.scrap)} cr</b>. This cannot be undone.${r.special ? ' Artifacts come only from Deep Strike: you may not see this one again.' : ''}</p>
     <div class="row"><button class="primary danger" id="y">Scrap</button><button id="n">Keep</button></div></div>`);
   box.querySelector('#n').onclick = closeModal;
   box.querySelector('#y').onclick = () => { closeModal(); go(); };

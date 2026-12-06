@@ -1,6 +1,8 @@
 // Battle playback. The server already fought the battle; we re-run simulate() on its input (same
 // engine, same seed), check the hash, and animate the event list stage by stage. Then the
 // after-action report, which is built from the server's report, not from our re-run.
+// The same playback serves Deep Strike: showBattle(report, { sc: RUN, ended }) changes only the
+// report's wording and where it sends you next (the spoils, or the run summary).
 import * as G from './state.js';
 import { el, esc, credits, toast } from './ui.js';
 import { simulate } from '../engine/battle.js';
@@ -13,10 +15,14 @@ import { THEATERS, VET_NAMES, ENV_PENALTY_PCT, ENV_THEATERS } from '../data/comb
 import { ENVIRONMENTS } from '../data/missions.js';
 import { token, aAn, envTag } from './parts.js';
 import { itemCard } from './gear-ui.js';
+import { MAIN, strikeView } from './scope.js';
+import { RUN_CREDIT_PCT } from '../data/run.js';
 
-let cur = null;   // { report, done, running, paused, speed, stop: 'skip'|'cancel'|null, sim, replay }
-export function showBattle(report) { cur = { report, done: false, running: false, paused: false, speed: 1, stop: null, sim: null, replay: false }; }
+let cur = null;   // { report, sc, ended, done, running, paused, speed, stop: 'skip'|'cancel'|null, sim, replay }
+// opts.sc: the scope the battle was fought in (scope.js); opts.ended: a Deep Strike's final summary, if the battle ended it.
+export function showBattle(report, opts = {}) { cur = { report, sc: opts.sc || MAIN, ended: opts.ended || null, done: false, running: false, paused: false, speed: 1, stop: null, sim: null, replay: false }; }
 export const playing = () => !!(cur && cur.running);
+export const watchingRun = () => !!(cur && cur.sc.isRun);
 // Leaving the battle screen: stop playback and stop hiding the credits.
 export function abandonBattle() {
   if (!cur) return;
@@ -214,7 +220,7 @@ function finish(panel, ctx) {
 }
 
 function afterAction(ctx) {
-  const rep = cur.report, inp = rep.input, [title, cls] = RESULT[rep.result];
+  const rep = cur.report, inp = rep.input, [title, cls] = RESULT[rep.result], isRun = cur.sc.isRun, ended = cur.ended;
   const isF = (type) => type && UNIT_BY_ID[type] && UNIT_BY_ID[type].arm !== 'infantry';
   const lossLine = (l) => {
     const [k, w] = isF(l.type) ? ['destroyed', 'damaged'] : ['killed', 'wounded'];
@@ -228,7 +234,7 @@ function afterAction(ctx) {
   const kia = new Set(rep.heroes.filter(h => h.fate === 'kia').map(h => h.id));
   const gained = inp.force.filter(f => (f.solo ? !kia.has(f.solo) : !destroyed.has(f.uid))).map(f => esc(f.solo ? HERO_BY_ID[f.solo].name : f.name));
   for (const f of inp.force) if (f.hero && !kia.has(f.hero.id)) gained.push(esc(HERO_BY_ID[f.hero.id].name));
-  const FATE = { ok: ['returned unhurt', 'good'], wounded: ['wounded, in the medbay', 'warn'], kia: ['killed in action', 'bad'] };
+  const FATE = { ok: ['returned unhurt', 'good'], wounded: [isRun ? 'wounded, sits out the next mission' : 'wounded, in the medbay', 'warn'], kia: ['killed in action', 'bad'] };
   const drop = (d) => d.kind === 'special' ? `New Special Order found: <b>${esc(d.name)}</b>`
     : d.kind === 'arc' ? `Story arc <b>${esc(d.arc)}</b>: next chapter, <b>${esc(d.name)}</b>, is in your orders`
     : `Story arc <b>${esc(d.arc)}</b> complete`;
@@ -244,18 +250,24 @@ function afterAction(ctx) {
   const box = el(`<div class="aar">
     <div class="aar-head ${cls}"><div class="kicker">After-action report · ${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div><div class="tc-big">${title}</div>${stages ? `<div class="chips">${stages}</div>` : ''}</div>
     ${rep.promoted ? `<div class="banner red"><b>Promoted.</b> Sector Command has given you ${esc(aAn(HULL_BY_ID[rep.promoted].name))}.</div>` : ''}
+    ${isRun && ended ? `<div class="banner ${ended.how === 'complete' ? '' : 'red'}"><b>${ended.how === 'complete' ? 'Deep Strike complete.' : 'The Deep Strike is over.'}</b> ${ended.how === 'complete' ? `All ${ended.length} missions won.` : `${ended.wins} of ${ended.length} missions won.`} What the run earned has gone to your main account.</div>` : ''}
     <div class="aar-grid">
       <section class="card"><h3>Reward</h3><div class="big"><b>${credits(rep.credits)}</b> cr</div>
+        ${isRun && rep.credits ? `<p class="small dim">Added to the run's winnings. ${RUN_CREDIT_PCT}% of them is paid to your account when the run ends.</p>` : ''}
         <p class="small">${gained.length ? `<b>+${rep.xp} xp</b> each: ${gained.join(', ')}` : 'No survivors to gain experience.'}</p>
-        ${rep.result !== 'win' ? '<p class="small dim">No credits for a failed mission; survivors still learn something.</p>' : ''}</section>
-      <section class="card"><h3>Casualties</h3>${rep.losses.length ? `<ul class="plain">${rep.losses.map(l => `<li>${lossLine(l)}</li>`).join('')}</ul><p class="small dim">The wounded and damaged return to duty after a spell in the medbay or repair bay.</p>` : '<p class="good">No casualties.</p>'}</section>
+        ${rep.result !== 'win' ? `<p class="small dim">No credits for a failed mission${isRun ? '' : '; survivors still learn something'}.</p>` : ''}</section>
+      <section class="card"><h3>Casualties</h3>${rep.losses.length ? `<ul class="plain">${rep.losses.map(l => `<li>${lossLine(l)}</li>`).join('')}</ul><p class="small dim">${isRun ? (ended ? "They were the run's own: your main forces are untouched." : 'The wounded and damaged sit out the next mission, then return.') : 'The wounded and damaged return to duty after a spell in the medbay or repair bay.'}</p>` : '<p class="good">No casualties.</p>'}</section>
       ${rep.heroes.length ? `<section class="card"><h3>Officers</h3><ul class="plain">${rep.heroes.map(h => `<li><b>${esc(HERO_BY_ID[h.id].name)}</b>: <span class="${FATE[h.fate][1]}">${FATE[h.fate][0]}</span></li>`).join('')}</ul></section>` : ''}
       ${gearHtml}
       ${rep.drops.length ? `<section class="card"><h3>Intelligence</h3><ul class="plain">${rep.drops.map(d => `<li>${drop(d)}</li>`).join('')}</ul></section>` : ''}
     </div>
-    <div class="row"><button class="primary" data-go="orders">Back to Orders</button><button data-go="forces">Forces</button>${got.length || salv.length ? '<button data-go="armory">Armory</button>' : ''}<button data-go="bridge">Bridge</button>${cur.sim ? '<button id="again">Watch again</button>' : ''}</div>
+    <div class="row">${isRun
+      ? (ended ? '<button class="primary" id="summary">See the run summary</button>' : '<button class="primary" data-go="strike">Choose your spoils</button>')
+      : `<button class="primary" data-go="orders">Back to Orders</button><button data-go="forces">Forces</button>${got.length || salv.length ? '<button data-go="armory">Armory</button>' : ''}<button data-go="bridge">Bridge</button>`}${cur.sim ? '<button id="again">Watch again</button>' : ''}</div>
   </div>`);
   box.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => ctx.go(b.dataset.go); });
+  const sum = box.querySelector('#summary');
+  if (sum) sum.onclick = () => { strikeView.summary = true; ctx.go('strike'); };
   const again = box.querySelector('#again');
   if (again) again.onclick = () => { cur.done = false; ctx.render(); };
   return box;

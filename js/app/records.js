@@ -9,12 +9,15 @@ import { DIFF_NAMES } from '../data/economy.js';
 
 const when = (ms) => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const RES = { win: ['Won', 'good'], loss: ['Lost', 'bad'], withdrawn: ['Withdrawn', 'warn'] };
+// A Deep Strike's log entry: planet holds "n of 6 missions"; withdrawn means abandoned.
+const RUN_RES = { win: ['Complete', 'good'], loss: ['Lost', 'bad'], withdrawn: ['Abandoned', 'warn'] };
+const KIND = { arc: 'story arc', proving: 'Proving Action', special: 'Special Order' };
 
 export function renderRecords(panel) {
   const s = G.state();
-  const log = s.log.map(l => `<tr><td class="small dim">${when(l.at)}</td><td><b>${esc(l.name)}</b>${l.kind ? ` <span class="small dim">(${l.kind === 'arc' ? 'story arc' : l.kind === 'proving' ? 'Proving Action' : 'Special Order'})</span>` : ''}</td>
-    <td>${esc(l.planet)}</td><td>${factionTag(l.faction)}</td><td class="small">${esc(DIFF_NAMES[l.diff])}</td>
-    <td class="${RES[l.result][1]}">${RES[l.result][0]}</td><td>${l.credits ? credits(l.credits) + ' cr' : '–'}</td><td>${l.dead ? `<span class="bad">${l.dead}</span>` : '–'}</td></tr>`).join('');
+  const log = s.log.map(l => { const isRun = l.kind === 'run', res = (isRun ? RUN_RES : RES)[l.result] || ['?', 'dim']; return `<tr class="${isRun ? 'runlog' : ''}"><td class="small dim">${when(l.at)}</td><td><b>${esc(l.name)}</b>${KIND[l.kind] ? ` <span class="small dim">(${KIND[l.kind]})</span>` : ''}</td>
+    <td>${isRun ? `<span class="small">${esc(l.planet)} won</span>` : esc(l.planet)}</td><td>${isRun ? '<span class="small dim">Deep Strike</span>' : factionTag(l.faction)}</td><td class="small">${isRun ? '–' : esc(DIFF_NAMES[l.diff])}</td>
+    <td class="${res[1]}">${res[0]}</td><td>${l.credits ? credits(l.credits) + ' cr' : '–'}</td><td>${l.dead ? `<span class="bad">${l.dead}</span>` : '–'}</td></tr>`; }).join('');
   const mem = s.memorial.map(m => {
     const isHero = m.kind === 'hero', d = isHero ? HERO_BY_ID[m.hero] : UNIT_BY_ID[m.type];
     return `<div class="mem ${isHero ? 'hero' : ''}">${isHero ? token('HERO', 'hero') : token(d ? d.short : '?', d ? d.arm : 'infantry')}

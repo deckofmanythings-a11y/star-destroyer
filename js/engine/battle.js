@@ -9,7 +9,7 @@
 //   force:  [{ uid, type, name, alive, vet, gear: [item...], hero: { id, lvl, gear } | null }   a unit, optionally led by a hero
 //          | { uid, solo: heroId, name, alive: 1, vet: lvl, gear: [item...] }],                 a hero going alone
 //   gear = item instances (data/gear.js). A leader's own gear only matters for their survival (aftermath).
-//   ship: { turbo },            Turbolaser level (orbital strikes)
+//   ship: { turbo, survival },  orbital strikes per Ground Assault; survival = points off every permanent-loss roll (aftermath)
 //   retreat: 'never' | 'heavy' | 'cautious',
 // }
 // The force order is the lane order: the first units that fit a theater take the lanes, the rest

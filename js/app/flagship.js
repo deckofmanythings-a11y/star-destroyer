@@ -1,4 +1,5 @@
-// Flagship: the six upgrade tracks, what they give, and what the next hull brings.
+// Flagship: the six upgrade tracks, what they give, the special rooms (Deep Strike), and what the
+// next hull brings.
 import * as G from './state.js';
 import { el, esc, credits, toast } from './ui.js';
 import { HULL_BY_ID, TRACKS, trackCost, berths, boardSize, timerPct, allTracksMaxed, MEDBAY_PCT } from '../data/hulls.js';
@@ -6,6 +7,31 @@ import { UNITS } from '../data/units.js';
 import { TEMPLATES } from '../data/missions.js';
 import { ARMS } from '../data/combat.js';
 import { blueprintSheet } from './art.js';
+import { ROOMS, ROOM_MAX, ROOM_COST, roomBonus } from '../data/run.js';
+import { roomCost } from '../game/rules.js';
+
+// What a room's levels add up to, in words.
+const ROOM_UNIT = { bacta_ward: (n) => `-${n} points on permanent-loss rolls`, ion_battery: (n) => `+${n} orbital strike${n === 1 ? '' : 's'}`, sim_deck: (n) => `+${n}% experience`, salvage_bay: (n) => `+${n}% gear salvage`, isb_office: (n) => `+${n}% Special Orders` };
+const roomWords = (id, n) => (ROOM_UNIT[id] ? ROOM_UNIT[id](n) : `+${n}`);
+
+function roomsHtml(s) {
+  const have = s.schematics || 0;
+  const room = (r) => {
+    const lvl = (s.rooms && s.rooms[r.id]) || 0, full = lvl >= ROOM_MAX, cost = full ? 0 : roomCost(s, r.id);
+    const why = full ? 'Fully built' : have < cost ? `Need ${cost} schematic${cost === 1 ? '' : 's'}` : '';
+    let p = ''; for (let i = 0; i < ROOM_MAX; i++) p += `<i class="tp ${i < lvl ? 'on' : ''}"></i>`;
+    return `<div class="card track room">
+      <div class="spread"><h3>${esc(r.name)}</h3><span class="lbl">${lvl}/${ROOM_MAX}</span></div>
+      <div class="tpips">${p}</div>
+      <p class="small dim">${esc(r.desc)}</p>
+      <div class="small">${lvl ? `Now: <b>${esc(roomWords(r.id, roomBonus(s, r.id)))}</b>` : '<span class="dim">Not built</span>'}${full ? '' : ` · Next: <b>${esc(roomWords(r.id, (lvl + 1) * r.per))}</b>`}</div>
+      <div class="spread">${full ? '<span class="good small">Fully built</span>' : `<b>${cost} schematic${cost === 1 ? '' : 's'}</b>`}<button class="${full ? '' : 'primary'}" data-room="${r.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : lvl ? 'Expand' : 'Build'}</button></div></div>`;
+  };
+  return `<section class="rooms" id="rooms"><div class="spread head"><div><h2 class="sect">Special rooms</h2>
+      <p class="small dim">Built with Prototype Schematics, which only Deep Strike gives. Unlike the six systems, rooms are kept when you move to a new hull. Levels cost ${ROOM_COST.join(', ')} schematics.</p></div>
+      <div class="schem"><span class="lbl">Schematics</span> <b>${have}</b> <button data-go="strike">Deep Strike</button></div></div>
+    <div class="grid tracks">${ROOMS.map(room).join('')}</div></section>`;
+}
 
 // What one more level of a track does, in words, from the current ship.
 function nextGives(ship, t) {
@@ -55,8 +81,14 @@ export function renderFlagship(panel, ctx) {
     ${maxed && next ? `<div class="banner red"><b>Every system is at its limit.</b> Sector Command has issued a Proving Action (a Severe mission paying double). It sits in your Special Orders until you win it; win it and you are given the ${esc(next.name)}, which you name.</div>` : ''}
     <div class="grid tracks">${TRACKS.map(track).join('')}</div>
     ${next && !maxed ? '<p class="small dim">Max all six tracks to earn a Proving Action for the next hull.</p>' : ''}
+    ${roomsHtml(s)}
     <section class="card nexthull"><div class="kicker">Next command</div>${nextHtml}</section>
   </div>`);
+  wrap.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => ctx.go(b.dataset.go); });
+  wrap.querySelectorAll('[data-room]').forEach(btn => { btn.onclick = async () => {
+    const r = ROOMS.find(x => x.id === btn.dataset.room);
+    if (await ctx.run(() => G.act('buildRoom', { room: r.id }))) { toast(`${r.name} is now level ${G.state().rooms[r.id]}.`); ctx.render(); document.getElementById('rooms')?.scrollIntoView({ block: 'start' }); }
+  }; });
   wrap.querySelectorAll('[data-up]').forEach(btn => { btn.onclick = async () => {
     const t = TRACKS.find(x => x.id === btn.dataset.up);
     if (!(await ctx.run(() => G.act('upgrade', { track: t.id })))) return;

@@ -1,6 +1,7 @@
 // Planner for one mission: pick an ordered force (lane order), solo heroes and a retreat order,
 // then deploy. Mirrors the server's checks in runMission so the Launch button only lights up for a
-// plan the server will accept.
+// plan the server will accept. Works on the main save or on a Deep Strike run: the plan carries its
+// scope (scope.js), which says whose units, which clock and which deploy action.
 import * as G from './state.js';
 import { el, esc, credits, toast } from './ui.js';
 import { UNIT_BY_ID } from '../data/units.js';
@@ -9,26 +10,34 @@ import { HERO_BY_ID, HERO_RARITY, HERO_AURA_PER_LVL } from '../data/heroes.js';
 import { THEATERS, RETREAT, VET_NAMES, vetOf, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS } from '../data/combat.js';
 import { ENVIRONMENTS } from '../data/missions.js';
 import { gearMods } from '../data/gear.js';
-import { kitOf } from '../game/rules.js';
-import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, countdown, findMission, factionTag, diffTag, cardKindLabel, envTag, missionEnv } from './parts.js';
+import { kitOf, active, unitById, heroByUid, leaderOf } from '../game/rules.js';
+import { RUN_CREDIT_PCT } from '../data/run.js';
+import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, returnText, findMission, factionTag, diffTag, cardKindLabel, envTag, missionEnv } from './parts.js';
 import { showBattle } from './battle-view.js';
+import { MAIN } from './scope.js';
 
-let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat }
-export function planMission(id) { if (!plan || plan.mission !== id) plan = { mission: id, units: [], solo: [], retreat: 'never' }; }
+let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat, sc }
+export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', sc }; }
+// Whether the mission being planned belongs to a Deep Strike (for the nav highlight).
+export const planningRun = () => !!(plan && plan.sc.isRun);
 
 const NEED = { infantry: 'infantry', fighter: 'starfighters', armor: 'armor', hero: 'a hero going alone' };
 
-export function renderPlanner(panel, ctx) {
-  const m = plan && findMission(plan.mission);
-  if (!m) { plan = null; ctx.go('orders'); return; }
-  const now = G.now();
+export function renderPlanner(panel, outer) {
+  const sc = plan ? plan.sc : MAIN, save = sc.save();
+  // In a run, a mission can only be planned while the run is choosing its next mission.
+  const m = plan && save && !(sc.isRun && save.phase !== 'mission') && findMission(plan.mission, save);
+  if (!m) { plan = null; outer.go(sc.home); return; }
+  const ctx = { ...outer, sc };
+  const now = sc.clock();
+  const U = (uid) => unitById(save, uid), H = (uid) => heroByUid(save, uid);
   const arms = new Set(m.stages.flatMap(s => THEATERS[s.theater].arms));
   // Drop anything that is no longer valid (a unit destroyed, a hero wounded since the last render).
-  plan.units = plan.units.filter(uid => { const u = G.unitById(uid); return u && arms.has(UNIT_BY_ID[u.type].arm) && G.active(u) > 0; });
-  plan.solo = plan.solo.filter(h => { const x = G.heroByUid(h); return x && arms.has('hero') && x.woundedUntil <= now && !(x.unit && plan.units.includes(x.unit)); });
+  plan.units = plan.units.filter(uid => { const u = U(uid); return u && arms.has(UNIT_BY_ID[u.type].arm) && active(u, now) > 0; });
+  plan.solo = plan.solo.filter(h => { const x = H(h); return x && arms.has('hero') && x.woundedUntil <= now && !(x.unit && plan.units.includes(x.unit)); });
 
-  const chosen = plan.units.map(G.unitById);
-  const soloHeroes = plan.solo.map(G.heroByUid);
+  const chosen = plan.units.map(U);
+  const soloHeroes = plan.solo.map(H);
   const sent = new Set([...chosen.map(u => UNIT_BY_ID[u.type].arm), ...(soloHeroes.length ? ['hero'] : [])]);
   const last = m.stages.length - 1;
   let blocker = plan.units.length + plan.solo.length ? '' : 'Commit at least one unit.';
@@ -64,18 +73,18 @@ export function renderPlanner(panel, ctx) {
   }).join('');
 
   const unitRow = (u) => {
-    const s = unitStatus(u), d = s.def, sel = plan.units.includes(u.uid), lead = G.leaderOf(u.uid);
+    const s = unitStatus(u, sc), d = s.def, sel = plan.units.includes(u.uid), lead = leaderOf(save, u.uid);
     const ld = lead ? HERO_BY_ID[lead.id] : null;
-    const leadTxt = ld ? (lead.woundedUntil > now ? `<span class="warn">${esc(ld.name)} is in the medbay and stays aboard</span>` : `Led by <b>${esc(ld.name)}</b> (+${ld.aura.atk + HERO_AURA_PER_LVL * vetOf(lead.xp)}% atk, +${ld.aura.armor} armor), goes along`) : '';
+    const leadTxt = ld ? (lead.woundedUntil > now ? `<span class="warn">${esc(ld.name)} is wounded and stays behind</span>` : `Led by <b>${esc(ld.name)}</b> (+${ld.aura.atk + HERO_AURA_PER_LVL * vetOf(lead.xp)}% atk, +${ld.aura.armor} armor), goes along`) : '';
     const off = s.fit < 1;
     return `<div class="urow ${sel ? 'sel' : ''} ${off ? 'off' : ''}" data-u="${esc(u.uid)}" ${off ? '' : 'role="button" tabindex="0"'}>
       ${token(d.short, d.arm)}<div class="grow"><b>${esc(u.name)}</b> <span class="small dim">${esc(d.name)}</span>
-      <div class="small">${s.fit}/${d.size} fit · <b class="${s.eff < 100 ? 'warn' : ''}">${s.eff}%</b> efficacy · ${vetTag(s.vet)}${off ? ` · <span class="bad">nobody fit, back in ${countdown(s.soonest)}</span>` : ''}</div>
+      <div class="small">${s.fit}/${d.size} fit · <b class="${s.eff < 100 ? 'warn' : ''}">${s.eff}%</b> efficacy · ${vetTag(s.vet)}${off ? ` · <span class="bad">nobody fit, ${returnText(s.soonest, sc)}</span>` : ''}</div>
       ${leadTxt ? `<div class="small">${leadTxt}</div>` : ''}${envNote(u)}</div>
       <span class="pick">${sel ? '✓' : '+'}</span></div>`;
   };
   const pool = ARM_ORDER.map(a => {
-    const list = G.state().units.filter(u => UNIT_BY_ID[u.type].arm === a);
+    const list = save.units.filter(u => UNIT_BY_ID[u.type].arm === a);
     if (!arms.has(a)) return list.length ? `<div class="small dim armnote">${ARMS[a]}: not used on this mission.</div>` : '';
     return `<div class="armgroup"><div class="armhead arm-${a}">${ARMS[a]}</div>${list.map(unitRow).join('') || '<div class="small dim">None aboard.</div>'}</div>`;
   }).join('');
@@ -85,24 +94,25 @@ export function renderPlanner(panel, ctx) {
 
   let heroHtml = '';
   if (arms.has('hero')) {
-    const rows = G.state().heroes.map(h => {
+    const rows = save.heroes.map(h => {
       const d = HERO_BY_ID[h.id], sel = plan.solo.includes(h.uid), led = h.unit && plan.units.includes(h.unit);
-      const why = h.woundedUntil > now ? `In the medbay, back in ${countdown(h.woundedUntil)}` : led ? `Leading ${esc(G.unitById(h.unit).name)} on this mission` : '';
+      const why = h.woundedUntil > now ? `Wounded, ${returnText(h.woundedUntil, sc)}` : led ? `Leading ${esc(U(h.unit).name)} on this mission` : '';
       return `<div class="urow ${sel ? 'sel' : ''} ${why ? 'off' : ''}" data-h="${esc(h.uid)}" ${why ? '' : 'role="button" tabindex="0"'}>${token('HERO', 'hero')}
         <div class="grow"><b>${esc(d.name)}</b> <span class="small dim">${HERO_RARITY[d.rar].name} · Level ${vetOf(h.xp)}</span>
         <div class="small">Solo: ${d.solo.atk} atk · ${d.solo.armor} armor · ${d.solo.hp} hp · ${d.solo.spd} speed</div>${why ? `<div class="small warn">${why}</div>` : ''}</div><span class="pick">${sel ? '✓' : '+'}</span></div>`;
     }).join('');
     heroHtml = `<div class="armgroup"><div class="armhead arm-hero">Heroes going alone</div>
       <div class="small dim">A hero leading a unit you send goes with it automatically. Solo heroes take the field after your units, and can die.</div>
-      ${rows || '<div class="small dim">No officers aboard. Requisition a Command Dispatch.</div>'}</div>`;
+      ${rows || `<div class="small dim">${sc.isRun ? 'No officers in this run. The Officer transfer spoil can bring one.' : 'No officers aboard. Requisition a Command Dispatch.'}</div>`}</div>`;
   }
 
   const kind = cardKindLabel(m);
   const wrap = el(`<div class="planner">
     <div class="spread head"><div>${kind ? `<div class="kicker">${kind}</div>` : ''}<h2>${esc(m.name)}</h2>
-      <div class="small">${esc(m.planet)} ${envTag(envId)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr · <b>${m.xp}</b> xp</div>
-      <p class="flav">${esc(m.text)}</p></div><button id="back">← Orders</button></div>
-    ${hostile ? `<div class="warnbox envbox" style="--c:${env.color}"><b>${esc(env.name)} world.</b> In the Ground and Objective stages, infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armor and starfighters are not affected. Issue kits on the Forces screen or in the Armory.${(() => { const bare = chosen.filter(u => ENV_ARMS.includes(UNIT_BY_ID[u.type].arm) && !kitted(u)); return bare.length ? `<br>Without a kit: <b>${bare.map(u => esc(u.name)).join(', ')}</b>.` : ''; })()}</div>` : ''}
+      <div class="small">${esc(m.planet)} ${envTag(envId)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr${sc.isRun ? ` <span class="dim">(to the run's winnings, ${RUN_CREDIT_PCT}% paid out at the end)</span>` : ''} · <b>${m.xp}</b> xp</div>
+      <p class="flav">${esc(m.text)}</p></div><button id="back">← ${esc(sc.homeName)}</button></div>
+    ${sc.isRun ? `<div class="warnbox bad runwarn"><b>Deep Strike.</b> Lose this mission and the run is over. Members put out of action die more often than usual, and the wounded sit out the next mission.</div>` : ''}
+    ${hostile ? `<div class="warnbox envbox" style="--c:${env.color}"><b>${esc(env.name)} world.</b> In the Ground and Objective stages, infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armor and starfighters are not affected. ${sc.isRun ? "Issue kits from the run's stock on the Deep Strike screen." : 'Issue kits on the Forces screen or in the Armory.'}${(() => { const bare = chosen.filter(u => ENV_ARMS.includes(UNIT_BY_ID[u.type].arm) && !kitted(u)); return bare.length ? `<br>Without a kit: <b>${bare.map(u => esc(u.name)).join(', ')}</b>.` : ''; })()}</div>` : ''}
     <div class="stages">${stageHtml}</div>
     <div class="planner-cols">
       <section class="card"><h3>Available forces</h3>${pool}${heroHtml}</section>
@@ -114,16 +124,16 @@ export function renderPlanner(panel, ctx) {
         <div class="small dim">${esc(RETREAT[plan.retreat].desc)}</div>
       </section>
     </div>
-    <div class="launchbar">${blocker ? `<span class="small bad">${esc(blocker)}</span>` : `<span class="small dim">${plan.units.length + plan.solo.length} committed · losses are permanent</span>`}
+    <div class="launchbar">${blocker ? `<span class="small bad">${esc(blocker)}</span>` : `<span class="small dim">${plan.units.length + plan.solo.length} committed · ${sc.isRun ? 'one lost mission ends the run' : 'losses are permanent'}</span>`}
       <button class="primary big" id="launch" ${blocker ? 'disabled' : ''}>Launch</button></div>
   </div>`);
 
   const redraw = () => { panel.innerHTML = ''; renderPlanner(panel, ctx); };
-  wrap.querySelector('#back').onclick = () => ctx.go('orders');
+  wrap.querySelector('#back').onclick = () => ctx.go(sc.home);
   const toggleUnit = (uid) => {
     const i = plan.units.indexOf(uid);
     if (i >= 0) plan.units.splice(i, 1);
-    else { plan.units.push(uid); const l = G.leaderOf(uid); if (l) plan.solo = plan.solo.filter(x => x !== l.uid); }
+    else { plan.units.push(uid); const l = leaderOf(save, uid); if (l) plan.solo = plan.solo.filter(x => x !== l.uid); }
     redraw();
   };
   const toggleHero = (huid) => { const i = plan.solo.indexOf(huid); if (i >= 0) plan.solo.splice(i, 1); else plan.solo.push(huid); redraw(); };
@@ -138,12 +148,14 @@ export function renderPlanner(panel, ctx) {
   wrap.querySelector('#ret').onchange = (e) => { plan.retreat = e.target.value; redraw(); };
   wrap.querySelector('#launch').onclick = async (e) => {
     e.target.disabled = true;
-    const r = await ctx.run(() => G.act('deploy', { plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat } }));
+    const r = await ctx.run(() => G.act(sc.act.deploy, { plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat } }));
     if (!r) { redraw(); return; }
-    if (!r.report) { toast('The server sent no battle report.'); ctx.go('orders'); return; }
-    G.holdCredits(r.report.credits);
+    if (!r.report) { toast('The server sent no battle report.'); plan = null; ctx.go(sc.home); return; }
+    // Hide what the mission paid into the main account until the playback ends. A run mission pays
+    // the account only when it ends the run.
+    G.holdCredits(sc.isRun ? (r.ended ? r.ended.credits : 0) : r.report.credits);
     plan = null;
-    showBattle(r.report);
+    showBattle(r.report, { sc, ended: r.ended || null });
     ctx.go('battle');
   };
   panel.append(wrap);

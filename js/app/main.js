@@ -7,24 +7,25 @@ import { ENGINE_VERSION } from '../data/version.js';
 import { HULL_BY_ID } from '../data/hulls.js';
 import { renderBridge } from './bridge.js';
 import { renderOrders } from './orders.js';
-import { renderPlanner } from './planner.js';
-import { renderBattle, playing, abandonBattle } from './battle-view.js';
+import { renderPlanner, planningRun } from './planner.js';
+import { renderBattle, playing, abandonBattle, watchingRun } from './battle-view.js';
 import { renderForces } from './forces.js';
 import { renderArmory } from './armory.js';
 import { renderRequisition } from './requisition.js';
 import { renderFlagship } from './flagship.js';
 import { renderRecords } from './records.js';
 import { renderCodex } from './codex.js';
+import { renderStrike } from './strike.js';
 import { aAn } from './parts.js';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.3.0';
 document.getElementById('ver').textContent = `Ver. ${APP_VERSION} · engine v${ENGINE_VERSION}`;
 
 const panel = document.getElementById('panel');
 const nav = document.getElementById('nav');
 const acct = document.getElementById('acct');
 const devcr = document.getElementById('devcr');
-const ROUTES = ['bridge', 'orders', 'plan', 'battle', 'forces', 'armory', 'requisition', 'flagship', 'records', 'codex'];
+const ROUTES = ['bridge', 'orders', 'plan', 'battle', 'forces', 'armory', 'requisition', 'flagship', 'strike', 'records', 'codex'];
 let route = location.hash.slice(1).split('&')[0] || 'bridge';
 let authMode = api.isRecoveryLink ? 'recover' : 'signin';
 let needsName = false;
@@ -40,7 +41,7 @@ function refreshTop() {
 G.onChange(refreshTop);
 
 export function go(r) { route = r; if (location.hash.slice(1) !== r) location.hash = r; render(); }
-window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (r && r !== route && /^[a-z]+$/.test(r)) { route = r; render(); } });
+window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (r && r !== route && /^[a-z]+$/.test(r)) { route = r; closeModal(); render(); } });
 nav.addEventListener('click', e => { const b = e.target.closest('button[data-go]'); if (b) go(b.dataset.go); });
 acct.onclick = async () => {
   if (api.OFFLINE) return;               // offline has no account to leave
@@ -62,13 +63,15 @@ export function render() {
   if (!ROUTES.includes(route)) route = 'bridge';
   if (route !== 'battle') abandonBattle();
   refreshTop();
-  for (const b of document.querySelectorAll('#nav button')) b.classList.toggle('on', b.dataset.go === route || (route === 'plan' && b.dataset.go === 'orders'));
+  // The planner and the battle belong to Orders, or to Deep Strike when they are a run's.
+  const navOn = route === 'plan' ? (planningRun() ? 'strike' : 'orders') : route === 'battle' && watchingRun() ? 'strike' : route;
+  for (const b of document.querySelectorAll('#nav button')) b.classList.toggle('on', b.dataset.go === navOn);
   panel.innerHTML = '';
   if (!G.signedIn()) {
     if (route === 'codex') { panel.append(el('<p class="small"><a href="#bridge">← Back to sign in</a></p>')); return renderCodex(panel); }
     return needsName ? commissionScreen() : api.OFFLINE ? start() : authScreen();
   }
-  const screens = { bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, armory: renderArmory, requisition: renderRequisition, flagship: renderFlagship, records: renderRecords, codex: renderCodex };
+  const screens = { bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, armory: renderArmory, requisition: renderRequisition, flagship: renderFlagship, strike: renderStrike, records: renderRecords, codex: renderCodex };
   screens[route](panel, ctx);
   if (route !== 'battle') checkShip();
 }
@@ -93,10 +96,13 @@ function checkShip() {
 }
 
 // Recovery timers and the board countdown tick visibly; when one runs out the server applies it on
-// the next refresh. Never re-render under an open modal or a running playback.
+// the next refresh. Never re-render under an open modal or a running playback. A countdown marked
+// data-rerender (a retired ship's refit) redraws the screen when it runs out.
 setInterval(async () => {
-  for (const n of document.querySelectorAll('[data-until]')) n.textContent = timeLeft(+n.dataset.until, G.now());
+  let due = false;
+  for (const n of document.querySelectorAll('[data-until]')) { n.textContent = timeLeft(+n.dataset.until, G.now()); if (n.hasAttribute('data-rerender') && +n.dataset.until <= G.now()) due = true; }
   if (!G.signedIn() || playing() || !document.getElementById('modal').hidden) return;
+  if (due) { render(); return; }
   if (await G.refreshIfDue() && !playing() && document.getElementById('modal').hidden) render();
 }, 1000);
 

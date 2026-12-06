@@ -5,6 +5,29 @@ import { HULLS, HULL_BY_ID, berths, allTracksMaxed } from '../data/hulls.js';
 import { ARMS } from '../data/combat.js';
 import { countdown } from './parts.js';
 import { hullArt } from './art.js';
+import { RUN_COOLDOWN_MS } from '../data/run.js';
+import { runReady } from '../game/rules.js';
+
+// Deep Strike at a glance: the run under way, or which retired ships are ready.
+function strikePanel(s) {
+  const r = s.run, sch = `<span class="lbl">Prototype Schematics</span> <b>${s.schematics || 0}</b>`;
+  let body;
+  if (r) {
+    body = `<h3>${esc(r.ship.name)} is on a run</h3>
+      <p>${r.phase === 'spoils' ? `Mission ${r.step} of ${r.length} won: spoils to choose.` : `${r.step === r.length - 1 ? 'Final Objective' : `Mission ${r.step + 1} of ${r.length}`} awaits. ${r.wins} won so far.`}</p>
+      <button class="primary" data-go="strike">Continue the run</button>`;
+  } else if (s.pastShips.length) {
+    const now = G.now(), ready = s.pastShips.filter(p => runReady(p, now));
+    const next = s.pastShips.filter(p => !runReady(p, now)).sort((a, b) => a.sortieAt - b.sortieAt)[0];
+    body = `<h3>${ready.length ? `${ready.length} retired ship${ready.length === 1 ? '' : 's'} ready` : 'Every retired ship is refitting'}</h3>
+      <p class="small">${ready.length ? `Ready: ${ready.map(p => esc(p.name)).join(', ')}` : ''}${next ? `${ready.length ? ' · ' : ''}<span class="dim">${esc(next.name)} refitting, done in ${countdown(next.sortieAt + RUN_COOLDOWN_MS, true)}</span>` : ''}</p>
+      <button ${ready.length ? 'class="primary"' : ''} data-go="strike">Deep Strike</button>`;
+  } else {
+    body = `<p class="small dim">Unlocks when you earn your first new flagship: your old ship can then go out on short, brutal runs for rewards you cannot get anywhere else.</p>
+      <button data-go="strike">What is Deep Strike?</button>`;
+  }
+  return `<section class="card strikepanel"><div class="spread"><div class="kicker">Deep Strike</div><div>${sch}</div></div>${body}</section>`;
+}
 
 export function renderBridge(panel, { go }) {
   const s = G.state(), hull = HULL_BY_ID[s.ship.hull], cap = berths(s.ship), used = G.berthsUsed(), t = G.tier();
@@ -42,6 +65,7 @@ export function renderBridge(panel, { go }) {
       <p class="dim">New orders in ${countdown(s.board.until)}.</p>
       <button class="primary big" data-go="orders">Open the Orders</button>
     </section>
+    ${strikePanel(s)}
     <div class="two-col">
       <section class="card"><h3>Service record</h3>
         <div class="record">

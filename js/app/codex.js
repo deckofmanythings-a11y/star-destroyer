@@ -11,6 +11,8 @@ import * as E from '../data/economy.js';
 import { TEMPLATES, ARCS, ENVIRONMENTS, PLANET_ENV } from '../data/missions.js';
 import { GEAR_SLOTS, SLOT_NAMES, RARITIES, ITEMS, AFFIXES } from '../data/gear.js';
 import { token, ARM_WORD } from './parts.js';
+import * as RN from '../data/run.js';
+import { strikeRulesHtml } from './strike.js';
 
 const min = (ms) => `${Math.round(ms / 60000)} min`;
 const pct = (n, total) => `${Math.round((n * 1000) / total) / 10}%`;
@@ -29,9 +31,9 @@ export function renderCodex(panel) {
   // Rarity odds of one item: Standard keeps its weight, the rest are boosted; a floor removes the rarities below it.
   const rarOdds = (floor, boost) => {
     const fi = RARITIES.findIndex(r => r.id === (floor || 'standard'));
-    const rows = RARITIES.map((r, i) => (i < fi ? 0 : r.id === 'standard' ? r.weight : Math.floor((r.weight * (boost || 100)) / 100)));
+    const rows = RARITIES.map((r, i) => (i < fi || r.special ? 0 : r.id === 'standard' ? r.weight : Math.floor((r.weight * (boost || 100)) / 100)));
     const tot = rows.reduce((a, b) => a + b, 0);
-    return rows.map(w => (w ? pct(w, tot) : '–'));
+    return rows.map((w, i) => (RARITIES[i].special ? '<span class="dim">Deep Strike only</span>' : w ? pct(w, tot) : '–'));
   };
   const packBlocks = E.PACKS.map(p => {
     if (p.arm === 'gear') {
@@ -108,9 +110,56 @@ export function renderCodex(panel) {
 
     ${equipment()}
 
+    ${deepStrike()}
+
     <h2>Enemies</h2>
     ${enemyBlocks}
   </div>`));
+}
+
+// ---------- Deep Strike ----------
+function deepStrike() {
+  const startRows = HULLS.slice(0, RN.RUN_START.length).map((h, i) => {
+    const st = RN.RUN_START[i], n = {};
+    for (const t of st.units) n[t] = (n[t] || 0) + 1;
+    return [`<b>${esc(h.short)}</b>`, Object.entries(n).map(([t, c]) => `${c > 1 ? c + '× ' : ''}${esc(UNIT_BY_ID[t].name)}`).join(', '), st.heroes, `${credits(RN.RUN_COMPLETE_CREDITS[i])} cr`];
+  });
+  const SPOIL_TEXT = {
+    unit: 'A new unit, sometimes a veteran or better. Needs a free berth.',
+    gear: "Two items, Mil-Spec or better and better than usual, for the run's stock.",
+    refit: 'Every unit back to full strength; the wounded return at once. Only offered when someone is hurt.',
+    hero: 'A named officer joins the run. Needs a free hero berth.',
+    drill: 'Every unit gains one veterancy rank.',
+    berth: 'One more platoon, squadron and armor berth, and one more orbital strike.',
+  };
+  const wsum = RN.SPOILS.reduce((n, x) => n + x.w, 0);
+  const schRows = [...Array(RN.RUN_LENGTH + 1).keys()].map(w => [w, w === RN.RUN_LENGTH ? `${RN.schematicsFor(w, true)} (finished)` : RN.schematicsFor(w, false)]);
+  const roomRows = RN.ROOMS.map(r => [`<b>${esc(r.name)}</b>`, esc(r.desc), RN.ROOM_COST.join(' / ')]);
+  const arts = ITEMS.filter(i => i.rarity === 'artifact');
+  return `<h2>Deep Strike</h2>
+    <p>Every flagship you are promoted out of is retired, not scrapped. A retired ship can be taken on a Deep Strike: a short, brutal run that is completely separate from your main forces.</p>
+    ${strikeRulesHtml()}
+    ${table(['Mission', 'Difficulty', 'Enemy strength'], RN.RUN_DIFF.map((d, i) => [i === RN.RUN_LENGTH - 1 ? '<b>Final Objective</b>' : `Mission ${i + 1}`, esc(E.DIFF_NAMES[d]), `${RN.RUN_BUDGET_PCT[i]}% of a normal mission`]))}
+    <p class="small dim">The enemy is also scaled down for a bare-bones force: ${RN.RUN_TIER_PCT.map((p, i) => `${esc(HULLS[i].short)} ${p}%`).join(', ')} of a full ship's opposition.</p>
+    <h3>What each ship goes out with</h3>
+    ${table(['Retired hull', 'Units', 'Officers', 'Bonus for finishing'], startRows)}
+    <h3>The clock is the mission number</h3>
+    <p>Inside a run, time does not matter. A member put out of action in one mission sits out the next and is back for the one after (${RN.RUN_RECOVER_STEPS} missions later); a wounded officer the same. Every roll for a permanent loss is ${RN.RUN_DEATH_ADD} points worse than usual.</p>
+    <h3>Spoils</h3>
+    ${table(['Spoil', 'What it gives', 'How often'], RN.SPOILS.map(x => [`<b>${esc(x.name)}</b>`, esc(SPOIL_TEXT[x.id] || ''), pct(x.w, wsum)]))}
+    <h3>Rewards</h3>
+    <ul>
+      <li>Credits: ${RN.RUN_CREDIT_PCT}% of what the run's won missions paid, plus the bonus above for finishing.</li>
+      <li>Equipment: from 2 wins, one item (Mil-Spec or better); from ${RN.ARTIFACT_PARTIAL_WINS} wins, Prototype or better with a ${RN.ARTIFACT_PARTIAL_PCT}% chance of an Artifact instead. Finishing always gives an Artifact.</li>
+      <li>Prototype Schematics, by missions won:</li>
+    </ul>
+    ${table(['Missions won', 'Schematics'], schRows)}
+    <h3>Special rooms</h3>
+    <p>Schematics build rooms on your flagship, up to level ${RN.ROOM_MAX}. They cannot be had any other way, and you keep them when you move to a new hull. Rooms do not go out on a Deep Strike.</p>
+    ${table(['Room', 'Each level', 'Schematics per level'], roomRows)}
+    <h3>Artifacts</h3>
+    <p>The top rarity: base bonuses at ${RARITIES.find(r => r.id === 'artifact').mult}%, two affixes at full strength. An Artifact roll is usually one of the named pieces below; otherwise it is an ordinary item made to Artifact standard. Scrapping one pays ${credits(RARITIES.find(r => r.id === 'artifact').scrap)} cr.</p>
+    ${table(['Artifact', 'For', 'Slot', `Base bonuses (before the ${RARITIES.find(r => r.id === 'artifact').mult}% rarity scaling)`], arts.map(a => [`<b style="color:${RARITIES.find(r => r.id === 'artifact').color}">${esc(a.name)}</b><div class="small dim">${esc(a.desc)}</div>`, ARMS[a.arm], SLOT_WORD[a.slot], esc(Object.entries(a.mods).map(([k, v]) => (k === 'vs' ? Object.entries(v).map(([x, n]) => `+${n}% vs ${x}`).join(', ') : `${AFFIX_WORD[k] ? AFFIX_WORD[k].replace('+', '+' + v) : `${k} ${v}`}`)).join(', '))]))}`;
 }
 
 // ---------- Equipment ----------
@@ -131,7 +180,7 @@ function equipment() {
     <h3>Rarity</h3>
     <p>Better items have bigger numbers (the base item's bonuses scaled, penalties are not) and extra named properties (affixes), whose size also depends on the rarity.</p>
     ${table(['Rarity', 'Base bonuses', 'Affixes', 'Scrap value'], rarRows)}
-    ${table(['Affix', 'Slot', 'Arms', 'Adds', 'Mil-Spec / Prototype / Relic'], affRows)}
+    ${table(['Affix', 'Slot', 'Arms', 'Adds', 'Mil-Spec / Prototype / Relic and Artifact'], affRows)}
     <p class="small dim">Survival takes points off the chance that someone put out of action is lost for good (never below ${MIN_DEATH_PCT}%).</p>
     <h3>Environments</h3>
     <p>Some worlds are hostile. On their surface (${ENV_THEATERS.map(t => THEATERS[t].name).join(' and ')} stages) ${ENV_ARMS.map(a => ARMS[a].toLowerCase()).join(', ')} without the matching armor kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armor and starfighters are not affected, and space battles never are. Every other world is temperate. Auto-equip never swaps an environment kit in or out: that is your call.</p>
@@ -141,6 +190,7 @@ function equipment() {
       <li>Won missions: one item ${E.GEAR_DROP_PCT.slice(1).map(p => `${p}%`).join(' / ')} of the time by difficulty 1–5, with better rarities on harder missions.</li>
       <li>Special Operations always drop at least a Mil-Spec item; story chapters and Proving Actions at least a Prototype; the last chapter of a story arc a Relic.</li>
       <li>Armory Crates in Requisition.</li>
+      <li>Artifacts never drop from ordinary missions or crates: they come from Deep Strike, and rarely (${RN.ARTIFACT_ARC_PCT}%) from the last chapter of a story arc.</li>
       <li>Gear is lost with a unit that is destroyed or an officer who falls. On a won mission each of those items has a ${E.SALVAGE_PCT}% chance to be recovered from the field. A dismissed unit hands its gear back to the Armory.</li>
       <li>A hero leading a unit adds their aura, not their gear, to the unit: their own gear only helps them survive. All of it counts when they go alone.</li>
     </ul>`;

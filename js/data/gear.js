@@ -26,6 +26,8 @@ export const RARITIES = [
   { id: 'milspec',   name: 'Mil-Spec',  color: '#4fa3ff', weight: 270, mult: 125, affixes: 1, tier: 0, scrap: 40 },
   { id: 'prototype', name: 'Prototype', color: '#b26bff', weight: 100, mult: 160, affixes: 1, tier: 1, scrap: 110 },
   { id: 'relic',     name: 'Relic',     color: '#ffb02e', weight: 30,  mult: 200, affixes: 2, tier: 2, scrap: 300 },
+  // Never rolled normally: Deep Strike rewards (and, rarely, the end of a story arc) only.
+  { id: 'artifact',  name: 'Artifact',  color: '#3dffb5', weight: 0,   mult: 260, affixes: 2, tier: 2, scrap: 900, special: true },
 ];
 export const RARITY_BY_ID = Object.fromEntries(RARITIES.map(r => [r.id, r]));
 export const RARITY_ORDER = RARITIES.map(r => r.id);
@@ -92,6 +94,13 @@ export const ITEMS = [
   { id: 'jetpack', slot: 'device', arm: 'hero', name: 'Jetpack', mods: { spd: 3 }, desc: 'Arrives before the argument starts.' },
   { id: 'holo_tactical', slot: 'device', arm: 'hero', name: 'Holo-Tactical Display', mods: { atkPct: 6, xpPct: 10 }, desc: 'Sees the whole fight at once.' },
 ];
+// Artifacts: one-of-a-kind pieces, always Artifact rarity.
+ITEMS.push(
+  { id: 'art_kyber_rifles', slot: 'weapon', arm: 'infantry', rarity: 'artifact', name: 'Kyber-Focused Rifles', mods: { atkPct: 9, vs: { armor: 12, structure: 12 } }, desc: 'Tarkin Initiative prototypes. Each one holds a sliver of the same crystals that power the Death Star.' },
+  { id: 'art_phrik_plate', slot: 'armor', arm: 'armor', rarity: 'artifact', name: 'Phrik Lattice Plating', mods: { armor: 9, hpPct: 8 }, desc: 'Lightsaber-resistant alloy, laid over a whole walker.' },
+  { id: 'art_cloak', slot: 'device', arm: 'fighter', rarity: 'artifact', name: 'Stygium Cloaking Device', mods: { armor: 6, spd: 1, survival: 10 }, desc: 'A squadron nobody sees until it fires.' },
+  { id: 'art_holocron', slot: 'device', arm: 'hero', rarity: 'artifact', name: 'Sith Holocron', mods: { atkPct: 7, xpPct: 12, survival: 8 }, desc: 'It whispers. Its bearer listens, and learns quickly.' },
+);
 export const ITEM_BY_ID = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 
 // Affixes. values[tier], where tier comes from the item's rarity (Mil-Spec 0, Prototype 1, Relic 2).

@@ -29,7 +29,7 @@ const MODS = ['atkPct', 'armor', 'hpPct', 'spd', 'support', 'survival', 'xpPct',
 ok(new Set(ITEMS.map(i => i.id)).size === ITEMS.length, 'item ids unique');
 for (const i of ITEMS) { ok(GEAR_SLOTS.includes(i.slot), i.id + ' slot'); ok(['infantry', 'fighter', 'armor', 'hero'].includes(i.arm), i.id + ' arm'); Object.keys(i.mods).forEach(k => ok(MODS.includes(k), i.id + ' mod ' + k)); if (i.env) ok(ENVIRONMENTS[i.env] && i.slot === 'armor' && i.arm === 'infantry', i.id + ' env kit'); }
 for (const arm of ['infantry', 'fighter', 'armor', 'hero']) for (const slot of GEAR_SLOTS) { ok(ITEMS.some(i => i.arm === arm && i.slot === slot && !i.rarity), `${arm} has a rollable ${slot}`); ok(AFFIXES.filter(a => a.slots.includes(slot) && (!a.arms || a.arms.includes(arm))).length >= 2, `${arm} ${slot} has 2+ affixes`); }
-for (const a of AFFIXES) ok(a.values.length === RARITIES.length - 1 && MODS.includes(a.key), a.id + ' affix');
+for (const a of AFFIXES) ok(a.values.length === 3 && MODS.includes(a.key), a.id + ' affix');
 for (const e of Object.keys(ENVIRONMENTS)) if (e !== 'temperate') ok(ITEMS.some(i => i.env === e), 'a kit exists for ' + e);
 for (const p of Object.keys(PLANET_ENV)) ok(PLANETS.includes(p) && ENVIRONMENTS[PLANET_ENV[p]], 'planet env ' + p);
 START_UNITS.forEach(id => ok(UNIT_BY_ID[id], 'start ' + id));

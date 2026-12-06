@@ -11,7 +11,8 @@ import { DEATH_PCT, LEADER_HIT_CAP, LEADER_DEATH_PCT, MIN_DEATH_PCT } from '../d
 import { gearMods } from '../data/gear.js';
 
 // Survival gear lowers the chance that someone put out of action is lost for good.
-const deathPct = (pct, gear) => Math.max(MIN_DEATH_PCT, pct - gearMods(gear).survival);
+// input.ship.survival does the same for the whole force (the Bacta Ward; negative in Deep Strike, where more die).
+const deathPct = (pct, gear, ship) => Math.min(95, Math.max(MIN_DEATH_PCT, pct - gearMods(gear).survival - ((ship && ship.survival) | 0)));
 
 export function aftermath(input, battle) {
   const rng = createRng((input.seed ^ 0x5eed1e55) >>> 0);
@@ -22,7 +23,7 @@ export function aftermath(input, battle) {
     const b = battle.units[i];
     if (f.solo) {
       let fate = 'ok';
-      if (b.lost > 0) fate = rng.roll(deathPct(DEATH_PCT.hero[col], f.gear)) ? 'kia' : 'wounded';
+      if (b.lost > 0) fate = rng.roll(deathPct(DEATH_PCT.hero[col], f.gear, input.ship)) ? 'kia' : 'wounded';
       else if (b.hurt) fate = 'wounded';
       heroes.push({ id: f.solo, uid: f.uid, fate });
       units.push({ uid: f.uid, dead: 0, out: 0 });
@@ -30,14 +31,14 @@ export function aftermath(input, battle) {
     }
     const arm = UNIT_BY_ID[f.type].arm;
     let dead = 0, out = b.hurt;
-    const pct = deathPct(DEATH_PCT[arm][col], f.gear);
+    const pct = deathPct(DEATH_PCT[arm][col], f.gear, input.ship);
     for (let n = 0; n < b.lost; n++) { if (rng.roll(pct)) dead++; else out++; }
     units.push({ uid: f.uid, dead, out });
     if (f.hero) {
       let fate = 'ok';
       const wiped = b.alive <= 0;
       const hitPct = wiped ? 100 : Math.min(LEADER_HIT_CAP, b.start ? Math.floor((b.lost * 100) / b.start) : 0);
-      if (b.lost > 0 && rng.roll(hitPct)) fate = rng.roll(deathPct(LEADER_DEATH_PCT[wiped ? 2 : col], f.hero.gear)) ? 'kia' : 'wounded';
+      if (b.lost > 0 && rng.roll(hitPct)) fate = rng.roll(deathPct(LEADER_DEATH_PCT[wiped ? 2 : col], f.hero.gear, input.ship)) ? 'kia' : 'wounded';
       heroes.push({ id: f.hero.id, uid: f.uid, fate });
     }
   });
