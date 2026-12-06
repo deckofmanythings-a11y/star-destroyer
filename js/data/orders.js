@@ -6,14 +6,14 @@
 // Doctrine: how the whole force fights.
 export const DOCTRINES = [
   { id: 'standard', name: 'By the book', desc: 'No change.' },
-  { id: 'shock', name: 'Shock assault', atkPct: 20, armor: -35, desc: '+20% attack, -35 armor. Stages end sooner; you take more.' },
-  { id: 'methodical', name: 'Methodical advance', atkPct: -10, armor: 35, desc: '-10% attack, +35 armor. Fewer casualties; stages take longer.' },
+  { id: 'shock', name: 'Shock assault', atkPct: 20, armor: -25, desc: '+20% attack, -25 armor. Wins hard fights more often and costs more lives; on an easy fight it only costs lives.' },
+  { id: 'methodical', name: 'Methodical advance', atkPct: -15, armor: 35, desc: '-15% attack, +35 armor. Fewer casualties, but stages take longer and a hard fight can run out the clock.' },
 ];
 // Fire orders: which enemy each of your units shoots at.
 export const FIRE_ORDERS = [
   { id: 'line', name: 'Hold your lanes', desc: 'Each unit engages the enemy opposite it.' },
   { id: 'focus', name: 'Focus fire', desc: 'Everyone shoots the weakest enemy on the line until it is gone.' },
-  { id: 'heavy', name: 'Kill the big guns', desc: 'Everyone shoots the hardest-hitting enemy on the line first.' },
+  { id: 'heavy', name: 'Kill the big guns', atkPct: -5, desc: 'Everyone shoots the hardest-hitting enemy on the line first, at -5% attack. Fewer casualties; slower.' },
 ];
 // Bombardment plan: where the Turbolaser Batteries put their opening strikes in a Ground Assault.
 export const ORBITAL_PLANS = [
@@ -25,12 +25,12 @@ export const DANGER_CLOSE_ATK = 32;      // what a danger-close strike does to o
 
 // Support: one paid extra per mission. Costs SUPPORT_COST_PCT of the mission's credits, paid at
 // launch whether or not you win. (In a Deep Strike it comes out of the run's winnings.)
-export const SUPPORT_COST_PCT = 30;
-export const SUPPORT_MIN_COST = 15;
+export const SUPPORT_COST_PCT = 15;
+export const SUPPORT_MIN_COST = 10;
 export const SUPPORTS = [
   { id: 'none', name: 'None', desc: 'No extra support.' },
-  { id: 'medevac', name: 'Medevac on standby', survival: 15, desc: '-15 points on every permanent-loss roll: more of the fallen come back.' },
-  { id: 'ordnance', name: 'Ordnance resupply', turbo: 2, needs: 'ground', desc: 'Two more orbital strikes at the start of every Ground Assault.' },
+  { id: 'medevac', name: 'Medevac on standby', survival: 20, desc: '-20 points on every permanent-loss roll: more of the fallen come back.' },
+  { id: 'ordnance', name: 'Ordnance resupply', turbo: 3, needs: 'ground', desc: 'Three more orbital strikes at the start of every Ground Assault.' },
   { id: 'intel', name: 'ISB intercepts', spd: 2, desc: '+2 speed for every unit: you fire first far more often.' },
   { id: 'stims', name: 'Extra munitions', atkPct: 10, desc: '+10% attack for every unit.' },
 ];
