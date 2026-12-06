@@ -708,5 +708,17 @@
         556
       ]
     ]
+  },
+  "fel": {
+    "file": "Baron_Soontir_Fel.png",
+    "photo": true,
+    "views": {
+      "main": [
+        100,
+        640,
+        1400,
+        1640
+      ]
+    }
   }
 }
