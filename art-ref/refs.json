@@ -720,5 +720,17 @@
         1640
       ]
     }
+  },
+  "scout": {
+    "file": "Scout Trooper.jpg",
+    "photo": true,
+    "views": {
+      "main": [
+        30,
+        22,
+        352,
+        290
+      ]
+    }
   }
 }
