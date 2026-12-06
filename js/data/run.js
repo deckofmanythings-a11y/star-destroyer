@@ -6,8 +6,15 @@
 // nobody is replaced unless a spoil says so. One lost mission ends the run.
 export const RUN_LENGTH = 6;                       // missions in a run; the last one is the Final Objective
 export const RUN_DIFF = [2, 2, 3, 3, 4, 5];        // difficulty shown for each mission
-export const RUN_BUDGET_PCT = [60, 70, 80, 90, 100, 100];   // enemy strength of each mission, % of a normal one at that difficulty
-export const RUN_TIER_PCT = [80, 71, 57, 45];              // and by hull: a bare-bones big ship carries far less than a full one
+// Enemy strength of each mission, % of a normal one at that difficulty for a full ship of that hull.
+// One row per hull (Raider .. Imperial): a bare-bones big ship carries far less than a full one.
+// Tuned with test/run-sim.mjs so every mission can end the run, not only the last two.
+export const RUN_BUDGET_PCT = [
+  [120, 120, 104, 105, 87, 78],
+  [72, 68, 56, 58, 52, 66],
+  [86, 54, 54, 53, 46, 46],
+  [69, 50, 45, 46, 39, 37],
+];
 export const RUN_RECOVER_STEPS = 2;                // out of action after mission n: back for mission n + 2
 export const RUN_DEATH_ADD = 10;                   // extra chance (points) that someone put out of action is lost for good
 export const RUN_COOLDOWN_MS = 8 * 3600000;        // a retired ship needs this long to refit between runs
@@ -16,7 +23,7 @@ export const RUN_SPOILS = 3;                       // spoils to choose from afte
 
 // What a run starts with, by the retired hull's place on the ladder (0 Raider .. 3 Imperial).
 export const RUN_START = [
-  { units: ['stormtrooper', 'stormtrooper', 'tie_ln'], heroes: 0 },
+  { units: ['stormtrooper', 'stormtrooper', 'tie_ln', 'tie_ln'], heroes: 0 },
   { units: ['stormtrooper', 'stormtrooper', 'scout', 'tie_ln', 'tie_ln', 'at_st'], heroes: 1 },
   { units: ['stormtrooper', 'stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout', 'tie_ln', 'tie_ln', 'tie_interceptor', 'tie_bomber', 'at_st', 'at_st', 'occupier'], heroes: 1 },
   { units: ['stormtrooper', 'stormtrooper', 'stormtrooper', 'stormtrooper', 'shock_trooper', 'heavy_weapons', 'heavy_weapons', 'scout', 'tie_ln', 'tie_ln', 'tie_ln', 'tie_interceptor', 'tie_interceptor', 'tie_bomber', 'tie_bomber', 'at_st', 'at_st', 'at_st', 'occupier', 'at_at'], heroes: 2 },
@@ -27,12 +34,15 @@ export const RUN_FINAL_TPL = ['hideout', 'assault', 'subjugate', 'subjugate'];
 // Spoils: after each won mission you pick one. w = weight.
 export const SPOILS = [
   { id: 'unit', w: 30, name: 'Fresh unit' },                 // a new unit, sometimes elite or veteran (needs a free berth)
-  { id: 'gear', w: 26, name: 'Equipment cache' },            // two items, better than usual
+  { id: 'gear', w: 26, name: 'Equipment cache' },            // RUN_GEAR_ITEMS items, better than usual
   { id: 'refit', w: 16, name: 'Field reinforcements' },      // every unit back to full strength, the wounded return
   { id: 'hero', w: 12, name: 'Officer transfer' },           // a named character joins the run (needs a free hero berth)
   { id: 'drill', w: 10, name: 'Veteran cadre' },             // every unit gains a rank
   { id: 'berth', w: 8, name: 'Expanded bays' },              // one more berth of each arm, and one more orbital strike
 ];
+
+export const RUN_GEAR_ITEMS = 3;                   // items in an Equipment cache
+export const RUN_GEAR_FLOOR = 'milspec';           // and their lowest rarity
 
 // Rewards for the main account when the run ends (finished, lost or abandoned).
 export const RUN_CREDIT_PCT = 60;                  // of the credits the won missions were worth

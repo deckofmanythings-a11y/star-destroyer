@@ -160,7 +160,7 @@ function runScreen(panel, outer, r) {
     <h2 class="sect">Run stock</h2>
     <p class="small dim">Equipment this run has found and not issued. It stays with the run: issue it, or it is lost when the run ends.</p>
     ${stock.length ? `<div class="igrid">${stock.map(it => itemCard(it, { actions: `<button class="primary" data-give="${esc(it.uid)}">Issue to…</button>` })).join('')}</div>`
-      : '<div class="empty-note">Nothing in stock. The Equipment cache spoil adds two items; gear from the fallen is sometimes salvaged on a won mission.</div>'}
+      : '<div class="empty-note">Nothing in stock. The Equipment cache spoil adds three items; gear from the fallen is sometimes salvaged on a won mission.</div>'}
   </div>`);
   wrap.querySelectorAll('[data-mission]').forEach(c => { c.onclick = () => { planMission(c.dataset.mission, RUN); ctx.go('plan'); }; });
   wrap.querySelectorAll('[data-give]').forEach(b => { b.onclick = () => ownerPicker(ctx, r.gear.find(x => x.uid === b.dataset.give)); });

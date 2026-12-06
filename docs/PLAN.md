@@ -45,7 +45,7 @@ Sibling of Breach Team: same stack, same Supabase project and accounts, separate
 
 1. **Done (0.1.0):** scaffold, data, engine, rules, mission board, requisition, heroes, flagship ladder, story arcs, lane playback, offline dev server, tests.
 1b. **Done (0.2.0):** equipment, environments and kits, Armory, loot drops, loss and salvage, Armory Crate.
-1c. **Done (0.3.0):** blueprint art pipeline, Deep Strike roguelite, special rooms, Artifacts.
+1c. **Done (0.3.0):** blueprint art pipeline, Deep Strike roguelite, special rooms, Artifacts. **0.3.1:** Deep Strike balance pass (per-hull enemy strength table fitted so careful play finishes about 40%).
 2. Deploy: `sd_` migration, `fleet-api`, GitHub Pages repo.
 3. Co-op: Realtime presence, Joint Operations offered to online players, join modal, shared lobby, one battle for the combined forces (`sd_coop`).
 4. Balance pass per hull (the late hulls are untuned), more enemy types, bases and capital ships as targets.

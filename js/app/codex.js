@@ -126,7 +126,7 @@ function deepStrike() {
   });
   const SPOIL_TEXT = {
     unit: 'A new unit, sometimes a veteran or better. Needs a free berth.',
-    gear: "Two items, Mil-Spec or better and better than usual, for the run's stock.",
+    gear: `${RN.RUN_GEAR_ITEMS} items, Mil-Spec or better and better than usual, for the run's stock.`,
     refit: 'Every unit back to full strength; the wounded return at once. Only offered when someone is hurt.',
     hero: 'A named officer joins the run. Needs a free hero berth.',
     drill: 'Every unit gains one veterancy rank.',
@@ -139,8 +139,8 @@ function deepStrike() {
   return `<h2>Deep Strike</h2>
     <p>Every flagship you are promoted out of is retired, not scrapped. A retired ship can be taken on a Deep Strike: a short, brutal run that is completely separate from your main forces.</p>
     ${strikeRulesHtml()}
-    ${table(['Mission', 'Difficulty', 'Enemy strength'], RN.RUN_DIFF.map((d, i) => [i === RN.RUN_LENGTH - 1 ? '<b>Final Objective</b>' : `Mission ${i + 1}`, esc(E.DIFF_NAMES[d]), `${RN.RUN_BUDGET_PCT[i]}% of a normal mission`]))}
-    <p class="small dim">The enemy is also scaled down for a bare-bones force: ${RN.RUN_TIER_PCT.map((p, i) => `${esc(HULLS[i].short)} ${p}%`).join(', ')} of a full ship's opposition.</p>
+    ${table(['Mission', 'Difficulty', ...RN.RUN_BUDGET_PCT.map((_, t) => esc(HULLS[t].short))], RN.RUN_DIFF.map((d, i) => [i === RN.RUN_LENGTH - 1 ? '<b>Final Objective</b>' : `Mission ${i + 1}`, esc(E.DIFF_NAMES[d]), ...RN.RUN_BUDGET_PCT.map(row => `${row[i]}%`)]))}
+    <p class="small dim">Enemy strength, as a share of a normal mission of that difficulty for a full ship of that hull. A bare-bones big ship carries far less than a full one, so its opposition is scaled down further.</p>
     <h3>What each ship goes out with</h3>
     ${table(['Retired hull', 'Units', 'Officers', 'Bonus for finishing'], startRows)}
     <h3>The clock is the mission number</h3>

@@ -492,7 +492,7 @@ export function runMission(g, plan, now, opts = {}) {
 const runTier = (r) => hullIndex(r.ship.hull);
 function runOffers(r) {
   const t = runTier(r), step = r.step, final = step === r.length - 1;
-  const base = { tier: t, heroes: r.heroes.length > 0, diff: RN.RUN_DIFF[step], budgetPct: Math.floor((RN.RUN_BUDGET_PCT[step] * RN.RUN_TIER_PCT[Math.min(t, RN.RUN_TIER_PCT.length - 1)]) / 100) };
+  const base = { tier: t, heroes: r.heroes.length > 0, diff: RN.RUN_DIFF[step], budgetPct: RN.RUN_BUDGET_PCT[Math.min(t, RN.RUN_BUDGET_PCT.length - 1)][step] };
   r.board = { until: Number.MAX_SAFE_INTEGER, offers: [] };
   if (final) {
     addMission(r, r.board.offers, genMission(randomSeed(), { ...base, tpl: RN.RUN_FINAL_TPL[t], name: 'Final Objective', text: 'Everything the run was for. There is no falling back from here.' }), { kind: 'final' });
@@ -522,7 +522,7 @@ function rollSpoils(r, rng) {
       o = { kind, type: d.id, vet: weighted(rng, [[0, 40], [1, 35], [2, 20], [3, 5]]) };
     } else if (kind === 'gear') {
       const arms = [...new Set([...r.units.map(u => UNIT_BY_ID[u.type].arm), ...(r.heroes.length ? ['hero'] : [])])]; if (!arms.length) continue;
-      o = { kind, items: [0, 1].map(() => rollItem(r, rng, { arm: arms[rng.int(arms.length)], floor: 'milspec', boost: 220 })) };
+      o = { kind, items: Array.from({ length: RN.RUN_GEAR_ITEMS }, () => rollItem(r, rng, { arm: arms[rng.int(arms.length)], floor: RN.RUN_GEAR_FLOOR, boost: 220 })) };
     } else if (kind === 'refit') { if (!hurt) continue; o = { kind };
     } else if (kind === 'hero') {
       if (!runFree(r, 'hero')) continue;
