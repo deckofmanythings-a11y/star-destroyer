@@ -10,10 +10,10 @@ export const RUN_DIFF = [2, 2, 3, 3, 4, 5];        // difficulty shown for each 
 // One row per hull (Raider .. Imperial): a bare-bones big ship carries far less than a full one.
 // Tuned with test/run-sim.mjs so every mission can end the run, not only the last two.
 export const RUN_BUDGET_PCT = [
-  [142, 140, 106, 106, 83, 52],
-  [196, 119, 98, 98, 83, 62],
-  [172, 140, 104, 109, 83, 60],
-  [196, 146, 106, 113, 87, 62],
+  [142, 140, 109, 109, 85, 53],
+  [196, 122, 100, 100, 85, 64],
+  [172, 140, 107, 112, 85, 62],
+  [196, 150, 109, 116, 89, 64],
 ];
 // Out of action after mission n: back for mission n + this. By hull (Raider .. Imperial): the two
 // small ships carry too few units to have anyone sit a mission out, so their wounded are back at once.
