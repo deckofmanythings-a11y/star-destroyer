@@ -9,7 +9,7 @@
 </style>
 <body><div class="g" id="g"></div>
 <script type="module">
-  import { TRACED } from './js/app/art-data.js';
+  import { TRACED, PHOTOS } from './js/app/art-data.js';
   import { artFor } from './js/app/art.js';
-  document.getElementById('g').innerHTML = Object.entries(TRACED).flatMap(([id, t]) => Object.keys(t).map(v => `<div class="c">${artFor(id, '', v)}${id} · ${v}</div>`)).join('');
+  document.getElementById('g').innerHTML = Object.entries(TRACED).flatMap(([id, t]) => Object.keys(t).map(v => `<div class="c">${artFor(id, '', v)}${id} · ${v}</div>`)).join('') + Object.keys(PHOTOS).map(id => `<div class="c">${artFor(id)}${id} · photo</div>`).join('');
 </script>

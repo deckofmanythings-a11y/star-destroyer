@@ -1,8 +1,9 @@
 // Blueprint line art shown behind cards and on the Flagship screen.
 // The drawings are traced from reference images by tools/trace-art.py into art-data.js: add an
 // image and an entry to art-ref/refs.json, run the tool, and the art appears wherever that id is used.
-// A subject with no traced drawing simply shows no art.
-import { TRACED } from './art-data.js';
+// A subject with no traced drawing simply shows no art. Characters (troopers, officers) use a
+// photograph reduced to black and blue instead of a drawing.
+import { TRACED, PHOTOS } from './art-data.js';
 import { ITEM_BY_ID } from '../data/gear.js';
 
 const stroke = (w, o = 1) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-opacity="${o}" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
@@ -12,9 +13,11 @@ const draw = (v) => v.line
   : `<path d="${v.outline}" fill="currentColor" fill-opacity=".10"/><path d="${v.major}" fill="currentColor" fill-opacity=".28" fill-rule="evenodd"/>
   <path d="${v.detail}" ${stroke(0.6, 0.7)}/><path d="${v.major}" ${stroke(0.9)}/><path d="${v.outline}" ${stroke(1.4)}/>`;
 
-export const hasArt = (id) => !!TRACED[id];
+export const hasArt = (id) => !!TRACED[id] || !!PHOTOS[id];
 // The drawing for an id as a card background. view: which view to use (default: top, else the first).
 export function artFor(id, cls = '', view = null) {
+  const ph = PHOTOS[id];                                    // characters: a black-and-blue photograph, not a drawing
+  if (ph) return `<img class="art photo ${cls}" src="${ph.src}" width="${ph.w}" height="${ph.h}" alt="" aria-hidden="true" loading="lazy">`;
   const t = TRACED[id]; if (!t) return '';
   const v = t[view] || t.top || t.main || Object.values(t)[0];
   return `<svg class="art ${cls}" viewBox="0 0 ${v.w} ${v.h}" preserveAspectRatio="xMaxYMid meet" aria-hidden="true">${draw(v)}</svg>`;

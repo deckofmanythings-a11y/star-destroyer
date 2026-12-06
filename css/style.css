@@ -447,3 +447,5 @@ label.check { flex-direction: row; align-items: center; gap: 8px; text-transform
 .gambit.on .gtoggle { background: #2a2210; border-color: #e0b35a; }
 .gambit.made { border-left-color: var(--good); } .gambit.missed { border-left-color: var(--bad); }
 .gtoggle input { width: auto; margin: 0; }
+.art.photo { object-fit: contain; object-position: right center; opacity: .42; }
+.card.rec .art.photo { opacity: .32; }
