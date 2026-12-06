@@ -4,7 +4,7 @@ import * as E from '../js/data/economy.js';
 import * as R from '../js/game/rules.js';
 import * as OR from '../js/data/orders.js';
 import { genMission } from '../js/game/missiongen.js';
-import { OBJECTIVES } from '../js/game/gambits.js';
+import { OBJECTIVES, repair } from '../js/game/gambits.js';
 import { simulate } from '../js/engine/battle.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULL_BY_ID, TRACKS, berths, allTracksMaxed, trackCost } from '../js/data/hulls.js';
@@ -232,6 +232,13 @@ console.log('materiel ok');
     if (!m.gambit) continue; seen++;
     assert.ok(m.gambit.objs.length >= 1 && m.gambit.objs.length <= 3 && m.gambit.name);
     assert.ok(m.gambit.objs.some(o => !OBJECTIVES[o.id].limit), 'a Gambit needs something to achieve');
+    // every objective can be met on this mission, and together
+    const ids = m.gambit.objs.map(o => o.id), th = m.stages.map(x => x.theater);
+    if (ids.includes('officer')) assert.ok(th.some(t => t !== 'space') && !th.every(t => t === 'covert'), 'an officer objective needs somewhere an officer can fight: ' + th);
+    if (ids.includes('no_armor')) assert.ok(th.includes('ground'), 'no armor only where armor could go');
+    if (ids.includes('sky') || ids.includes('no_air')) assert.ok(th.slice(0, -1).includes('space'), 'sky objectives need a Space Battle before the end');
+    assert.ok(!(ids.includes('no_air') && (ids.includes('sky') || ids.includes('swift'))), 'conceding the sky clashes with winning it: ' + ids);
+    assert.equal(repair(m.gambit, m), m.gambit, 'a freshly rolled Gambit needs no repair');
     assert.equal(new Set(m.gambit.objs.map(o => o.id)).size, m.gambit.objs.length);
     assert.ok(!(m.gambit.objs.some(o => o.id === 'sky') && m.gambit.objs.some(o => o.id === 'no_air')));
     const plain = genMission(sd, { tier: sd % 4, heroes: sd % 2 === 0 });
@@ -265,6 +272,13 @@ console.log('materiel ok');
   x = easy(sure, false);
   assert.equal(x.m.report.credits, 100); assert.ok(!x.m.report.gambit.item);
 }
+  {
+    const sp = { stages: [{ theater: 'space', enemies: [{}] }] }, mix = { stages: [{ theater: 'space', enemies: [{}] }, { theater: 'objective', enemies: [{}] }] };
+    assert.equal(repair({ name: 'x', objs: [{ id: 'officer' }] }, sp), null);
+    assert.deepEqual(repair({ name: 'x', objs: [{ id: 'officer' }, { id: 'swift', n: 3 }] }, sp).objs, [{ id: 'swift', n: 3 }]);
+    assert.deepEqual(repair({ name: 'x', objs: [{ id: 'no_air' }, { id: 'swift', n: 3 }, { id: 'no_dead', n: 0 }] }, mix).objs, [{ id: 'no_air' }, { id: 'no_dead', n: 0 }]);
+    assert.equal(repair({ name: 'x', objs: [{ id: 'no_air' }, { id: 'swift', n: 3 }] }, mix), null);   // only a limit is left
+  }
 console.log('gambits ok');
 // ---- 0.6.0: battle orders ----
 {

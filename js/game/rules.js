@@ -20,7 +20,7 @@
 import { createRng, randomSeed } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { aftermath } from '../engine/aftermath.js';
-import { judge } from './gambits.js';
+import { judge, repair } from './gambits.js';
 import * as OR from '../data/orders.js';
 import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
@@ -132,6 +132,8 @@ export function migrate(g) {
   if (!g.schematics) g.schematics = 0;
   if (!g.rooms) g.rooms = {};
   if (g.materiel === undefined) g.materiel = 0;
+  // Gambits dealt under older rules could ask for things the mission cannot give (0.6.3).
+  for (const o of [...((g.board && g.board.offers) || []), ...(g.cards || [])]) if (o.gambit) { const gb = repair(o.gambit, o); if (gb) o.gambit = gb; else delete o.gambit; }
   g.v = SAVE_VERSION;
   return g;
 }

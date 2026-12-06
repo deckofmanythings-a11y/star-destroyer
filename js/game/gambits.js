@@ -11,6 +11,9 @@ const armOf = (f) => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm);
 const midSpace = (m) => m.stages.some((s, i) => s.theater === 'space' && i < m.stages.length - 1);
 const has = (m, theater) => m.stages.some(s => s.theater === theater);
 const mostEnemies = (m) => Math.max(...m.stages.map(s => s.enemies.length));
+// An officer can only take the field where heroes fight: every theater except a Space Battle.
+const heroStage = (m) => m.stages.some(s => s.theater !== 'space');
+const allCovert = (m) => m.stages.every(s => s.theater === 'covert');
 const allEnemies = (m) => m.stages.reduce((n, s) => n + s.enemies.length, 0);
 
 // Each objective:
@@ -23,7 +26,7 @@ const allEnemies = (m) => m.stages.reduce((n, s) => n + s.enemies.length, 0);
 // force entries are the mission input's: { type } | { solo }, with .hero when an officer leads the unit.
 export const OBJECTIVES = {
   swift: {
-    name: 'Lightning Strike', fits: (m) => !has(m, 'covert'),
+    name: 'Lightning Strike', fits: (m) => !has(m, 'covert'), not: ['no_air'],   // you cannot win every stage and concede the sky
     make: (m) => 1 + Math.ceil((mostEnemies(m) * 3) / 4),
     text: (o) => `Win every stage within ${o.n} rounds`,
     met: (o, x) => x.battle.result === 'win' && x.rounds.every(r => r <= o.n),
@@ -54,7 +57,7 @@ export const OBJECTIVES = {
     met: (o, x) => x.battle.stages.every(s => s.theater !== 'space' || s.result === 'won'),
   },
   no_air: {
-    name: 'Under Their Guns', limit: true, fits: midSpace, not: ['sky'],
+    name: 'Under Their Guns', limit: true, fits: midSpace, not: ['sky', 'swift'],
     text: () => 'Send no starfighters: concede the sky and land under fire',
     pre: (o, force) => !force.some(f => armOf(f) === 'fighter'),
     met: (o, x) => !x.force.some(f => armOf(f) === 'fighter'),
@@ -66,12 +69,15 @@ export const OBJECTIVES = {
     met: (o, x) => !x.force.some(f => armOf(f) === 'armor'),
   },
   officer: {
-    name: 'Lead From the Front', fits: (m, o) => !!o.heroes,
+    // Not on a space-only mission (no officer can go) nor an all-covert one (only officers can: it would just repeat No One Left Behind).
+    name: 'Lead From the Front', fits: (m, o) => !!o.heroes && heroStage(m) && !allCovert(m),
     text: () => 'Send an officer, leading a unit or alone, and lose no officer',
     pre: (o, force) => (force.some(f => f.solo || f.hero) ? undefined : false),
     met: (o, x) => x.after.heroes.length > 0 && x.after.heroes.every(h => h.fate !== 'kia'),
   },
 };
+// Two objectives that cannot both be met in one mission.
+const clash = (a, b) => (OBJECTIVES[a].not || []).includes(b) || (OBJECTIVES[b].not || []).includes(a);
 const COUNT_W = [[1, 45], [2, 35], [3, 20]];
 
 // Roll the Gambit for a new mission, or null. Uses the mission's own rng stream.
@@ -83,12 +89,12 @@ export function rollGambit(rng, m, o = {}) {
   const objs = [];
   while (objs.length < want && pool.length) {
     const id = pool.splice(rng.int(pool.length), 1)[0], def = OBJECTIVES[id];
-    if (objs.some(x => (def.not || []).includes(x.id))) continue;
+    if (objs.some(x => clash(id, x.id))) continue;
     objs.push(def.make ? { id, n: def.make(m) } : { id });
   }
   // Limits alone would be free money: there must be something to achieve in the battle.
   if (objs.length && objs.every(x => OBJECTIVES[x.id].limit)) {
-    const more = Object.keys(OBJECTIVES).filter(id => !OBJECTIVES[id].limit && OBJECTIVES[id].fits(m, o) && !objs.some(x => (OBJECTIVES[id].not || []).includes(x.id)));
+    const more = Object.keys(OBJECTIVES).filter(id => !OBJECTIVES[id].limit && OBJECTIVES[id].fits(m, o) && !objs.some(x => clash(id, x.id)));
     if (!more.length) return null;
     const id = more[rng.int(more.length)], def = OBJECTIVES[id];
     objs.push(def.make ? { id, n: def.make(m) } : { id });
@@ -112,4 +118,16 @@ export function judge(gambit, force, battle, after) {
   const x = { force, battle, after, rounds: stageRounds(battle) };
   const checks = gambit.objs.map(obj => { const d = OBJECTIVES[obj.id]; return { id: obj.id, text: d.text(obj), ok: !!d.met(obj, x) }; });
   return { checks, ok: battle.result === 'win' && checks.every(c => c.ok) };
+}
+
+// A stored Gambit checked against today's rules: objectives that no longer fit the mission, or that
+// clash with an earlier one, are dropped. -> the Gambit (possibly shorter), or null if nothing worth betting on is left.
+export function repair(gambit, m) {
+  const objs = [];
+  for (const x of gambit.objs || []) {
+    const def = OBJECTIVES[x.id];
+    if (def && def.fits(m, { heroes: true, armor: true }) && !objs.some(y => clash(x.id, y.id))) objs.push(x);
+  }
+  if (!objs.length || objs.every(x => OBJECTIVES[x.id].limit)) return null;
+  return objs.length === gambit.objs.length ? gambit : { name: OBJECTIVES[objs[0].id].name, objs };
 }
