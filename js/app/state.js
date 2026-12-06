@@ -46,9 +46,10 @@ export async function refreshIfDue() {
 }
 
 // Credits won by a mission are hidden from the top bar until its playback ends (no spoilers).
-let held = 0;
+let held = 0, heldMat = 0;
 export const shownCredits = () => (S ? S.credits - held : 0);
-export function holdCredits(n) { held = n; notify(); }
+export const shownMateriel = () => (S ? (S.materiel || 0) - heldMat : 0);
+export function holdCredits(n, materiel = 0) { held = n; heldMat = materiel; notify(); }
 
 // ---------- Read-only helpers ----------
 export const unitById = (uid) => R.unitById(S, uid);

@@ -7,7 +7,6 @@ import { el, esc, credits, toast, modal, closeModal } from './ui.js';
 import { UNITS, UNIT_BY_ID } from '../data/units.js';
 import { HERO_BY_ID, HERO_RARITY, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
 import { HULLS, berths, timerPct } from '../data/hulls.js';
-import { REINFORCE_MS } from '../data/economy.js';
 import { vetOf } from '../data/combat.js';
 import { leaderOf, unitById } from '../game/rules.js';
 import { ARM_ORDER, ARMS, aAn, token, pips, unitStatus, vetTag, xpProgress, countdown, returnText } from './parts.js';
@@ -33,7 +32,6 @@ export function renderForces(panel, ctx) {
 // One unit as a card: strength, veterancy, kit, leader and what can be done with it.
 export function unitCard(u, ctx) {
   const sc = scopeOf(ctx), s = sc.save(), arm = UNIT_BY_ID[u.type].arm;
-  const repMin = Math.round((REINFORCE_MS * timerPct(s.ship)) / 100 / 60000);
   const [k, w] = arm === 'infantry' ? ['killed', 'wounded'] : ['destroyed', 'in repair'];
   const st = unitStatus(u, sc), d = st.def, lead = leaderOf(s, u.uid), xp = xpProgress(u.xp);
   const canLead = s.heroes.some(h => HERO_BY_ID[h.id].leads.includes(arm));
@@ -48,7 +46,7 @@ export function unitCard(u, ctx) {
     ${slotsHtml(u)}${kitSummary(u)}
     <div class="small">${lead ? `Leader: <b>${esc(HERO_BY_ID[lead.id].name)}</b>${lead.woundedUntil > sc.clock() ? ' <span class="warn">(wounded)</span>' : ''}` : '<span class="dim">No leader</span>'}</div>
     <div class="row acts">
-      ${!sc.isRun && u.str < d.size ? `<button data-reinf="${esc(u.uid)}" title="Replacements arrive in about ${repMin} min and dilute the unit's experience">Reinforce · ${credits(G.reinforceCost(u))} cr</button>` : ''}
+      ${!sc.isRun && u.str < d.size ? `<button data-reinf="${esc(u.uid)}" title="Replacements report at once, fit for duty. Green recruits dilute the unit's experience">Reinforce · ${credits(G.reinforceCost(u))} cr</button>` : ''}
       ${canLead ? `<button data-lead="${esc(u.uid)}">${lead ? 'Change leader' : 'Assign leader'}</button>` : ''}
       <button data-auto="${esc(u.uid)}" title="Fill each slot with the best item in ${store} (never swaps environment kits)">Auto-equip</button>
       ${sc.isRun ? '' : `<button class="danger" data-dismiss="${esc(u.uid)}">Dismiss</button>`}
@@ -58,7 +56,7 @@ export function unitCard(u, ctx) {
 // Wire the buttons unitCard() and heroCard() draw.
 export function bindForceCards(root, ctx) {
   const sc = scopeOf(ctx), unit = (uid) => unitById(sc.save(), uid);
-  root.querySelectorAll('[data-reinf]').forEach(b => { b.onclick = async () => { if (await ctx.run(() => G.act('reinforce', { unit: b.dataset.reinf }))) { toast('Replacements are on their way.'); ctx.render(); } }; });
+  root.querySelectorAll('[data-reinf]').forEach(b => { b.onclick = async () => { if (await ctx.run(() => G.act('reinforce', { unit: b.dataset.reinf }))) { toast('Replacements have reported aboard, fit for duty.'); ctx.render(); } }; });
   root.querySelectorAll('[data-dismiss]').forEach(b => { b.onclick = () => confirmDismiss(ctx, unit(b.dataset.dismiss)); });
   root.querySelectorAll('[data-rename]').forEach(a => { a.onclick = (e) => { e.preventDefault(); renameUnit(ctx, unit(a.dataset.rename)); }; });
   root.querySelectorAll('[data-lead]').forEach(b => { b.onclick = () => pickLeader(ctx, unit(b.dataset.lead)); });
@@ -70,7 +68,6 @@ export function bindForceCards(root, ctx) {
 function armTab(body, ctx, arm, used, cap) {
   const s = G.state();
   const list = s.units.filter(u => UNIT_BY_ID[u.type].arm === arm);
-  const repMin = Math.round((REINFORCE_MS * timerPct(s.ship)) / 100 / 60000);
   const cardOf = (u) => unitCard(u, ctx);
   const t = G.tier();
   const rec = UNITS.filter(d => d.arm === arm && d.buy).map(d => {
@@ -84,7 +81,7 @@ function armTab(body, ctx, arm, used, cap) {
     <div class="spread head"><h2>${ARMS[arm]}</h2><span class="lbl">Berths ${used[arm]}/${cap[arm]}</span></div>
     ${list.length ? '' : '<p class="dim">None aboard.</p>'}
     <div class="grid">${list.map(cardOf).join('')}</div>
-    <p class="small dim">Reinforcing fills every empty place at once. Replacements arrive about ${repMin} min later, and green recruits dilute the unit's experience.</p>
+    <p class="small dim">Reinforcing fills every empty place at once with fresh replacements, fit for duty straight away. Green recruits dilute the unit's experience. The wounded still have to recover.</p>
     <h2 class="sect">Recruit</h2>
     ${cap[arm] === 0 ? '<p class="small dim">This hull has no berths for that arm. Upgrade the flagship, or win a bigger ship.</p>' : ''}
     <div class="grid">${rec || '<p class="dim">Nothing to recruit directly.</p>'}</div>

@@ -55,6 +55,7 @@ export function renderBridge(panel, { go }) {
       <div class="berths">${berthRow}</div>
       <div class="spread flagfoot">
         <div><span class="lbl">Credits</span> <b class="big">${credits(G.shownCredits())}</b></div>
+        <div><span class="lbl">Materiel</span> <b class="big matc">${credits(G.shownMateriel())}</b></div>
         <div><span class="lbl">Special Orders in hand</span> <b class="big">${s.cards.length}</b></div>
         <div><span class="lbl">Units fit for duty</span> <b class="big">${ready}<span class="dim">/${s.units.length}</span></b></div>
       </div>

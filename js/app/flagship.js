@@ -48,14 +48,14 @@ export function renderFlagship(panel, ctx) {
   const maxed = allTracksMaxed(ship);
   const track = (t) => {
     const lvl = ship.tracks[t.id], full = lvl >= hull.trackMax, cost = full ? 0 : trackCost(ship.hull, lvl);
-    const why = full ? 'At this hull\'s limit' : s.needShipName ? 'Name your ship first' : G.shownCredits() < cost ? 'Not enough credits' : '';
+    const why = full ? 'At this hull\'s limit' : s.needShipName ? 'Name your ship first' : G.shownMateriel() < cost ? 'Not enough materiel' : '';
     let p = ''; for (let i = 0; i < hull.trackMax; i++) p += `<i class="tp ${i < lvl ? 'on' : ''}"></i>`;
     return `<div class="card track">
       <div class="spread"><h3>${esc(t.name)}</h3><span class="lbl">${lvl}/${hull.trackMax}</span></div>
       <div class="tpips">${p}</div>
       <p class="small dim">${esc(t.desc)}</p>
       <div class="small">${full ? '<span class="good">Fully upgraded for this hull</span>' : `Next: <b>${esc(nextGives(ship, t))}</b>`}</div>
-      <div class="spread">${full ? '<span></span>' : `<b>${credits(cost)} cr</b>`}<button class="${full ? '' : 'primary'}" data-up="${t.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Upgrade'}</button></div></div>`;
+      <div class="spread">${full ? '<span></span>' : `<b class="matc">${credits(cost)} materiel</b>`}<button class="${full ? '' : 'primary'}" data-up="${t.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Upgrade'}</button></div></div>`;
   };
   let nextHtml = '<p class="dim">The Executor is the summit of the Imperial Navy. There is no bigger command.</p>';
   if (next) {

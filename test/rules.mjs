@@ -1,4 +1,6 @@
 // Exercises every save-changing rule, including a full climb from Raider to the next hull.
+import assert from 'node:assert/strict';
+import * as E from '../js/data/economy.js';
 import * as R from '../js/game/rules.js';
 import { simulate } from '../js/engine/battle.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
@@ -36,7 +38,7 @@ throws(() => R.runMission(g, { mission: 'nope', units: [u0.uid] }, now), 'unknow
 throws(() => R.runMission(g, { mission: g.board.offers[0].id, units: [] }, now), 'empty force');
 
 // Play a long campaign with free money: every rule must hold and the save must stay valid.
-g.credits = 10_000_000;
+g.credits = 10_000_000; g.materiel = 10_000_000;
 let wins = 0, promos = 0, missions = 0;
 const inf = () => g.units.filter(u => UNIT_BY_ID[u.type].arm === 'infantry');
 for (let step = 0; step < 900 && promos < 2; step++) {
@@ -199,4 +201,22 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
 }
 // board refresh
 const until = g.board.until; R.upkeep(g, until + 1); ok(g.board.until === until + 1 + BOARD_MS, 'board redealt on time');
+// ---- 0.4.0: reinforcements are fit at once; flagship systems cost materiel only ----
+{
+  const now = 1_800_000_000_000, g = R.newGame(now, 'Materiel');
+  assert.equal(g.materiel, E.START_MATERIEL);
+  const u = g.units[0]; u.str = 3; u.out = [];
+  R.reinforce(g, u.uid, now);
+  assert.equal(R.active(u, now), UNIT_BY_ID[u.type].size, 'replacements are fit for duty at once');
+  assert.equal(u.out.length, 0);
+  const c0 = g.credits; g.credits = 10_000_000; g.materiel = 0;
+  assert.throws(() => R.upgrade(g, 'barracks'), /materiel/);
+  g.materiel = trackCost(g.ship.hull, 0);
+  R.upgrade(g, 'barracks');
+  assert.equal(g.materiel, 0); assert.equal(g.credits, 10_000_000, 'upgrades never touch credits');
+  assert.equal(R.migrate({ ...JSON.parse(JSON.stringify(g)), materiel: undefined }).materiel, 0);
+  assert.equal(E.materielFor(100), E.MATERIEL_PCT);
+}
+console.log('materiel ok');
+
 console.log(bad ? `rules: ${bad} failures` : 'rules ok'); process.exit(bad ? 1 : 0);

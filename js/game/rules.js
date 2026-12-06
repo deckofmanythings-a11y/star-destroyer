@@ -3,7 +3,7 @@
 // the player should be told.
 //
 // save = {
-//   v, credits,
+//   v, credits, materiel (spent only on flagship systems),
 //   ship: { hull, name, tracks: { barracks, hangar, bay, bridge, turbo, medbay }, at }, pastShips: [{ hull, name, from, to }],
 //   needShipName,                  true after a promotion until the new flagship is named
 //   units:  [{ uid, type, name, xp, str, out: [ms...], gear }]   str = members on the roll; out = return times of those recovering / in transit
@@ -113,7 +113,7 @@ function dealBoard(g, now) {
 
 export function newGame(now, shipName) {
   const g = {
-    v: SAVE_VERSION, credits: E.START_CREDITS, ship: newShip('raider', cleanName(shipName, 'Ship name', 28), now), pastShips: [], needShipName: false,
+    v: SAVE_VERSION, credits: E.START_CREDITS, materiel: E.START_MATERIEL, ship: newShip('raider', cleanName(shipName, 'Ship name', 28), now), pastShips: [], needShipName: false,
     units: [], heroes: [], gear: [], run: null, lastRun: null, schematics: 0, rooms: {}, nextId: 1, board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
     stats: { missions: 0, wins: 0, losses: 0, withdrawn: 0, membersLost: 0, unitsLost: 0, heroesLost: 0, earned: 0 },
   };
@@ -129,6 +129,7 @@ export function migrate(g) {
   if (g.lastRun === undefined) g.lastRun = null;
   if (!g.schematics) g.schematics = 0;
   if (!g.rooms) g.rooms = {};
+  if (g.materiel === undefined) g.materiel = 0;
   g.v = SAVE_VERSION;
   return g;
 }
@@ -171,9 +172,7 @@ export function reinforce(g, uid, now) {
   if (missing <= 0) fail('That unit is already at full strength.');
   pay(g, reinforceCost(u));
   u.xp = Math.floor((u.xp * u.str) / def.size);          // green replacements dilute the unit's experience
-  const at = now + Math.floor((E.REINFORCE_MS * timerPct(g.ship)) / 100);
-  for (let i = 0; i < missing; i++) u.out.push(at);
-  u.str = def.size;
+  u.str = def.size;                                      // replacements are new and fit for duty at once
   return {};
 }
 
@@ -274,7 +273,9 @@ export function upgrade(g, trackId) {
   const t = TRACK_BY_ID[trackId]; if (!t) fail('No such system.');
   const lvl = g.ship.tracks[t.id];
   if (lvl >= HULL_BY_ID[g.ship.hull].trackMax) fail(`${t.name} is at this hull's limit.`);
-  pay(g, trackCost(g.ship.hull, lvl));
+  const cost = trackCost(g.ship.hull, lvl);
+  if (g.materiel < cost) fail(`Not enough materiel (need ${cost}).`);
+  g.materiel -= cost;
   g.ship.tracks[t.id] = lvl + 1;
   return {};
 }
@@ -406,7 +407,7 @@ export function runMission(g, plan, now, opts = {}) {
   const pct = timerPct(g.ship);
   const xp = Math.floor(((won ? offer.xp : Math.floor(offer.xp / 3)) * (100 + RN.roomBonus(g, 'sim_deck'))) / 100);
   const backAt = (arm) => (isRun ? now + RN.RUN_RECOVER_STEPS : now + Math.floor((E.RECOVER_MS[arm] * pct) / 100));
-  const report = { input, hash: battle.hash, result: battle.result, credits: 0, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
+  const report = { input, hash: battle.hash, result: battle.result, credits: 0, materiel: 0, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
   const lootRng = createRng(randomSeed());
   const withXp = (owner) => Math.floor((xp * (100 + gearMods(kitOf(owner)).xpPct)) / 100);
   // Gear goes down with whoever carried it. On a won mission some of it is recovered from the field.
@@ -456,6 +457,7 @@ export function runMission(g, plan, now, opts = {}) {
   if (!fromCards) g.board.offers = g.board.offers.filter(o => o !== offer);      // a board mission is gone once attempted
   if (won) {
     g.credits += offer.credits; g.stats.earned += offer.credits; report.credits = offer.credits;
+    if (!isRun) { report.materiel = E.materielFor(offer.credits); g.materiel += report.materiel; }   // a run pays materiel when it ends
     if (fromCards) g.cards = g.cards.filter(o => o !== offer);                   // a card stays in hand until it is won
     const rng = createRng(randomSeed());
     if (isRun) { /* spoils are dealt by runDeploy */ } else {
@@ -574,9 +576,10 @@ function runFinish(g, how, now) {
     const arms = gearArms(g);
     items.push(rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: r.wins >= 4 ? 'prototype' : 'milspec', boost: 200 }));
   }
-  g.credits += credits; g.stats.earned += credits; g.schematics += schematics; g.gear.push(...items);
+  const materiel = E.materielFor(credits);
+  g.credits += credits; g.stats.earned += credits; g.materiel += materiel; g.schematics += schematics; g.gear.push(...items);
   if (complete) g.stats.runsWon = (g.stats.runsWon || 0) + 1;
-  g.lastRun = { at: now, how, ship: r.ship.name, hull: r.ship.hull, wins: r.wins, length: r.length, credits, schematics, items, lost: r.stats.membersLost, unitsLost: r.stats.unitsLost, heroesLost: r.stats.heroesLost };
+  g.lastRun = { at: now, how, ship: r.ship.name, hull: r.ship.hull, wins: r.wins, length: r.length, credits, materiel, schematics, items, lost: r.stats.membersLost, unitsLost: r.stats.unitsLost, heroesLost: r.stats.heroesLost };
   g.log.unshift({ at: now, name: `Deep Strike: ${r.ship.name}`, planet: `${r.wins} of ${r.length} missions`, faction: 'rebels', diff: 5, result: complete ? 'win' : how === 'lost' ? 'loss' : 'withdrawn', credits, dead: r.stats.membersLost, kind: 'run' });
   if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
   g.run = null;

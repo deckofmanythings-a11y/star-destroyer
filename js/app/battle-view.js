@@ -252,7 +252,7 @@ function afterAction(ctx) {
     ${rep.promoted ? `<div class="banner red"><b>Promoted.</b> Sector Command has given you ${esc(aAn(HULL_BY_ID[rep.promoted].name))}.</div>` : ''}
     ${isRun && ended ? `<div class="banner ${ended.how === 'complete' ? '' : 'red'}"><b>${ended.how === 'complete' ? 'Deep Strike complete.' : 'The Deep Strike is over.'}</b> ${ended.how === 'complete' ? `All ${ended.length} missions won.` : `${ended.wins} of ${ended.length} missions won.`} What the run earned has gone to your main account.</div>` : ''}
     <div class="aar-grid">
-      <section class="card"><h3>Reward</h3><div class="big"><b>${credits(rep.credits)}</b> cr</div>
+      <section class="card"><h3>Reward</h3><div class="big"><b>${credits(rep.credits)}</b> cr${rep.materiel ? ` · <span class="matc"><b>${credits(rep.materiel)}</b> materiel</span>` : ''}</div>
         ${isRun && rep.credits ? `<p class="small dim">Added to the run's winnings. ${RUN_CREDIT_PCT}% of them is paid to your account when the run ends.</p>` : ''}
         <p class="small">${gained.length ? `<b>+${rep.xp} xp</b> each: ${gained.join(', ')}` : 'No survivors to gain experience.'}</p>
         ${rep.result !== 'win' ? `<p class="small dim">No credits for a failed mission${isRun ? '' : '; survivors still learn something'}.</p>` : ''}</section>

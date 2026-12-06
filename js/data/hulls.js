@@ -20,12 +20,12 @@ export const TRACKS = [
   { id: 'bay', name: 'Vehicle Bay', cap: 'armor', desc: '+1 armor berth per level.' },
   { id: 'bridge', name: 'Bridge', desc: '+1 mission on the board per level, and +1 hero berth every 2 levels.' },
   { id: 'turbo', name: 'Turbolaser Batteries', desc: 'One orbital strike per level at the start of every Ground Assault (unless you lost the space battle).' },
-  { id: 'medbay', name: 'Medbay & Repair Bays', desc: 'Wounded, repairs and reinforcements return 8% faster per level.' },
+  { id: 'medbay', name: 'Medbay & Repair Bays', desc: 'Wounded and repairs return 8% faster per level.' },
 ];
 export const TRACK_BY_ID = Object.fromEntries(TRACKS.map(t => [t.id, t]));
 
 export const TRACK_BASE_COST = 180;
-// Price of the next level of a track (level = the level you have now).
+// Price in materiel of the next level of a track (level = the level you have now).
 export const trackCost = (hullId, level) => TRACK_BASE_COST * HULL_BY_ID[hullId].costMul * (level + 1);
 
 export function berths(ship) {

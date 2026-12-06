@@ -48,7 +48,7 @@ label .small { font-size: 12px; }
 #nav { display: flex; gap: 2px; flex: 1; }
 #nav button { background: transparent; border-color: transparent; font-size: 15px; letter-spacing: .12em; clip-path: none; border-bottom: 2px solid transparent; }
 #nav button.on { color: #fff; border-bottom-color: var(--red); }
-.cr { font: 600 15px Rajdhani, sans-serif; letter-spacing: .1em; white-space: nowrap; } .cr b { color: var(--blue); font-size: 22px; }
+.cr { font: 600 15px Rajdhani, sans-serif; letter-spacing: .1em; white-space: nowrap; } .cr b { color: var(--blue); font-size: 22px; } .cr.mat b, .matc, .matc b { color: #e0b35a; }
 #acct { background: transparent; font-size: 12px; white-space: nowrap; }
 #devcr { font-size: 11px; border-style: dashed; color: var(--warn); }
 #panel { padding: 20px; max-width: 1400px; margin: 0 auto; transition: opacity .15s; }

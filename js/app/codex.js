@@ -24,7 +24,7 @@ export function renderCodex(panel) {
   const enemyBlocks = Object.values(FACTIONS).map(f => `<h3 style="color:${f.color}">${esc(f.name)}</h3>` + table(['', 'Unit', 'Kind', 'Size', 'HP', 'Atk', 'Armor', 'Spd', 'Special', 'Seen in', 'Threat'],
     ENEMIES.filter(e => e.faction === f.id).map(e => [token(e.short, 'enemy', 'sm', `--c:${f.color}`), esc(e.name), e.arm, e.size, e.mhp, e.atk, e.armor, e.spd, vs(e), e.theaters.map(t => THEATERS[t].name).join(', '), e.pts])));
   const heroRows = HEROES.map(h => [`<b>${esc(h.name)}</b><div class="small dim">${esc(h.title)}</div>`, HERO_RARITY[h.rar].name, h.canon ? 'Canon' : 'Original', h.leads.map(a => ARMS[a]).join(', ') || '–', h.leads.length ? `+${h.aura.atk}% / +${h.aura.armor}` : '–', `${h.solo.atk} / ${h.solo.armor} / ${h.solo.hp} / ${h.solo.spd}`]);
-  const hullRows = HULLS.map((h, i) => [`<b>${esc(h.name)}</b>`, h.len, `${h.base.infantry} / ${h.base.fighter} / ${h.base.armor} / ${h.base.hero}`, h.trackMax, `${credits(TRACK_BASE_COST * h.costMul)}–${credits(TRACK_BASE_COST * h.costMul * h.trackMax)}`, credits(E.NEW_ORDERS_COST[i]), credits(E.TIER_BUDGET[i])]);
+  const hullRows = HULLS.map((h, i) => [`<b>${esc(h.name)}</b>`, h.len, `${h.base.infantry} / ${h.base.fighter} / ${h.base.armor} / ${h.base.hero}`, h.trackMax, `${credits(TRACK_BASE_COST * h.costMul)}–${credits(TRACK_BASE_COST * h.costMul * h.trackMax)} materiel`, credits(E.NEW_ORDERS_COST[i]), credits(E.TIER_BUDGET[i])]);
   const effRows = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(a => [a, `${efficacy(a, 10, 2)}%`]);
   const vetRows = VET_NAMES.map((n, i) => [n, VET_XP[i], `+${VET_ATK * i}%`, `+${VET_ARMOR * i}`, `+${HERO_AURA_PER_LVL * i}% aura, +${HERO_SOLO_PER_LVL * i}% solo`]);
   const deathRows = Object.entries(DEATH_PCT).map(([a, [w, l]]) => [ARMS[a], `${w}%`, `${l}%`]);
@@ -86,8 +86,11 @@ export function renderCodex(panel) {
     <p>A hero leading a unit is hit with a chance equal to the unit's losses (at most ${LEADER_HIT_CAP}%, or certain if the unit is wiped out); a hit hero dies ${LEADER_DEATH_PCT[0]}% of the time on a won mission, ${LEADER_DEATH_PCT[1]}% on a lost one, ${LEADER_DEATH_PCT[2]}% if the unit was wiped out. Otherwise they are wounded.</p>
 
     <h2>Timers</h2>
-    ${table(['What', 'Time (before Medbay)'], [...Object.entries(E.RECOVER_MS).map(([a, ms]) => [`${ARMS[a]} recovering`, min(ms)]), ['Reinforcements arriving', min(E.REINFORCE_MS)], ['Mission board redeal', min(E.BOARD_MS)]])}
-    <p>Each Medbay level makes recovery and reinforcement ${MEDBAY_PCT}% faster (down to 36% of the time). Reinforcing costs ${E.REINFORCE_COST_PCT}% of a member's share of the unit's price per missing member; the replacements are green and dilute the unit's experience. Dismissing a unit refunds ${E.DISMISS_REFUND_PCT}% of its price, scaled by its strength.</p>
+    ${table(['What', 'Time (before Medbay)'], [...Object.entries(E.RECOVER_MS).map(([a, ms]) => [`${ARMS[a]} recovering`, min(ms)]), ['Mission board redeal', min(E.BOARD_MS)]])}
+    <p>Each Medbay level makes recovery ${MEDBAY_PCT}% faster (down to 36% of the time). Reinforcing costs ${E.REINFORCE_COST_PCT}% of a member's share of the unit's price per missing member. Replacements report at once and are fit for duty; they are green and dilute the unit's experience.</p>
+    <h2>Materiel</h2>
+    <p>Flagship systems are built with <b>materiel</b>, not credits, and materiel is spent on nothing else. Every won mission pays materiel equal to ${E.MATERIEL_PCT}% of its credits, and a Deep Strike pays it the same way on what the run brings home. A new Captain starts with ${E.START_MATERIEL}. Credits pay for units, reinforcements, Requisition and new orders.</p>
+    <p> Dismissing a unit refunds ${E.DISMISS_REFUND_PCT}% of its price, scaled by its strength.</p>
 
     <h2>Veterancy</h2>
     ${table(['Rank', 'XP', 'Attack', 'Armor', 'Hero level bonus'], vetRows)}

@@ -18,7 +18,7 @@ import { renderCodex } from './codex.js';
 import { renderStrike } from './strike.js';
 import { aAn } from './parts.js';
 
-export const APP_VERSION = '0.3.1';
+export const APP_VERSION = '0.4.0';
 document.getElementById('ver').textContent = `Ver. ${APP_VERSION} · engine v${ENGINE_VERSION}`;
 
 const panel = document.getElementById('panel');
@@ -33,7 +33,8 @@ let needsName = false;
 function refreshTop() {
   const on = G.signedIn();
   document.getElementById('cr').textContent = credits(G.shownCredits());
-  nav.hidden = !on; document.querySelector('.cr').hidden = !on;
+  document.getElementById('mat').textContent = credits(G.shownMateriel());
+  nav.hidden = !on; document.querySelectorAll('.cr').forEach(e => { e.hidden = !on; });
   devcr.hidden = !(on && api.OFFLINE);
   acct.hidden = !on;
   acct.textContent = on ? `Captain ${G.captain()} · ${api.OFFLINE ? 'Offline' : 'Sign out'}` : '';

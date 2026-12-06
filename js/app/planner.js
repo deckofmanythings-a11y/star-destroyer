@@ -12,6 +12,7 @@ import { ENVIRONMENTS } from '../data/missions.js';
 import { gearMods } from '../data/gear.js';
 import { kitOf, active, unitById, heroByUid, leaderOf } from '../game/rules.js';
 import { RUN_CREDIT_PCT } from '../data/run.js';
+import { materielFor } from '../data/economy.js';
 import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, returnText, findMission, factionTag, diffTag, cardKindLabel, envTag, missionEnv } from './parts.js';
 import { showBattle } from './battle-view.js';
 import { MAIN } from './scope.js';
@@ -109,7 +110,7 @@ export function renderPlanner(panel, outer) {
   const kind = cardKindLabel(m);
   const wrap = el(`<div class="planner">
     <div class="spread head"><div>${kind ? `<div class="kicker">${kind}</div>` : ''}<h2>${esc(m.name)}</h2>
-      <div class="small">${esc(m.planet)} ${envTag(envId)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr${sc.isRun ? ` <span class="dim">(to the run's winnings, ${RUN_CREDIT_PCT}% paid out at the end)</span>` : ''} · <b>${m.xp}</b> xp</div>
+      <div class="small">${esc(m.planet)} ${envTag(envId)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr${sc.isRun ? '' : ` · <b>${credits(materielFor(m.credits))}</b> materiel`}${sc.isRun ? ` <span class="dim">(to the run's winnings, ${RUN_CREDIT_PCT}% paid out at the end)</span>` : ''} · <b>${m.xp}</b> xp</div>
       <p class="flav">${esc(m.text)}</p></div><button id="back">← ${esc(sc.homeName)}</button></div>
     ${sc.isRun ? `<div class="warnbox bad runwarn"><b>Deep Strike.</b> Lose this mission and the run is over. Members put out of action die more often than usual, and the wounded sit out the next mission.</div>` : ''}
     ${hostile ? `<div class="warnbox envbox" style="--c:${env.color}"><b>${esc(env.name)} world.</b> In the Ground and Objective stages, infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armor and starfighters are not affected. ${sc.isRun ? "Issue kits from the run's stock on the Deep Strike screen." : 'Issue kits on the Forces screen or in the Armory.'}${(() => { const bare = chosen.filter(u => ENV_ARMS.includes(UNIT_BY_ID[u.type].arm) && !kitted(u)); return bare.length ? `<br>Without a kit: <b>${bare.map(u => esc(u.name)).join(', ')}</b>.` : ''; })()}</div>` : ''}
@@ -153,7 +154,7 @@ export function renderPlanner(panel, outer) {
     if (!r.report) { toast('The server sent no battle report.'); plan = null; ctx.go(sc.home); return; }
     // Hide what the mission paid into the main account until the playback ends. A run mission pays
     // the account only when it ends the run.
-    G.holdCredits(sc.isRun ? (r.ended ? r.ended.credits : 0) : r.report.credits);
+    G.holdCredits(sc.isRun ? (r.ended ? r.ended.credits : 0) : r.report.credits, sc.isRun ? (r.ended ? r.ended.materiel : 0) : r.report.materiel);
     plan = null;
     showBattle(r.report, { sc, ended: r.ended || null });
     ctx.go('battle');

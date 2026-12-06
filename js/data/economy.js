@@ -1,11 +1,15 @@
 // Credits, timers, Requisition (boosters) and drop rates. Integers only.
 export const START_CREDITS = 400;
+// Materiel: the only thing flagship systems are built with, and the only thing it is spent on.
+// Every won mission pays it alongside its credits.
+export const START_MATERIEL = 200;
+export const MATERIEL_PCT = 80;               // materiel a won mission pays, as % of its credits
+export const materielFor = (credits) => Math.floor((credits * MATERIEL_PCT) / 100);
 export const START_UNITS = ['stormtrooper', 'stormtrooper', 'tie_ln'];
 
 const MIN = 60000;
 // How long a member put out of action (but not lost) takes to return, by arm.
 export const RECOVER_MS = { infantry: 8 * MIN, fighter: 10 * MIN, armor: 20 * MIN, hero: 30 * MIN };
-export const REINFORCE_MS = 5 * MIN;          // replacements arrive together after this long
 export const REINFORCE_COST_PCT = 60;         // replacing a member costs this % of (unit cost / size)
 export const DISMISS_REFUND_PCT = 25;         // of unit cost, scaled by remaining strength
 

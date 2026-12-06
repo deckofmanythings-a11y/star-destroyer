@@ -6,7 +6,7 @@ import { esc, timeLeft, credits } from './ui.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { THEATERS, ARMS, VET_NAMES, VET_XP, vetOf, efficacy } from '../data/combat.js';
-import { DIFF_NAMES } from '../data/economy.js';
+import { DIFF_NAMES, materielFor } from '../data/economy.js';
 import { ARC_BY_ID, ENVIRONMENTS, envOf } from '../data/missions.js';
 
 export const ARM_ORDER = ['infantry', 'fighter', 'armor'];
@@ -95,7 +95,7 @@ export function cardKindLabel(m) {
   return '';
 }
 
-export function missionCard(m) {
+export function missionCard(m, opts = {}) {
   const kind = cardKindLabel(m);
   return `<div class="card click mission k-${m.kind || 'board'}" data-mission="${esc(m.id)}" style="--c:${FACTIONS[m.faction].color}">
     ${kind ? `<div class="kind">${kind}</div>` : ''}
@@ -105,7 +105,7 @@ export function missionCard(m) {
     <div class="small dim">Needs: ${armsNeeded(m.stages)}</div>
     <div class="small dim">Enemy units: ${m.stages.map(s => s.enemies.length).join(' / ')}</div>
     <p class="flav">${esc(m.text)}</p>
-    <div class="spread reward"><span><b>${credits(m.credits)}</b> cr</span><span><b>${m.xp}</b> xp</span></div>
+    <div class="spread reward"><span><b>${credits(m.credits)}</b> cr</span>${opts.run ? '' : `<span class="matc"><b>${credits(materielFor(m.credits))}</b> materiel</span>`}<span><b>${m.xp}</b> xp</span></div>
   </div>`;
 }
 

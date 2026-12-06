@@ -12,10 +12,10 @@ export function renderOrders(panel, { go, run, render }) {
   const wrap = el(`<div>
     <div class="spread head"><div><h2>Mission board</h2><div class="small dim">New orders from Sector Command in ${countdown(s.board.until)}. A board mission is gone once attempted.</div></div>
       <button id="redeal" ${G.shownCredits() < cost ? 'disabled title="Not enough credits"' : ''}>Request new orders · ${credits(cost)} cr</button></div>
-    <div class="grid missions">${s.board.offers.map(missionCard).join('') || '<div class="dim">No missions on the board. Request new orders, or wait for the next redeal.</div>'}</div>
+    <div class="grid missions">${s.board.offers.map(m => missionCard(m)).join('') || '<div class="dim">No missions on the board. Request new orders, or wait for the next redeal.</div>'}</div>
     <h2 class="sect">Special Orders</h2>
     <p class="small dim">Found on won missions and in requisitions. They do not expire: a card stays in your hand until you win it.</p>
-    <div class="grid missions">${cards.map(missionCard).join('') || '<div class="dim">No Special Orders in hand.</div>'}</div>
+    <div class="grid missions">${cards.map(m => missionCard(m)).join('') || '<div class="dim">No Special Orders in hand.</div>'}</div>
   </div>`);
   wrap.querySelector('#redeal').onclick = async () => {
     if (await run(() => G.act('newOrders'))) { toast('Sector Command has sent new orders.'); render(); }

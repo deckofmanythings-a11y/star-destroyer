@@ -13,7 +13,7 @@ import { HULL_BY_ID, hullIndex, berths } from '../data/hulls.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
 import { ARMS, VET_NAMES, VET_ATK, VET_ARMOR } from '../data/combat.js';
-import { DIFF_NAMES } from '../data/economy.js';
+import { DIFF_NAMES, materielFor } from '../data/economy.js';
 import { runReady, berthsUsed } from '../game/rules.js';
 import { ARM_ORDER, token, missionCard, countdown, vetTag } from './parts.js';
 import { planMission } from './planner.js';
@@ -66,7 +66,7 @@ function lastRunLine(lr) {
   const [title, cls] = HOW[lr.how];
   return `<section class="card lastrun"><div class="spread"><div><div class="kicker">Last run · ${esc(day(lr.at))}</div>
     <h3><span class="${cls}">${title}</span>: ${esc(lr.ship)}</h3>
-    <div class="small">${lr.wins} of ${lr.length} missions won · <b>${credits(lr.credits)}</b> cr · <b>${lr.schematics}</b> schematic${lr.schematics === 1 ? '' : 's'}${lr.items.length ? ` · ${plural(lr.items.length, 'item')}` : ''}</div></div>
+    <div class="small">${lr.wins} of ${lr.length} missions won · <b>${credits(lr.credits)}</b> cr · <b>${credits(lr.materiel || 0)}</b> materiel · <b>${lr.schematics}</b> schematic${lr.schematics === 1 ? '' : 's'}${lr.items.length ? ` · ${plural(lr.items.length, 'item')}` : ''}</div></div>
     <button id="lastrep">Full report</button></div></section>`;
 }
 
@@ -150,7 +150,7 @@ function runScreen(panel, outer, r) {
 
     <h2 class="sect">${final ? 'The Final Objective' : `Mission ${r.step + 1}: choose your target`}</h2>
     <p class="small dim">${final ? 'One mission left, and no choosing it.' : `Pick one. The others are gone once you launch.`} Mission credits go to the run's winnings.</p>
-    <div class="grid missions">${r.board.offers.map(missionCard).join('') || '<div class="dim">No missions on offer.</div>'}</div>
+    <div class="grid missions">${r.board.offers.map(m => missionCard(m, { run: true })).join('') || '<div class="dim">No missions on offer.</div>'}</div>
 
     <h2 class="sect">The force</h2>
     <div class="berths runberths">${berthRow}</div>
@@ -176,7 +176,7 @@ function confirmAbandon(ctx, r) {
     : r.wins >= 2 ? 'one piece of equipment, Mil-Spec or better' : 'no equipment (that takes 2 wins)';
   const box = el(`<div class="box"><div class="kicker">Deep Strike · ${esc(r.ship.name)}</div><h3>Abandon the run?</h3>
     <p>The force is stood down and the run ends now, after ${plural(r.wins, 'won mission')}. You take home:</p>
-    <ul class="plain"><li><b>${credits(cr)} cr</b> (${RN.RUN_CREDIT_PCT}% of ${credits(r.credits)})</li><li><b>${sch}</b> Prototype Schematic${sch === 1 ? '' : 's'}</li><li>${item}</li></ul>
+    <ul class="plain"><li><b>${credits(cr)} cr</b> (${RN.RUN_CREDIT_PCT}% of ${credits(r.credits)}) and <b>${credits(materielFor(cr))} materiel</b></li><li><b>${sch}</b> Prototype Schematic${sch === 1 ? '' : 's'}</li><li>${item}</li></ul>
     <p class="small dim">Everything the run's force carries stays behind. The ${esc(r.ship.name)} then needs ${hours} hours to refit. This cannot be undone.</p>
     <div class="row"><button class="primary danger" id="y">Abandon run</button><button id="n">Keep going</button></div></div>`);
   box.querySelector('#n').onclick = closeModal;
@@ -256,7 +256,7 @@ function summaryScreen(panel, ctx, lr) {
     ${art ? '<div class="banner artifact-banner"><b>Artifact recovered.</b> One of a kind, and only Deep Strike turns them up. It is in your Armory.</div>' : ''}
     <div class="aar-grid">
       <section class="card"><h3>To your account</h3>
-        <div class="big"><b>${credits(lr.credits)}</b> cr</div>
+        <div class="big"><b>${credits(lr.credits)}</b> cr · <span class="matc"><b>${credits(lr.materiel || 0)}</b> materiel</span></div>
         <div class="big"><b>${lr.schematics}</b> Prototype Schematic${lr.schematics === 1 ? '' : 's'}</div>
         <p class="small dim">You now hold ${plural(s.schematics || 0, 'schematic')}. Spend them on special rooms for your flagship.</p></section>
       <section class="card"><h3>Equipment</h3>${lr.items.length ? `<div class="ilist">${lr.items.map(it => itemCard(it)).join('')}</div><p class="small dim">In your Armory.</p>`

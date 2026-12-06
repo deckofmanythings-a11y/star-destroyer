@@ -60,7 +60,7 @@ const actions = {
   pack: (b) => withSave((g) => R.openPack(g, String(b.pack || ''))),
   deploy: (b) => withSave((g, now) => ({ report: R.runMission(g, b.plan || {}, now).report })),
   // Dev only: free credits.
-  devCredits: (b) => withSave((g) => { g.credits += +b.n || 5000; }),
+  devCredits: (b) => withSave((g) => { g.credits += +b.n || 5000; g.materiel += +b.n || 5000; }),
   // Dev only: one random item per arm you can use, at a chosen rarity floor.
   devGear: (b) => withSave((g) => { const rng = { int: (n) => Math.floor(Math.random() * n) }; for (const arm of R.gearArms(g)) g.gear.push(R.rollItem(g, rng, { arm, floor: b.floor || 'standard' })); }),
 };
