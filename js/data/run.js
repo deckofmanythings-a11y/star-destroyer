@@ -10,23 +10,26 @@ export const RUN_DIFF = [2, 2, 3, 3, 4, 5];        // difficulty shown for each 
 // One row per hull (Raider .. Imperial): a bare-bones big ship carries far less than a full one.
 // Tuned with test/run-sim.mjs so every mission can end the run, not only the last two.
 export const RUN_BUDGET_PCT = [
-  [120, 120, 104, 105, 87, 78],
-  [72, 68, 56, 58, 52, 66],
-  [86, 54, 54, 53, 46, 46],
-  [69, 50, 45, 46, 39, 37],
+  [142, 140, 106, 106, 83, 52],
+  [196, 119, 98, 98, 83, 62],
+  [172, 140, 104, 109, 83, 60],
+  [196, 146, 106, 113, 87, 62],
 ];
-export const RUN_RECOVER_STEPS = 2;                // out of action after mission n: back for mission n + 2
+// Out of action after mission n: back for mission n + this. By hull (Raider .. Imperial): the two
+// small ships carry too few units to have anyone sit a mission out, so their wounded are back at once.
+export const RUN_RECOVER_STEPS = [1, 1, 2, 2];
 export const RUN_DEATH_ADD = 10;                   // extra chance (points) that someone put out of action is lost for good
 export const RUN_COOLDOWN_MS = 8 * 3600000;        // a retired ship needs this long to refit between runs
 export const RUN_OFFERS = 3;                       // missions to choose from each step (the Final Objective is a single mission)
 export const RUN_SPOILS = 3;                       // spoils to choose from after each win
 
 // What a run starts with, by the retired hull's place on the ladder (0 Raider .. 3 Imperial).
+// Each list fits the hull's berths with nothing upgraded.
 export const RUN_START = [
-  { units: ['stormtrooper', 'stormtrooper', 'tie_ln', 'tie_ln'], heroes: 0 },
-  { units: ['stormtrooper', 'stormtrooper', 'scout', 'tie_ln', 'tie_ln', 'at_st'], heroes: 1 },
-  { units: ['stormtrooper', 'stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout', 'tie_ln', 'tie_ln', 'tie_interceptor', 'tie_bomber', 'at_st', 'at_st', 'occupier'], heroes: 1 },
-  { units: ['stormtrooper', 'stormtrooper', 'stormtrooper', 'stormtrooper', 'shock_trooper', 'heavy_weapons', 'heavy_weapons', 'scout', 'tie_ln', 'tie_ln', 'tie_ln', 'tie_interceptor', 'tie_interceptor', 'tie_bomber', 'tie_bomber', 'at_st', 'at_st', 'at_st', 'occupier', 'at_at'], heroes: 2 },
+  { units: ['stormtrooper', 'stormtrooper', 'tie_ln'], heroes: 0 },
+  { units: ['stormtrooper', 'stormtrooper', 'scout', 'tie_ln'], heroes: 1 },
+  { units: ['stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout', 'tie_ln', 'tie_interceptor', 'tie_bomber', 'at_st', 'occupier'], heroes: 1 },
+  { units: ['stormtrooper', 'stormtrooper', 'shock_trooper', 'heavy_weapons', 'scout', 'tie_ln', 'tie_ln', 'tie_interceptor', 'tie_bomber', 'tie_bomber', 'at_st', 'at_st', 'at_at'], heroes: 2 },
 ];
 // The Final Objective, by hull.
 export const RUN_FINAL_TPL = ['hideout', 'assault', 'subjugate', 'subjugate'];

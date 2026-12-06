@@ -47,7 +47,7 @@ function rulesHtml() {
     <li>A retired flagship goes out with a <b>bare-bones force of its own</b>, completely separate from your main forces. Nothing from your fleet goes with it, and nothing it carries comes back.</li>
     <li><b>${RN.RUN_LENGTH} missions</b>, each harder than the last (${RN.RUN_DIFF.map(d => esc(DIFF_NAMES[d])).join(', ')}). Choose one of ${RN.RUN_OFFERS} each time; the last is a single <b>Final Objective</b>.</li>
     <li><b>One lost mission ends the run.</b> Withdrawing counts as a loss.</li>
-    <li>More of the fallen die: +${RN.RUN_DEATH_ADD} points on every roll for a permanent loss. <b>The wounded sit out the next mission</b> and are back for the one after.</li>
+    <li>More of the fallen die: +${RN.RUN_DEATH_ADD} points on every roll for a permanent loss. On a Victory or Imperial <b>the wounded sit out the next mission</b> and are back for the one after; a Raider or Arquitens is too small for that, and its wounded are back for the next mission.</li>
     <li>No reinforcing, recruiting or dismissing. After each win you pick one of ${RN.RUN_SPOILS} <b>spoils</b>: ${RN.SPOILS.map(x => esc(x.name)).join(', ')}.</li>
     <li>When the run ends, win or lose, your account gets <b>${RN.RUN_CREDIT_PCT}% of the credits</b> its missions paid, <b>Prototype Schematics</b> (one for every 2 missions won, +2 for finishing) and, from 2 wins, a piece of equipment. <b>Finishing always gives an Artifact</b>, the rarest equipment there is, and a credit bonus.</li>
     <li>Schematics build <b>special rooms</b> on your flagship, which you cannot get any other way and keep when you move to a new hull.</li>

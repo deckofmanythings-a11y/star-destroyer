@@ -17,7 +17,12 @@ export const BOARD_MS = 60 * MIN;             // the mission board is redealt th
 export const NEW_ORDERS_COST = [40, 90, 200, 450, 1000];   // by flagship: redeal the board now
 
 // Missions. A stage's enemy budget = TIER_BUDGET[flagship] * DIFF_PCT[difficulty] / 100.
-export const TIER_BUDGET = [80, 150, 270, 460, 800];
+export const TIER_BUDGET = [80, 115, 150, 170, 235];         // fitted with test/tier-sim.mjs: a ship with nothing upgraded wins about 3 in 4 at difficulty 3
+// What a mission pays and teaches is reckoned as if the enemy were this big, so smaller flagships
+// (0.7.0) did not make missions poorer: credits and xp scale by TIER_PAY / TIER_BUDGET.
+export const TIER_PAY = [80, 150, 270, 460, 800];
+// A Space Battle's share of the budget, by flagship: hangars are small next to the barracks on the early hulls.
+export const TIER_SPACE_PCT = [38, 42, 70, 100, 100];
 export const DIFF_PCT = [0, 55, 80, 105, 135, 170];           // difficulty 1..5
 export const DIFF_NAMES = ['', 'Routine', 'Contested', 'Dangerous', 'Severe', 'Suicidal'];
 export const DIFF_WEIGHTS = [0, 30, 30, 22, 12, 6];

@@ -4,7 +4,7 @@ import { el, esc, credits } from './ui.js';
 import { UNITS, UNIT_BY_ID } from '../data/units.js';
 import { ENEMIES, FACTIONS } from '../data/enemies.js';
 import { HEROES, HERO_RARITY, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
-import { HULLS, TRACKS, TRACK_BASE_COST, BOARD_BASE, MEDBAY_PCT } from '../data/hulls.js';
+import { HULLS, TRACKS, TRACK_BASE_COST, BOARD_BASE, MEDBAY_PCT, baseBerths, maxBerths, tracksOf, trackMaxOf } from '../data/hulls.js';
 import { ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS, MIN_DEATH_PCT } from '../data/combat.js';
 import { THEATERS, ARMS, MAX_ROUNDS, VET_XP, VET_NAMES, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, DEATH_PCT, LEADER_HIT_CAP, LEADER_DEATH_PCT } from '../data/combat.js';
 import * as E from '../data/economy.js';
@@ -26,7 +26,7 @@ export function renderCodex(panel) {
   const enemyBlocks = Object.values(FACTIONS).map(f => `<h3 style="color:${f.color}">${esc(f.name)}</h3>` + table(['', 'Unit', 'Kind', 'Size', 'HP', 'Atk', 'Armor', 'Spd', 'Special', 'Seen in', 'Threat'],
     ENEMIES.filter(e => e.faction === f.id).map(e => [token(e.short, 'enemy', 'sm', `--c:${f.color}`), esc(e.name), e.arm, e.size, e.mhp, e.atk, e.armor, e.spd, vs(e), e.theaters.map(t => THEATERS[t].name).join(', '), e.pts])));
   const heroRows = HEROES.map(h => [`<b>${esc(h.name)}</b><div class="small dim">${esc(h.title)}</div>`, HERO_RARITY[h.rar].name, h.canon ? 'Canon' : 'Original', h.leads.map(a => ARMS[a]).join(', ') || '–', h.leads.length ? `+${h.aura.atk}% / +${h.aura.armor}` : '–', `${h.solo.atk} / ${h.solo.armor} / ${h.solo.hp} / ${h.solo.spd}`]);
-  const hullRows = HULLS.map((h, i) => [`<b>${esc(h.name)}</b>`, h.len, `${h.base.infantry} / ${h.base.fighter} / ${h.base.armor} / ${h.base.hero}`, h.trackMax, `${credits(TRACK_BASE_COST * h.costMul)}–${credits(TRACK_BASE_COST * h.costMul * h.trackMax)} materiel`, credits(E.NEW_ORDERS_COST[i]), credits(E.TIER_BUDGET[i])]);
+  const hullRows = HULLS.map((h, i) => [`<b>${esc(h.name)}</b>`, h.len, Object.values(baseBerths(h.id)).join(' / '), Object.values(maxBerths(h.id)).join(' / '), tracksOf(h.id).map(t => `${esc(t.name)} ${trackMaxOf(h.id, t.id)}`).join(', '), `${credits(TRACK_BASE_COST * h.costMul)}${h.levels > 1 ? '–' + credits(TRACK_BASE_COST * h.costMul * h.levels) : ''} materiel`, credits(E.NEW_ORDERS_COST[i]), credits(E.TIER_BUDGET[i])]);
   const effRows = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(a => [a, `${efficacy(a, 10, 2)}%`]);
   const vetRows = VET_NAMES.map((n, i) => [n, VET_XP[i], `+${VET_ATK * i}%`, `+${VET_ARMOR * i}`, `+${HERO_AURA_PER_LVL * i}% aura, +${HERO_SOLO_PER_LVL * i}% solo`]);
   const deathRows = Object.entries(DEATH_PCT).map(([a, [w, l]]) => [ARMS[a], `${w}%`, `${l}%`]);
@@ -118,9 +118,9 @@ export function renderCodex(panel) {
     ${table(['Officer', 'Rarity', '', 'Leads', 'Aura (atk / armor)', 'Solo (atk / armor / hp / spd)'], heroRows)}
 
     <h2>The flagship</h2>
-    ${table(['Hull', 'Length', 'Berths (inf / fighter / armor / hero)', 'Track max', 'Upgrade prices', 'New orders', 'Enemy budget'], hullRows)}
+    ${table(['Hull', 'Length', 'Berths at the start (inf / fighter / armor / hero)', 'Fully upgraded', 'Systems and their levels', 'Price per level', 'New orders', 'Enemy budget'], hullRows)}
     ${table(['System', 'Effect'], TRACKS.map(t => [`<b>${t.name}</b>`, esc(t.desc)]))}
-    <p>When every system is at the hull's limit, a Proving Action (difficulty ${E.PROVING_DIFF}, double pay) appears in your Special Orders. Win it and you are given the next hull, which you name. Your units and officers move with you; the new hull's systems start again at level 0, from bigger base berths.</p>
+    <p>When every system is at the hull's limit, a Proving Action (difficulty ${E.PROVING_DIFF}, double pay) appears in your Special Orders. Win it and you are given the next hull, which you name. Your units and officers move with you; the new hull's systems start again at level 0, with at least the berths you had. The Raider is a short first command: one squadron, no armor, and one level in each of its four systems.</p>
 
     <h2>Requisition</h2>
     <p>Boosters rolled by Sector Command. Each needs a free berth of its arm. Any of them has a ${E.PACK_CARD_PCT}% chance to also hold a Special Order. Units your hull cannot yet carry are left out of the draw.</p>
@@ -162,7 +162,7 @@ function deepStrike() {
     <h3>What each ship goes out with</h3>
     ${table(['Retired hull', 'Units', 'Officers', 'Bonus for finishing'], startRows)}
     <h3>The clock is the mission number</h3>
-    <p>Inside a run, time does not matter. A member put out of action in one mission sits out the next and is back for the one after (${RN.RUN_RECOVER_STEPS} missions later); a wounded officer the same. Every roll for a permanent loss is ${RN.RUN_DEATH_ADD} points worse than usual.</p>
+    <p>Inside a run, time does not matter. On a Victory or Imperial a member put out of action in one mission sits out the next and is back for the one after; on a Raider or Arquitens they are back for the next mission. A wounded officer the same. Every roll for a permanent loss is ${RN.RUN_DEATH_ADD} points worse than usual.</p>
     <h3>Spoils</h3>
     ${table(['Spoil', 'What it gives', 'How often'], RN.SPOILS.map(x => [`<b>${esc(x.name)}</b>`, esc(SPOIL_TEXT[x.id] || ''), pct(x.w, wsum)]))}
     <h3>Rewards</h3>

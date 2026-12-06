@@ -2,7 +2,7 @@
 // next hull brings.
 import * as G from './state.js';
 import { el, esc, credits, toast } from './ui.js';
-import { HULL_BY_ID, TRACKS, trackCost, berths, boardSize, timerPct, allTracksMaxed, MEDBAY_PCT } from '../data/hulls.js';
+import { HULL_BY_ID, TRACKS, trackCost, trackMaxOf, tracksOf, baseBerths, berths, boardSize, timerPct, allTracksMaxed, MEDBAY_PCT } from '../data/hulls.js';
 import { UNITS } from '../data/units.js';
 import { TEMPLATES } from '../data/missions.js';
 import { ARMS } from '../data/combat.js';
@@ -28,7 +28,7 @@ function roomsHtml(s) {
       <div class="spread">${full ? '<span class="good small">Fully built</span>' : `<b>${cost} schematic${cost === 1 ? '' : 's'}</b>`}<button class="${full ? '' : 'primary'}" data-room="${r.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : lvl ? 'Expand' : 'Build'}</button></div></div>`;
   };
   return `<section class="rooms" id="rooms"><div class="spread head"><div><h2 class="sect">Special rooms</h2>
-      <p class="small dim">Built with Prototype Schematics, which only Deep Strike gives. Unlike the six systems, rooms are kept when you move to a new hull. Levels cost ${ROOM_COST.join(', ')} schematics.</p></div>
+      <p class="small dim">Built with Prototype Schematics, which only Deep Strike gives. Unlike the ship's systems, rooms are kept when you move to a new hull. Levels cost ${ROOM_COST.join(', ')} schematics.</p></div>
       <div class="schem"><span class="lbl">Schematics</span> <b>${have}</b> <button data-go="strike">Deep Strike</button></div></div>
     <div class="grid tracks">${ROOMS.map(room).join('')}</div></section>`;
 }
@@ -36,8 +36,9 @@ function roomsHtml(s) {
 // What one more level of a track does, in words, from the current ship.
 function nextGives(ship, t) {
   const b = berths(ship), lvl = ship.tracks[t.id];
-  if (t.cap) return `${ARMS[t.cap]} berths ${b[t.cap]} → ${b[t.cap] + 1}`;
-  if (t.id === 'bridge') return `Missions on the board ${boardSize(ship)} → ${Math.min(9, boardSize(ship) + 1)}${(lvl + 1) % 2 === 0 ? `, hero berths ${b.hero} → ${b.hero + 1}` : ''}`;
+  const after = berths({ ...ship, tracks: { ...ship.tracks, [t.id]: lvl + 1 } });
+  if (t.cap) return `${ARMS[t.cap]} berths ${b[t.cap]} → ${after[t.cap]}`;
+  if (t.id === 'bridge') return `Missions on the board ${boardSize(ship)} → ${Math.min(9, boardSize(ship) + 1)}${after.hero > b.hero ? `, hero berths ${b.hero} → ${after.hero}` : ''}`;
   if (t.id === 'turbo') return `Orbital strikes per Ground Assault ${lvl} → ${lvl + 1}`;
   if (t.id === 'medbay') return `Recovery timers ${timerPct(ship)}% → ${Math.max(36, timerPct(ship) - MEDBAY_PCT)}%`;
   return '';
@@ -47,11 +48,11 @@ export function renderFlagship(panel, ctx) {
   const s = G.state(), ship = s.ship, hull = HULL_BY_ID[ship.hull], b = berths(ship), next = G.nextHull();
   const maxed = allTracksMaxed(ship);
   const track = (t) => {
-    const lvl = ship.tracks[t.id], full = lvl >= hull.trackMax, cost = full ? 0 : trackCost(ship.hull, lvl);
+    const max = trackMaxOf(ship.hull, t.id), lvl = ship.tracks[t.id], full = lvl >= max, cost = full ? 0 : trackCost(ship.hull, lvl);
     const why = full ? 'At this hull\'s limit' : s.needShipName ? 'Name your ship first' : G.shownMateriel() < cost ? 'Not enough materiel' : '';
-    let p = ''; for (let i = 0; i < hull.trackMax; i++) p += `<i class="tp ${i < lvl ? 'on' : ''}"></i>`;
+    let p = ''; for (let i = 0; i < max; i++) p += `<i class="tp ${i < lvl ? 'on' : ''}"></i>`;
     return `<div class="card track">
-      <div class="spread"><h3>${esc(t.name)}</h3><span class="lbl">${lvl}/${hull.trackMax}</span></div>
+      <div class="spread"><h3>${esc(t.name)}</h3><span class="lbl">${lvl}/${max}</span></div>
       <div class="tpips">${p}</div>
       <p class="small dim">${esc(t.desc)}</p>
       <div class="small">${full ? '<span class="good">Fully upgraded for this hull</span>' : `Next: <b>${esc(nextGives(ship, t))}</b>`}</div>
@@ -64,8 +65,8 @@ export function renderFlagship(panel, ctx) {
     const tpls = TEMPLATES.filter(x => x.minTier === ni).map(x => esc(x.name));
     nextHtml = `<h3>${esc(next.name)}</h3><div class="small dim">${esc(next.len)}</div>
       <ul class="plain small">
-        <li>Berths from the start: ${Object.entries(next.base).map(([a, n]) => `${n} ${ARMS[a].toLowerCase()}`).join(', ')}</li>
-        <li>Upgrade tracks go to level ${next.trackMax}</li>
+        <li>Berths from the start: ${Object.entries(baseBerths(next.id)).map(([a, n]) => `${n} ${ARMS[a].toLowerCase()}`).join(', ')}</li>
+        <li>Systems go to level ${next.levels}${tracksOf(next.id).length > tracksOf(ship.hull).length ? `, and it has ${tracksOf(next.id).filter(x => !trackMaxOf(ship.hull, x.id)).map(x => esc(x.name)).join(' and ')}` : ''}</li>
         <li>Bigger, better-paid missions on the board</li>
         ${units.length ? `<li>Unlocks: ${units.join(', ')}</li>` : ''}${tpls.length ? `<li>New mission types: ${tpls.join(', ')}</li>` : ''}
       </ul>`;
@@ -79,8 +80,8 @@ export function renderFlagship(panel, ctx) {
       <div><b>${boardSize(ship)}</b><span>Missions on the board</span></div><div><b>${ship.tracks.turbo}</b><span>Orbital strikes</span></div>
       <div><b>${timerPct(ship)}%</b><span>Recovery time</span></div></div></div>
     ${maxed && next ? `<div class="banner red"><b>Every system is at its limit.</b> Sector Command has issued a Proving Action (a Severe mission paying double). It sits in your Special Orders until you win it; win it and you are given the ${esc(next.name)}, which you name.</div>` : ''}
-    <div class="grid tracks">${TRACKS.map(track).join('')}</div>
-    ${next && !maxed ? '<p class="small dim">Max all six tracks to earn a Proving Action for the next hull.</p>' : ''}
+    <div class="grid tracks">${tracksOf(ship.hull).map(track).join('')}</div>
+    ${next && !maxed ? '<p class="small dim">Take every system to its limit to earn a Proving Action for the next hull.</p>' : ''}
     ${roomsHtml(s)}
     <section class="card nexthull"><div class="kicker">Next command</div>${nextHtml}</section>
   </div>`);

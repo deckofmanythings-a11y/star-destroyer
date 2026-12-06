@@ -5,7 +5,7 @@
 // and how often the order turned a loss into a win / a win into a loss.
 import * as R from '../js/game/rules.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
-import { HULLS, HULL_BY_ID, TRACKS, berths } from '../js/data/hulls.js';
+import { HULLS, HULL_BY_ID, TRACKS, berths, trackMaxOf } from '../js/data/hulls.js';
 import { THEATERS } from '../js/data/combat.js';
 import { DOCTRINES, FIRE_ORDERS, ORBITAL_PLANS, SUPPORTS } from '../js/data/orders.js';
 import { stageRounds } from '../js/game/gambits.js';
@@ -20,7 +20,7 @@ const armOf = (u) => UNIT_BY_ID[u.type].arm;
 function fresh(t) {
   const now = 1_800_000_000_000, g = R.newGame(now, 'Sim');
   g.credits = 1e9; g.ship.hull = HULLS[t].id;
-  for (const k of TRACKS) g.ship.tracks[k.id] = Math.ceil(HULL_BY_ID[g.ship.hull].trackMax / 2);
+  for (const k of TRACKS) g.ship.tracks[k.id] = Math.ceil(trackMaxOf(g.ship.hull, k.id) / 2);
   const cap = berths(g.ship), used = R.berthsUsed(g);
   const mix = { infantry: ['stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout'], fighter: ['tie_ln', 'tie_interceptor', 'tie_bomber'], armor: ['at_st', 'occupier', 'at_st'] };
   for (const arm of Object.keys(mix)) for (let n = used[arm], i = 0; n < cap[arm]; n++, i++) { const d = UNIT_BY_ID[mix[arm][i % mix[arm].length]]; R.recruit(g, d.tier <= t ? d.id : mix[arm][0]); }

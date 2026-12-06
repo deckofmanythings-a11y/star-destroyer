@@ -4,11 +4,10 @@ import { createRng } from '../engine/rng.js';
 import { ENEMIES } from '../data/enemies.js';
 import { TEMPLATES, TEMPLATE_BY_ID, PLANETS, envOf } from '../data/missions.js';
 import { rollGambit } from './gambits.js';
-import { TIER_BUDGET, DIFF_PCT, DIFF_WEIGHTS, REWARD_PCT, XP_PCT, COVERT_BUDGET_PCT, MAX_ENEMY_UNITS } from '../data/economy.js';
+import { TIER_BUDGET, TIER_PAY, TIER_SPACE_PCT, DIFF_PCT, DIFF_WEIGHTS, REWARD_PCT, XP_PCT, COVERT_BUDGET_PCT, MAX_ENEMY_UNITS } from '../data/economy.js';
 
 // Infantry fights every ground-type stage of a mission, so each one is smaller when there are several.
 const SHARED_PCT = [100, 100, 66, 52, 44];
-const SPACE_PCT = 75;          // you have fewer hangar berths than barracks
 const VET_COST_PCT = 30;       // leftover budget buys enemy veterancy at this % of the unit's points per rank
 
 function weighted(rng, rows, weightOf) {
@@ -55,18 +54,18 @@ export function genMission(seed, o) {
   let spent = 0;
   const stages = tpl.stages.map((theater) => {
     let budget = Math.floor((TIER_BUDGET[tier] * DIFF_PCT[diff] * (o.budgetPct || 100)) / 10000);
-    if (theater === 'space') budget = Math.floor((budget * SPACE_PCT) / 100);
+    if (theater === 'space') budget = Math.floor((budget * TIER_SPACE_PCT[tier]) / 100);
     else if (theater === 'covert') budget = Math.floor((budget * COVERT_BUDGET_PCT) / 100);
     else budget = Math.floor((budget * SHARED_PCT[shared]) / 100);
     const s = fillStage(rng, faction, theater, budget, diff);
     spent += s.spent;
     return { theater, enemies: s.enemies };
   });
-  const rewardPct = o.rewardPct || 100;
+  const rewardPct = o.rewardPct || 100, pay = Math.floor((spent * TIER_PAY[tier]) / TIER_BUDGET[tier]);
   const m = {
     tpl: tpl.id, name: o.name || tpl.name, text: o.text || tpl.text, planet, env: envOf(planet), faction, diff, stages, threat: spent,
-    credits: Math.max(20, Math.floor((spent * REWARD_PCT[diff] * rewardPct) / 10000)),
-    xp: Math.max(5, Math.floor((spent * XP_PCT) / 100)),
+    credits: Math.max(20, Math.floor((pay * REWARD_PCT[diff] * rewardPct) / 10000)),
+    xp: Math.max(5, Math.floor((pay * XP_PCT) / 100)),
   };
   if (o.gambit) { const gb = rollGambit(rng, m, { heroes: o.heroes, armor: tier >= 1 }); if (gb) m.gambit = gb; }   // rolled last: the mission itself is the same with or without
   return m;

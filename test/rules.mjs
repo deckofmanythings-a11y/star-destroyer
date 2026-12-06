@@ -7,7 +7,7 @@ import { genMission } from '../js/game/missiongen.js';
 import { OBJECTIVES, repair } from '../js/game/gambits.js';
 import { simulate } from '../js/engine/battle.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
-import { HULL_BY_ID, TRACKS, berths, allTracksMaxed, trackCost } from '../js/data/hulls.js';
+import { HULL_BY_ID, TRACKS, berths, allTracksMaxed, trackCost, trackMaxOf } from '../js/data/hulls.js';
 import { PACKS, START_CREDITS, BOARD_MS } from '../js/data/economy.js';
 import { THEATERS, ENV_PENALTY_PCT } from '../js/data/combat.js';
 import { ITEM_BY_ID, RARITY_ORDER, RARITY_BY_ID, gearMods, itemMods } from '../js/data/gear.js';
@@ -24,8 +24,13 @@ ok(g.board.offers.length === 3, 'board dealt');
 ok(JSON.parse(JSON.stringify(g)).units.length === 3, 'save is plain JSON');
 
 // recruit / berths
-R.recruit(g, 'tie_ln'); ok(g.units.length === 4 && g.credits === START_CREDITS - 200, 'recruit');
-throws(() => R.recruit(g, 'tie_ln'), 'hangar full');
+throws(() => R.recruit(g, 'tie_ln'), 'a Raider has one hangar berth');
+throws(() => R.recruit(g, 'stormtrooper'), 'barracks full');
+throws(() => R.upgrade(g, 'hangar'), 'a Raider has no Hangar Bays to upgrade');
+throws(() => R.upgrade(g, 'bay'), 'a Raider has no Vehicle Bay');
+R.upgrade(g, 'barracks'); throws(() => R.upgrade(g, 'barracks'), 'one level per system on a Raider');
+{ const c = g.credits; R.recruit(g, 'stormtrooper'); ok(g.units.length === 4 && g.credits < c, 'recruit'); }
+ok(berths(g.ship).infantry === 3 && berths(g.ship).fighter === 1 && berths(g.ship).armor === 0, 'Raider berths');
 throws(() => R.recruit(g, 'at_at'), 'AT-AT needs a bigger hull');
 throws(() => R.recruit(g, 'death_trooper'), 'requisition-only unit');
 throws(() => R.recruit(g, 'at_st'), 'no vehicle bay yet');
@@ -48,7 +53,7 @@ for (let step = 0; step < 900 && promos < 2; step++) {
   now += 20 * 60000;
   R.upkeep(g, now);
   if (g.needShipName) { throws(() => R.nameShip(g, g.pastShips[0].name), 'reused ship name'); R.nameShip(g, 'Ship ' + (promos + 1)); promos++; continue; }
-  for (const t of TRACKS) if (g.ship.tracks[t.id] < HULL_BY_ID[g.ship.hull].trackMax) R.upgrade(g, t.id);
+  for (const t of TRACKS) if (g.ship.tracks[t.id] < trackMaxOf(g.ship.hull, t.id)) R.upgrade(g, t.id);
   const cap = berths(g.ship), used = R.berthsUsed(g);
   for (const [arm, type] of [['infantry', 'stormtrooper'], ['fighter', 'tie_ln'], ['armor', 'at_st']]) for (let n = used[arm]; n < cap[arm]; n++) R.recruit(g, type);
   if (R.freeBerth(g, 'hero') && step % 5 === 0) { try { R.openPack(g, 'command'); } catch (e) { ok(e instanceof R.GameError, 'pack error type'); } }

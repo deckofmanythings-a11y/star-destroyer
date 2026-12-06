@@ -2,5 +2,5 @@
 // input.engineVersion so older recorded missions still hash the same.
 export const ENGINE_VERSION = 5;
 export const COMPAT_VERSIONS = [3, 4, 5];
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const engineCompatible = (v) => COMPAT_VERSIONS.includes(v);

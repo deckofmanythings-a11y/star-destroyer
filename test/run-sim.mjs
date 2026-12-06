@@ -31,7 +31,9 @@ export function play(g, shipIndex, now, check = () => {}) {
       }
       check(g); continue;
     }
-    const choices = r.board.offers.map(o => ({ o, plan: fieldable(r, o) })).filter(c => c.plan).sort((a, b) => a.o.threat - b.o.threat);
+    // The captain looks at who is fit: for each offer, the weakest stage's fit strength against the enemy's size.
+    const fit = (o) => Math.min(...o.stages.map((st, i) => { const v = r.units.filter(u => THEATERS[st.theater].arms.includes(UNIT_BY_ID[u.type].arm)).reduce((n, u) => n + R.active(u, r.step) / UNIT_BY_ID[u.type].size, 0); return st.theater === 'space' && i < o.stages.length - 1 ? Math.max(v, 0.5) : v; })) * o.stages.length / Math.max(1, o.threat);
+    const choices = r.board.offers.map(o => ({ o, plan: fieldable(r, o) })).filter(c => c.plan).sort((a, b) => fit(b.o) - fit(a.o));
     if (!choices.length) { R.runAbandon(g, now); check(g); break; }
     const c = choices[0];
     R.runDeploy(g, { mission: c.o.id, units: c.plan.units, solo: c.plan.solo, retreat: 'never' }, now); check(g);

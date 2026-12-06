@@ -26,7 +26,7 @@ import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
 import { UNITS, UNIT_BY_ID, NAMES } from '../data/units.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
-import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, berths, boardSize, timerPct, allTracksMaxed } from '../data/hulls.js';
+import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed } from '../data/hulls.js';
 import { THEATERS, RETREAT, VET_XP, vetOf } from '../data/combat.js';
 import { ARCS, ARC_BY_ID, envOf } from '../data/missions.js';
 import { GEAR_SLOTS, RARITIES, RARITY_BY_ID, RARITY_ORDER, ITEMS, ITEM_BY_ID, AFFIXES, gearMods, itemName, itemScore } from '../data/gear.js';
@@ -132,6 +132,8 @@ export function migrate(g) {
   if (!g.schematics) g.schematics = 0;
   if (!g.rooms) g.rooms = {};
   if (g.materiel === undefined) g.materiel = 0;
+  // 0.7.0: hulls have fewer upgrade levels. Levels above the new limit are simply lost.
+  for (const t of TRACKS) g.ship.tracks[t.id] = Math.min(g.ship.tracks[t.id] | 0, trackMaxOf(g.ship.hull, t.id));
   // Gambits dealt under older rules could ask for things the mission cannot give (0.6.3).
   for (const o of [...((g.board && g.board.offers) || []), ...(g.cards || [])]) if (o.gambit) { const gb = repair(o.gambit, o); if (gb) o.gambit = gb; else delete o.gambit; }
   g.v = SAVE_VERSION;
@@ -276,7 +278,9 @@ export function upgrade(g, trackId) {
   if (g.needShipName) fail('Name your new flagship first.');
   const t = TRACK_BY_ID[trackId]; if (!t) fail('No such system.');
   const lvl = g.ship.tracks[t.id];
-  if (lvl >= HULL_BY_ID[g.ship.hull].trackMax) fail(`${t.name} is at this hull's limit.`);
+  const max = trackMaxOf(g.ship.hull, t.id);
+  if (!max) fail(`A ${HULL_BY_ID[g.ship.hull].short} has no ${t.name}.`);
+  if (lvl >= max) fail(`${t.name} is at this hull's limit.`);
   const cost = trackCost(g.ship.hull, lvl);
   if (g.materiel < cost) fail(`Not enough materiel (need ${cost}).`);
   g.materiel -= cost;
@@ -424,7 +428,7 @@ export function runMission(g, plan, now, opts = {}) {
   const won = battle.result === 'win';
   const pct = timerPct(g.ship);
   const xp = Math.floor(((won ? offer.xp : Math.floor(offer.xp / 3)) * (100 + RN.roomBonus(g, 'sim_deck'))) / 100);
-  const backAt = (arm) => (isRun ? now + RN.RUN_RECOVER_STEPS : now + Math.floor((E.RECOVER_MS[arm] * pct) / 100));
+  const backAt = (arm) => (isRun ? now + RN.RUN_RECOVER_STEPS[tier(g)] : now + Math.floor((E.RECOVER_MS[arm] * pct) / 100));
   const report = { input, hash: battle.hash, result: battle.result, credits: 0, materiel: 0, supportCost: supCost, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
   if (offer.gambit && !isRun) {
     const taken = !!plan.gambit, v = judge(offer.gambit, force, battle, after);
@@ -638,7 +642,7 @@ export function runPick(g, index) {
   else if (o.kind === 'refit') { for (const u of r.units) { u.str = UNIT_BY_ID[u.type].size; u.out = []; } for (const h of r.heroes) h.woundedUntil = 0; }
   else if (o.kind === 'hero') r.heroes.push({ uid: 'h' + r.nextId++, id: o.hero, xp: 0, woundedUntil: 0, unit: null, gear: {} });
   else if (o.kind === 'drill') { for (const u of r.units) u.xp = VET_XP[Math.min(VET_XP.length - 1, vetOf(u.xp) + 1)]; }
-  else if (o.kind === 'berth') { for (const k of ['barracks', 'hangar', 'bay', 'turbo']) r.ship.tracks[k]++; }
+  else if (o.kind === 'berth') { r.ship.extra = (r.ship.extra | 0) + 1; r.ship.tracks.turbo++; }
   r.spoils = null; r.phase = 'mission';
   runOffers(r);
   return { picked: o };

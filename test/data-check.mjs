@@ -18,10 +18,11 @@ for (const t of TEMPLATES) t.stages.forEach(s => ok(THEATERS[s], t.id + ' stage 
 for (const a of ARCS) a.chapters.forEach(c => { ok(TEMPLATE_BY_ID[c.tpl], a.id + ' tpl'); ok(FACTIONS[a.faction], a.id + ' faction'); });
 for (const p of PACKS) (p.table || []).forEach(([id]) => ok(UNIT_BY_ID[id] && UNIT_BY_ID[id].arm === p.arm, p.id + ' table ' + id));
 for (const p of PACKS) if (p.table) ok(p.table.some(([id]) => UNIT_BY_ID[id].tier === 0), p.id + ' has a tier-0 pull');
-import { berths } from '../js/data/hulls.js';
+import { baseBerths, maxBerths } from '../js/data/hulls.js';
 for (let i = 1; i < HULLS.length; i++) {
-  const prev = HULLS[i - 1], full = berths({ hull: prev.id, tracks: { barracks: prev.trackMax, hangar: prev.trackMax, bay: prev.trackMax, bridge: prev.trackMax, turbo: 0, medbay: 0 } });
-  for (const k of Object.keys(full)) ok(HULLS[i].base[k] >= full[k], `${HULLS[i].id} base ${k} berths >= a maxed ${prev.id}`);
+  const prev = HULLS[i - 1], full = maxBerths(prev.id), base = baseBerths(HULLS[i].id);
+  ok(HULLS[i].cap.hero.length === HULLS[i].levels + 1, HULLS[i].id + ' hero berths per Bridge level');
+  for (const k of Object.keys(full)) ok(base[k] >= full[k], `${HULLS[i].id} base ${k} berths >= a maxed ${prev.id}`);
 }
 import { ITEMS, AFFIXES, GEAR_SLOTS, RARITIES } from '../js/data/gear.js';
 import { PLANETS, ENVIRONMENTS, PLANET_ENV } from '../js/data/missions.js';
