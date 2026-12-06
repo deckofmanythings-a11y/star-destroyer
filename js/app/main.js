@@ -18,7 +18,7 @@ import { renderCodex } from './codex.js';
 import { renderStrike } from './strike.js';
 import { aAn } from './parts.js';
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.5.0';
 document.getElementById('ver').textContent = `Ver. ${APP_VERSION} · engine v${ENGINE_VERSION}`;
 
 const panel = document.getElementById('panel');

@@ -12,6 +12,7 @@ import { TEMPLATES, ARCS, ENVIRONMENTS, PLANET_ENV } from '../data/missions.js';
 import { GEAR_SLOTS, SLOT_NAMES, RARITIES, ITEMS, AFFIXES } from '../data/gear.js';
 import { token, ARM_WORD } from './parts.js';
 import * as RN from '../data/run.js';
+import { OBJECTIVES } from '../game/gambits.js';
 import { strikeRulesHtml } from './strike.js';
 
 const min = (ms) => `${Math.round(ms / 60000)} min`;
@@ -88,6 +89,12 @@ export function renderCodex(panel) {
     <h2>Timers</h2>
     ${table(['What', 'Time (before Medbay)'], [...Object.entries(E.RECOVER_MS).map(([a, ms]) => [`${ARMS[a]} recovering`, min(ms)]), ['Mission board redeal', min(E.BOARD_MS)]])}
     <p>Each Medbay level makes recovery ${MEDBAY_PCT}% faster (down to 36% of the time). Reinforcing costs ${E.REINFORCE_COST_PCT}% of a member's share of the unit's price per missing member. Replacements report at once and are fit for duty; they are green and dilute the unit's experience.</p>
+    <h2>Gambits</h2>
+    <p>Some missions carry a <b>Gambit</b>: an optional bet with one to three objectives. You decide on the deploy screen whether to try for it. The chance a mission has one rises with difficulty: ${E.GAMBIT_PCT.slice(1).map((p, i) => `${esc(E.DIFF_NAMES[i + 1])} ${p}%`).join(', ')}. Deep Strike missions never have one.</p>
+    <p><b>Make it</b> (win the mission with every objective met) and the mission pays far more, plus a guaranteed item. <b>Miss any objective</b> and the mission pays no credits and no materiel at all, even if you win. Experience is earned either way, and leaving a Gambit alone costs nothing.</p>
+    ${table(['Objectives', 'Extra credits and materiel', 'Guaranteed item'], [1, 2, 3].map(n => [n, `+${E.GAMBIT_BONUS_PCT[n]}%`, `${esc(RARITIES.find(r => r.id === E.GAMBIT_ITEM_FLOOR[n]).name)} or better`]))}
+    ${table(['Objective', 'What it asks'], Object.values(OBJECTIVES).map(d => [`<b>${esc(d.name)}</b>${d.limit ? ' <span class="small dim">(limit)</span>' : ''}`, esc(d.text(d.make ? { n: 'N' } : {}))]))}
+    <p class="small dim">N scales with the size of the opposition. A limit only restricts what you send, so a Gambit never consists of limits alone.</p>
     <h2>Materiel</h2>
     <p>Flagship systems are built with <b>materiel</b>, not credits, and materiel is spent on nothing else. Every won mission pays materiel equal to ${E.MATERIEL_PCT}% of its credits, and a Deep Strike pays it the same way on what the run brings home. A new Captain starts with ${E.START_MATERIEL}. Credits pay for units, reinforcements, Requisition and new orders.</p>
     <p> Dismissing a unit refunds ${E.DISMISS_REFUND_PCT}% of its price, scaled by its strength.</p>

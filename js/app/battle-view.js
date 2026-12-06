@@ -251,6 +251,11 @@ function afterAction(ctx) {
     <div class="aar-head ${cls}"><div class="kicker">After-action report · ${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div><div class="tc-big">${title}</div>${stages ? `<div class="chips">${stages}</div>` : ''}</div>
     ${rep.promoted ? `<div class="banner red"><b>Promoted.</b> Sector Command has given you ${esc(aAn(HULL_BY_ID[rep.promoted].name))}.</div>` : ''}
     ${isRun && ended ? `<div class="banner ${ended.how === 'complete' ? '' : 'red'}"><b>${ended.how === 'complete' ? 'Deep Strike complete.' : 'The Deep Strike is over.'}</b> ${ended.how === 'complete' ? `All ${ended.length} missions won.` : `${ended.wins} of ${ended.length} missions won.`} What the run earned has gone to your main account.</div>` : ''}
+    ${rep.gambit && rep.gambit.taken ? `<section class="card gambit on ${rep.gambit.ok ? 'made' : 'missed'}"><div class="kicker">Gambit · ${esc(rep.gambit.name)}</div>
+      <h3 class="${rep.gambit.ok ? 'good' : 'bad'}">${rep.gambit.ok ? 'Gambit made' : 'Gambit missed'}</h3>
+      <ul class="plain gchecks">${rep.gambit.checks.map(c => `<li><span class="${c.ok ? 'good' : 'bad'}">${c.ok ? '✓' : '✕'}</span> ${esc(c.text)}</li>`).join('')}</ul>
+      <p class="small">${rep.gambit.ok ? 'The bonus is in the reward below, with the item you were promised.' : rep.result === 'win' ? 'You won the mission, but the bet is lost: it pays no credits and no materiel.' : 'The mission was lost, and the bet with it.'}</p></section>` : ''}
+    ${rep.gambit && !rep.gambit.taken && rep.result === 'win' ? `<p class="small dim">You left the ${esc(rep.gambit.name)} Gambit alone. ${rep.gambit.checks.every(c => c.ok) ? 'As it turned out, every objective was met.' : 'It would not have come off.'}</p>` : ''}
     <div class="aar-grid">
       <section class="card"><h3>Reward</h3><div class="big"><b>${credits(rep.credits)}</b> cr${rep.materiel ? ` · <span class="matc"><b>${credits(rep.materiel)}</b> materiel</span>` : ''}</div>
         ${isRun && rep.credits ? `<p class="small dim">Added to the run's winnings. ${RUN_CREDIT_PCT}% of them is paid to your account when the run ends.</p>` : ''}

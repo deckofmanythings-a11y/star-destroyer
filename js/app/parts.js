@@ -7,6 +7,7 @@ import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { THEATERS, ARMS, VET_NAMES, VET_XP, vetOf, efficacy } from '../data/combat.js';
 import { DIFF_NAMES, materielFor } from '../data/economy.js';
+import { objectiveText } from '../game/gambits.js';
 import { ARC_BY_ID, ENVIRONMENTS, envOf } from '../data/missions.js';
 
 export const ARM_ORDER = ['infantry', 'fighter', 'armor'];
@@ -105,6 +106,7 @@ export function missionCard(m, opts = {}) {
     <div class="small dim">Needs: ${armsNeeded(m.stages)}</div>
     <div class="small dim">Enemy units: ${m.stages.map(s => s.enemies.length).join(' / ')}</div>
     <p class="flav">${esc(m.text)}</p>
+    ${m.gambit && !opts.run ? `<div class="gtag" title="${esc(m.gambit.objs.map(objectiveText).join(' · '))}">◆ Gambit: ${esc(m.gambit.name)} · ${m.gambit.objs.length} objective${m.gambit.objs.length === 1 ? '' : 's'}</div>` : ''}
     <div class="spread reward"><span><b>${credits(m.credits)}</b> cr</span>${opts.run ? '' : `<span class="matc"><b>${credits(materielFor(m.credits))}</b> materiel</span>`}<span><b>${m.xp}</b> xp</span></div>
   </div>`;
 }

@@ -56,6 +56,11 @@ export const PACKS = [
 export const PACK_BY_ID = Object.fromEntries(PACKS.map(p => [p.id, p]));
 export const PACK_CARD_PCT = 8;               // any Requisition can also contain a Special Operation card
 
+// Gambits (game/gambits.js): an optional bet on some missions, with one to three objectives.
+export const GAMBIT_PCT = [0, 18, 22, 26, 30, 35];            // chance a mission carries one, by difficulty
+export const GAMBIT_BONUS_PCT = [0, 150, 300, 500];           // extra credits (% of the mission's) for 1, 2, 3 objectives; materiel follows
+export const GAMBIT_ITEM_FLOOR = ['', 'milspec', 'prototype', 'relic'];   // and one guaranteed item of at least this rarity
+
 export const LOG_MAX = 40;
 export const MEMORIAL_MAX = 150;
 export const RESCUE_BELOW = 160;              // with no units and fewer credits than this, Sector Command sends a platoon

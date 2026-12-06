@@ -1,8 +1,9 @@
 // Builds a mission (an offer on the board, or a card in your hand) from a seed.
-// genMission(seed, { tier, heroes, tpl?, faction?, diff?, planet?, name?, text?, rewardPct?, budgetPct? })   budgetPct scales the enemy (Deep Strike)
+// genMission(seed, { tier, heroes, tpl?, faction?, diff?, planet?, name?, text?, rewardPct?, budgetPct?, gambit? })   budgetPct scales the enemy (Deep Strike)
 import { createRng } from '../engine/rng.js';
 import { ENEMIES } from '../data/enemies.js';
 import { TEMPLATES, TEMPLATE_BY_ID, PLANETS, envOf } from '../data/missions.js';
+import { rollGambit } from './gambits.js';
 import { TIER_BUDGET, DIFF_PCT, DIFF_WEIGHTS, REWARD_PCT, XP_PCT, COVERT_BUDGET_PCT, MAX_ENEMY_UNITS } from '../data/economy.js';
 
 // Infantry fights every ground-type stage of a mission, so each one is smaller when there are several.
@@ -62,9 +63,11 @@ export function genMission(seed, o) {
     return { theater, enemies: s.enemies };
   });
   const rewardPct = o.rewardPct || 100;
-  return {
+  const m = {
     tpl: tpl.id, name: o.name || tpl.name, text: o.text || tpl.text, planet, env: envOf(planet), faction, diff, stages, threat: spent,
     credits: Math.max(20, Math.floor((spent * REWARD_PCT[diff] * rewardPct) / 10000)),
     xp: Math.max(5, Math.floor((spent * XP_PCT) / 100)),
   };
+  if (o.gambit) { const gb = rollGambit(rng, m, { heroes: o.heroes, armor: tier >= 1 }); if (gb) m.gambit = gb; }   // rolled last: the mission itself is the same with or without
+  return m;
 }

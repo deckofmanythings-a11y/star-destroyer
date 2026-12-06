@@ -20,6 +20,7 @@
 import { createRng, randomSeed } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { aftermath } from '../engine/aftermath.js';
+import { judge } from './gambits.js';
 import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
 import { UNITS, UNIT_BY_ID, NAMES } from '../data/units.js';
@@ -108,7 +109,7 @@ function addMission(g, list, m, extra = {}) {
 function dealBoard(g, now) {
   g.board = { until: now + E.BOARD_MS, offers: [] };
   const n = boardSize(g.ship);
-  for (let i = 0; i < n; i++) addMission(g, g.board.offers, genMission(randomSeed(), { tier: tier(g), heroes: g.heroes.length > 0 }));
+  for (let i = 0; i < n; i++) addMission(g, g.board.offers, genMission(randomSeed(), { tier: tier(g), heroes: g.heroes.length > 0, gambit: true }));
 }
 
 export function newGame(now, shipName) {
@@ -296,12 +297,12 @@ export function newOrders(g, now) {
 }
 
 function specialCard(g) {
-  const m = genMission(randomSeed(), { tier: tier(g), heroes: g.heroes.length > 0, rewardPct: E.CARD_REWARD_PCT });
+  const m = genMission(randomSeed(), { tier: tier(g), heroes: g.heroes.length > 0, rewardPct: E.CARD_REWARD_PCT, gambit: true });
   return addMission(g, g.cards, m, { kind: 'special' });
 }
 function arcCard(g, arcId, step) {
   const arc = ARC_BY_ID[arcId], c = arc.chapters[step];
-  const m = genMission(randomSeed(), { tier: tier(g), heroes: true, tpl: c.tpl, faction: arc.faction, diff: c.diff, planet: c.planet, name: c.name, text: c.text, rewardPct: 150 });
+  const m = genMission(randomSeed(), { tier: tier(g), heroes: true, tpl: c.tpl, faction: arc.faction, diff: c.diff, planet: c.planet, name: c.name, text: c.text, rewardPct: 150, gambit: g.heroes.length > 0 || c.tpl !== 'covert' });
   g.arcs[arcId] = { step, done: false };
   return addMission(g, g.cards, m, { kind: 'arc', arc: arcId, step });
 }
@@ -408,6 +409,10 @@ export function runMission(g, plan, now, opts = {}) {
   const xp = Math.floor(((won ? offer.xp : Math.floor(offer.xp / 3)) * (100 + RN.roomBonus(g, 'sim_deck'))) / 100);
   const backAt = (arm) => (isRun ? now + RN.RUN_RECOVER_STEPS : now + Math.floor((E.RECOVER_MS[arm] * pct) / 100));
   const report = { input, hash: battle.hash, result: battle.result, credits: 0, materiel: 0, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
+  if (offer.gambit && !isRun) {
+    const taken = !!plan.gambit, v = judge(offer.gambit, force, battle, after);
+    report.gambit = { name: offer.gambit.name, taken, checks: v.checks, ok: taken && v.ok };
+  }
   const lootRng = createRng(randomSeed());
   const withXp = (owner) => Math.floor((xp * (100 + gearMods(kitOf(owner)).xpPct)) / 100);
   // Gear goes down with whoever carried it. On a won mission some of it is recovered from the field.
@@ -456,8 +461,16 @@ export function runMission(g, plan, now, opts = {}) {
 
   if (!fromCards) g.board.offers = g.board.offers.filter(o => o !== offer);      // a board mission is gone once attempted
   if (won) {
-    g.credits += offer.credits; g.stats.earned += offer.credits; report.credits = offer.credits;
-    if (!isRun) { report.materiel = E.materielFor(offer.credits); g.materiel += report.materiel; }   // a run pays materiel when it ends
+    // A Gambit taken and made pays a bonus; taken and missed, the mission pays nothing.
+    const gb = report.gambit, n = gb ? gb.checks.length : 0;
+    const paid = !gb || !gb.taken ? offer.credits : gb.ok ? Math.floor((offer.credits * (100 + E.GAMBIT_BONUS_PCT[n])) / 100) : 0;
+    g.credits += paid; g.stats.earned += paid; report.credits = paid;
+    if (!isRun) { report.materiel = E.materielFor(paid); g.materiel += report.materiel; }   // a run pays materiel when it ends
+    if (gb && gb.taken && gb.ok) {
+      const ga = gearArms(g), it = rollItem(g, lootRng, { arm: ga[lootRng.int(ga.length)], floor: E.GAMBIT_ITEM_FLOOR[n], boost: 200 });
+      g.gear.push(it); report.gear.push(it); gb.item = it;
+      g.stats.gambits = (g.stats.gambits || 0) + 1;
+    }
     if (fromCards) g.cards = g.cards.filter(o => o !== offer);                   // a card stays in hand until it is won
     const rng = createRng(randomSeed());
     if (isRun) { /* spoils are dealt by runDeploy */ } else {

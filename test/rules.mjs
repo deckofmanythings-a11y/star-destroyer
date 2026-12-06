@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import * as E from '../js/data/economy.js';
 import * as R from '../js/game/rules.js';
+import { genMission } from '../js/game/missiongen.js';
+import { OBJECTIVES } from '../js/game/gambits.js';
 import { simulate } from '../js/engine/battle.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULL_BY_ID, TRACKS, berths, allTracksMaxed, trackCost } from '../js/data/hulls.js';
@@ -219,4 +221,48 @@ const until = g.board.until; R.upkeep(g, until + 1); ok(g.board.until === until 
 }
 console.log('materiel ok');
 
+// ---- 0.5.0: Gambits ----
+{
+  const now = 1_800_000_000_000;
+  // every rolled Gambit is well formed and never limits alone
+  let seen = 0;
+  for (let sd = 1; sd <= 3000; sd++) {
+    const m = genMission(sd, { tier: sd % 4, heroes: sd % 2 === 0, gambit: true });
+    if (!m.gambit) continue; seen++;
+    assert.ok(m.gambit.objs.length >= 1 && m.gambit.objs.length <= 3 && m.gambit.name);
+    assert.ok(m.gambit.objs.some(o => !OBJECTIVES[o.id].limit), 'a Gambit needs something to achieve');
+    assert.equal(new Set(m.gambit.objs.map(o => o.id)).size, m.gambit.objs.length);
+    assert.ok(!(m.gambit.objs.some(o => o.id === 'sky') && m.gambit.objs.some(o => o.id === 'no_air')));
+    const plain = genMission(sd, { tier: sd % 4, heroes: sd % 2 === 0 });
+    assert.deepEqual({ ...m, gambit: undefined }, { ...plain, gambit: undefined }, 'the Gambit roll does not change the mission');
+  }
+  assert.ok(seen > 300, 'Gambits turn up');
+  const easy = (gambit, take) => {
+    for (let tries = 0; tries < 40; tries++) {
+      const g = R.newGame(now, 'Bet');
+      const offer = g.board.offers[0];
+      Object.assign(offer, { stages: [{ theater: 'objective', enemies: [{ type: 'pla_militia', vet: 0 }] }], credits: 100, gambit });
+      const before = { c: g.credits, m: g.materiel, gear: g.gear.length };
+      const m = R.runMission(g, { mission: offer.id, units: g.units.filter(u => UNIT_BY_ID[u.type].arm === 'infantry').map(u => u.uid), solo: [], retreat: 'never', gambit: take }, now);
+      if (m.battle.result === 'win') return { g, m, before };
+    }
+    throw new Error('never won the easy mission');
+  };
+  const sure = { name: 'Sure', objs: [{ id: 'lean', n: 99 }] }, never = { name: 'Never', objs: [{ id: 'lean', n: 0 }] };
+  let x = easy(sure, true);
+  assert.ok(x.m.report.gambit.ok && x.m.report.gambit.item);
+  assert.equal(x.m.report.credits, 100 + E.GAMBIT_BONUS_PCT[1]);
+  assert.equal(x.g.credits - x.before.c, x.m.report.credits);
+  assert.equal(x.g.materiel - x.before.m, E.materielFor(x.m.report.credits));
+  assert.ok(RARITY_ORDER.indexOf(x.m.report.gambit.item.rarity) >= RARITY_ORDER.indexOf(E.GAMBIT_ITEM_FLOOR[1]));
+  x = easy(never, true);
+  assert.ok(!x.m.report.gambit.ok);
+  assert.equal(x.m.report.credits, 0); assert.equal(x.g.credits, x.before.c); assert.equal(x.g.materiel, x.before.m);
+  x = easy(never, false);
+  assert.equal(x.m.report.credits, 100, 'a Gambit left alone changes nothing');
+  assert.ok(!x.m.report.gambit.taken && !x.m.report.gambit.ok);
+  x = easy(sure, false);
+  assert.equal(x.m.report.credits, 100); assert.ok(!x.m.report.gambit.item);
+}
+console.log('gambits ok');
 console.log(bad ? `rules: ${bad} failures` : 'rules ok'); process.exit(bad ? 1 : 0);

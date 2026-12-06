@@ -12,13 +12,15 @@ import { ENVIRONMENTS } from '../data/missions.js';
 import { gearMods } from '../data/gear.js';
 import { kitOf, active, unitById, heroByUid, leaderOf } from '../game/rules.js';
 import { RUN_CREDIT_PCT } from '../data/run.js';
-import { materielFor } from '../data/economy.js';
+import { materielFor, GAMBIT_BONUS_PCT, GAMBIT_ITEM_FLOOR } from '../data/economy.js';
+import { RARITY_BY_ID } from '../data/gear.js';
+import { preview as gambitPreview } from '../game/gambits.js';
 import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, returnText, findMission, factionTag, diffTag, cardKindLabel, envTag, missionEnv } from './parts.js';
 import { showBattle } from './battle-view.js';
 import { MAIN } from './scope.js';
 
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat, sc }
-export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', sc }; }
+export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, sc }; }
 // Whether the mission being planned belongs to a Deep Strike (for the nav highlight).
 export const planningRun = () => !!(plan && plan.sc.isRun);
 
@@ -41,6 +43,25 @@ export function renderPlanner(panel, outer) {
   const soloHeroes = plan.solo.map(H);
   const sent = new Set([...chosen.map(u => UNIT_BY_ID[u.type].arm), ...(soloHeroes.length ? ['hero'] : [])]);
   const last = m.stages.length - 1;
+  // The Gambit, if this mission carries one: an optional bet the Captain takes or leaves here.
+  const gb = !sc.isRun && m.gambit ? m.gambit : null;
+  if (!gb) plan.gambit = false;
+  let gambitHtml = '';
+  if (gb) {
+    const n = gb.objs.length, win = Math.floor((m.credits * (100 + GAMBIT_BONUS_PCT[n])) / 100);
+    const force = [...chosen.map(u => { const l = leaderOf(save, u.uid); return { type: u.type, hero: l && l.woundedUntil <= now ? { id: l.id } : null }; }), ...soloHeroes.map(h => ({ solo: h.id }))];
+    const rows = gambitPreview(gb, force, m).map(c => {
+      const [mark, cls, note] = c.ok === undefined ? ['◇', 'dim', 'decided in the battle'] : !force.length ? ['◇', 'dim', 'depends on what you commit'] : c.ok ? ['✓', 'good', 'this force qualifies'] : ['✕', 'bad', 'this force breaks it'];
+      return `<li><span class="${cls}">${mark}</span> ${esc(c.text)} <span class="small ${cls}">(${note})</span></li>`;
+    }).join('');
+    gambitHtml = `<div class="gambit ${plan.gambit ? 'on' : ''}">
+      <div class="spread"><div><div class="kicker">Gambit · optional</div><h3>${esc(gb.name)}</h3></div>
+        <label class="gtoggle"><input type="checkbox" id="gambit" ${plan.gambit ? 'checked' : ''}> <b>${plan.gambit ? 'Going for it' : 'Attempt the Gambit'}</b></label></div>
+      <ul class="plain gchecks">${rows}</ul>
+      <div class="small"><span class="good"><b>Win the mission with every objective met:</b> ${credits(win)} cr and ${credits(materielFor(win))} materiel instead of ${credits(m.credits)} and ${credits(materielFor(m.credits))}, plus one item, ${esc(RARITY_BY_ID[GAMBIT_ITEM_FLOOR[n]].name)} or better.</span><br>
+        <span class="bad"><b>Miss any objective:</b> the mission pays no credits and no materiel, even if you win it.</span> Experience is earned either way.</div>
+    </div>`;
+  }
   let blocker = plan.units.length + plan.solo.length ? '' : 'Commit at least one unit.';
   // Hostile environment: infantry without the kit fight at a penalty in Ground and Objective stages.
   const envId = missionEnv(m), env = ENVIRONMENTS[envId] || ENVIRONMENTS.temperate;
@@ -114,6 +135,7 @@ export function renderPlanner(panel, outer) {
       <p class="flav">${esc(m.text)}</p></div><button id="back">← ${esc(sc.homeName)}</button></div>
     ${sc.isRun ? `<div class="warnbox bad runwarn"><b>Deep Strike.</b> Lose this mission and the run is over. Members put out of action die more often than usual, and the wounded sit out the next mission.</div>` : ''}
     ${hostile ? `<div class="warnbox envbox" style="--c:${env.color}"><b>${esc(env.name)} world.</b> In the Ground and Objective stages, infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armor and starfighters are not affected. ${sc.isRun ? "Issue kits from the run's stock on the Deep Strike screen." : 'Issue kits on the Forces screen or in the Armory.'}${(() => { const bare = chosen.filter(u => ENV_ARMS.includes(UNIT_BY_ID[u.type].arm) && !kitted(u)); return bare.length ? `<br>Without a kit: <b>${bare.map(u => esc(u.name)).join(', ')}</b>.` : ''; })()}</div>` : ''}
+    ${gambitHtml}
     <div class="stages">${stageHtml}</div>
     <div class="planner-cols">
       <section class="card"><h3>Available forces</h3>${pool}${heroHtml}</section>
@@ -125,7 +147,7 @@ export function renderPlanner(panel, outer) {
         <div class="small dim">${esc(RETREAT[plan.retreat].desc)}</div>
       </section>
     </div>
-    <div class="launchbar">${blocker ? `<span class="small bad">${esc(blocker)}</span>` : `<span class="small dim">${plan.units.length + plan.solo.length} committed · ${sc.isRun ? 'one lost mission ends the run' : 'losses are permanent'}</span>`}
+    <div class="launchbar">${blocker ? `<span class="small bad">${esc(blocker)}</span>` : `<span class="small dim">${plan.units.length + plan.solo.length} committed · ${sc.isRun ? 'one lost mission ends the run' : 'losses are permanent'}${plan.gambit ? ' · <b class="gword">Gambit on</b>' : ''}</span>`}
       <button class="primary big" id="launch" ${blocker ? 'disabled' : ''}>Launch</button></div>
   </div>`);
 
@@ -146,10 +168,11 @@ export function renderPlanner(panel, outer) {
   wrap.querySelectorAll('[data-up]').forEach(b => { b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1); });
   wrap.querySelectorAll('[data-down]').forEach(b => { b.onclick = () => swap(+b.dataset.down, +b.dataset.down + 1); });
   wrap.querySelectorAll('[data-rm]').forEach(b => { b.onclick = () => toggleUnit(b.dataset.rm); });
+  const gbox = wrap.querySelector('#gambit'); if (gbox) gbox.onchange = (e) => { plan.gambit = e.target.checked; redraw(); };
   wrap.querySelector('#ret').onchange = (e) => { plan.retreat = e.target.value; redraw(); };
   wrap.querySelector('#launch').onclick = async (e) => {
     e.target.disabled = true;
-    const r = await ctx.run(() => G.act(sc.act.deploy, { plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat } }));
+    const r = await ctx.run(() => G.act(sc.act.deploy, { plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat, gambit: !!plan.gambit } }));
     if (!r) { redraw(); return; }
     if (!r.report) { toast('The server sent no battle report.'); plan = null; ctx.go(sc.home); return; }
     // Hide what the mission paid into the main account until the playback ends. A run mission pays
