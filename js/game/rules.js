@@ -21,6 +21,7 @@ import { createRng, randomSeed } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { aftermath } from '../engine/aftermath.js';
 import { judge } from './gambits.js';
+import * as OR from '../data/orders.js';
 import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
 import { UNITS, UNIT_BY_ID, NAMES } from '../data/units.js';
@@ -371,6 +372,18 @@ export function runMission(g, plan, now, opts = {}) {
   const uids = uniqIds(plan.units), solo = uniqIds(plan.solo);
   const arms = new Set(offer.stages.flatMap(s => THEATERS[s.theater].arms));
 
+  // Battle orders, and units held back for a later stage (plan.from = { uid: stage index }).
+  const orders = OR.cleanOrders(plan.orders);
+  if (orders.support === 'ordnance' && !offer.stages.some(s => s.theater === 'ground')) orders.support = 'none';
+  const sup = OR.SUPPORT_BY_ID[orders.support];
+  const supCost = orders.support === 'none' ? 0 : OR.supportCost(offer.credits);
+  if (g.credits < supCost) fail(`Not enough credits for ${sup.name} (need ${supCost}).`);
+  const fromOf = (uid, arm) => {
+    const want = Math.max(0, (plan.from && plan.from[uid]) | 0); if (!want) return 0;
+    // Held back only as far as the last stage that arm fights in.
+    let lastFit = 0; offer.stages.forEach((s, i) => { if (THEATERS[s.theater].arms.includes(arm)) lastFit = i; });
+    return Math.min(want, lastFit);
+  };
   const force = [];
   for (const uid of uids) {
     const u = unitById(g, uid); if (!u) fail('One of those units no longer exists.');
@@ -379,7 +392,7 @@ export function runMission(g, plan, now, opts = {}) {
     const alive = active(u, now);
     if (alive < 1) fail(`${u.name} has nobody fit for duty.`);
     const h = leaderOf(g, uid);
-    force.push({ uid, type: u.type, name: u.name, alive, vet: vetOf(u.xp), gear: kitOf(u), hero: h && h.woundedUntil <= now ? { id: h.id, lvl: vetOf(h.xp), gear: kitOf(h) } : null });
+    force.push({ uid, type: u.type, name: u.name, alive, vet: vetOf(u.xp), gear: kitOf(u), from: fromOf(uid, def.arm), hero: h && h.woundedUntil <= now ? { id: h.id, lvl: vetOf(h.xp), gear: kitOf(h) } : null });
   }
   for (const huid of solo) {
     const h = heroByUid(g, huid); if (!h) fail('One of those officers is no longer aboard.');
@@ -387,28 +400,30 @@ export function runMission(g, plan, now, opts = {}) {
     if (!arms.has('hero')) fail(`${def.name} has no theater to fight in on this mission.`);
     if (h.woundedUntil > now) fail(`${def.name} is still in the medbay.`);
     if (h.unit && uids.includes(h.unit)) fail(`${def.name} is leading a unit on this mission. Relieve them to send them alone.`);
-    force.push({ uid: h.uid, solo: h.id, name: def.name, alive: 1, vet: vetOf(h.xp), gear: kitOf(h) });
+    force.push({ uid: h.uid, solo: h.id, name: def.name, alive: 1, vet: vetOf(h.xp), gear: kitOf(h), from: fromOf(h.uid, 'hero') });
   }
   if (!force.length) fail('Commit at least one unit.');
   const sent = new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)));
   offer.stages.forEach((s, i) => {
     const th = THEATERS[s.theater];
+    if (th.arms.some(a => sent.has(a)) && !force.some(f => th.arms.includes(f.solo ? 'hero' : UNIT_BY_ID[f.type].arm) && f.from <= i)) fail(`Everyone who could fight the ${th.name} (stage ${i + 1}) is being held back for later.`);
     if (th.arms.some(a => sent.has(a))) return;
     if (s.theater === 'space' && i < offer.stages.length - 1) return;      // you may concede the sky and land under fire
     fail(`You need ${th.arms.map(a => ({ infantry: 'infantry', fighter: 'starfighters', armor: 'armor', hero: 'a hero going alone' }[a])).join(' or ')} for the ${th.name}.`);
   });
 
   const input = {
-    engineVersion: ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery'), survival: isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward') }, retreat,
+    engineVersion: ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) }, retreat, orders,
     mission: { id: offer.id, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, tpl: offer.tpl, kind: offer.kind || null },
   };
+  g.credits -= supCost;                                    // support is paid for at launch, win or lose
   const battle = simulate(input);
   const after = aftermath(input, battle);
   const won = battle.result === 'win';
   const pct = timerPct(g.ship);
   const xp = Math.floor(((won ? offer.xp : Math.floor(offer.xp / 3)) * (100 + RN.roomBonus(g, 'sim_deck'))) / 100);
   const backAt = (arm) => (isRun ? now + RN.RUN_RECOVER_STEPS : now + Math.floor((E.RECOVER_MS[arm] * pct) / 100));
-  const report = { input, hash: battle.hash, result: battle.result, credits: 0, materiel: 0, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
+  const report = { input, hash: battle.hash, result: battle.result, credits: 0, materiel: 0, supportCost: supCost, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
   if (offer.gambit && !isRun) {
     const taken = !!plan.gambit, v = judge(offer.gambit, force, battle, after);
     report.gambit = { name: offer.gambit.name, taken, checks: v.checks, ok: taken && v.ok };

@@ -13,6 +13,7 @@ import { GEAR_SLOTS, SLOT_NAMES, RARITIES, ITEMS, AFFIXES } from '../data/gear.j
 import { token, ARM_WORD } from './parts.js';
 import * as RN from '../data/run.js';
 import { OBJECTIVES } from '../game/gambits.js';
+import * as OR from '../data/orders.js';
 import { strikeRulesHtml } from './strike.js';
 
 const min = (ms) => `${Math.round(ms / 60000)} min`;
@@ -89,6 +90,13 @@ export function renderCodex(panel) {
     <h2>Timers</h2>
     ${table(['What', 'Time (before Medbay)'], [...Object.entries(E.RECOVER_MS).map(([a, ms]) => [`${ARMS[a]} recovering`, min(ms)]), ['Mission board redeal', min(E.BOARD_MS)]])}
     <p>Each Medbay level makes recovery ${MEDBAY_PCT}% faster (down to 36% of the time). Reinforcing costs ${E.REINFORCE_COST_PCT}% of a member's share of the unit's price per missing member. Replacements report at once and are fit for duty; they are green and dilute the unit's experience.</p>
+    <h2>Battle orders</h2>
+    <p>Set on the deploy screen, for that mission only. The first choice in each list is the default and changes nothing.</p>
+    <h3>Doctrine</h3><ul>${OR.DOCTRINES.map(d => `<li><b>${esc(d.name)}</b>: ${esc(d.desc)}</li>`).join('')}</ul>
+    <h3>Fire orders</h3><ul>${OR.FIRE_ORDERS.map(d => `<li><b>${esc(d.name)}</b>: ${esc(d.desc)}</li>`).join('')}</ul>
+    <h3>Bombardment plan</h3><p>Only matters in a Ground Assault, and only if the flagship has Turbolaser Batteries.</p><ul>${OR.ORBITAL_PLANS.map(d => `<li><b>${esc(d.name)}</b>: ${esc(d.desc)}</li>`).join('')}</ul>
+    <h3>Support</h3><p>One paid extra per mission. It costs ${OR.SUPPORT_COST_PCT}% of the mission's credits (at least ${OR.SUPPORT_MIN_COST} cr), paid at launch whether you win or lose.</p><ul>${OR.SUPPORTS.slice(1).map(d => `<li><b>${esc(d.name)}</b>: ${esc(d.desc)}</li>`).join('')}</ul>
+    <h3>Holding a unit back</h3><p>On a mission with more than one stage, each committed unit can be told to join from a later stage. It sits out the earlier stages untouched and arrives fresh; the units that go in first carry those stages alone. A stage cannot be left with every eligible unit held back.</p>
     <h2>Gambits</h2>
     <p>Some missions carry a <b>Gambit</b>: an optional bet with one to three objectives. You decide on the deploy screen whether to try for it. The chance a mission has one rises with difficulty: ${E.GAMBIT_PCT.slice(1).map((p, i) => `${esc(E.DIFF_NAMES[i + 1])} ${p}%`).join(', ')}. Deep Strike missions never have one.</p>
     <p><b>Make it</b> (win the mission with every objective met) and the mission pays far more, plus a guaranteed item. <b>Miss any objective</b> and the mission pays no credits and no materiel at all, even if you win. Experience is earned either way, and leaving a Gambit alone costs nothing.</p>

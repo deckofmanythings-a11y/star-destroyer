@@ -18,9 +18,11 @@ import { preview as gambitPreview } from '../game/gambits.js';
 import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, returnText, findMission, factionTag, diffTag, cardKindLabel, envTag, missionEnv } from './parts.js';
 import { showBattle } from './battle-view.js';
 import { MAIN } from './scope.js';
+import { DOCTRINES, FIRE_ORDERS, ORBITAL_PLANS, SUPPORTS, DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, supportCost } from '../data/orders.js';
+import { roomBonus } from '../data/run.js';
 
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat, sc }
-export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, sc }; }
+export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' }, from: {}, sc }; }
 // Whether the mission being planned belongs to a Deep Strike (for the nav highlight).
 export const planningRun = () => !!(plan && plan.sc.isRun);
 
@@ -73,11 +75,21 @@ export function renderPlanner(panel, outer) {
       : `<div class="small warn">Fights at ${ENV_PENALTY_PCT}% attack here: no ${esc(env.kit)} kit</div>`;
   };
 
+  // Holding back: a unit can sit out the early stages and first fight in a later one that its arm fights in.
+  const stagesOf = (arm) => m.stages.map((st, i) => (THEATERS[st.theater].arms.includes(arm) ? i : -1)).filter(i => i >= 0);
+  const heldTo = (uid, arm) => { const fits = stagesOf(arm), want = plan.from[uid] | 0; return want && fits.length ? Math.min(want, fits[fits.length - 1]) : 0; };
+  for (const k of Object.keys(plan.from)) if (!plan.units.includes(k) && !plan.solo.includes(k)) delete plan.from[k];
+  const holdSel = (uid, arm) => {
+    const fits = stagesOf(arm); if (fits.length < 2) return '';
+    const cur = heldTo(uid, arm);
+    return `<select class="hold" data-hold="${esc(uid)}" title="Hold this unit back so it is fresh for a later stage">${fits.map((i, n) => `<option value="${n ? i : 0}" ${(n ? i : 0) === cur ? 'selected' : ''}>${n ? `Hold for stage ${i + 1}` : 'From the start'}</option>`).join('')}</select>`;
+  };
   const stageHtml = m.stages.map((st, i) => {
     const th = THEATERS[st.theater];
-    const line = [...chosen.filter(u => th.arms.includes(UNIT_BY_ID[u.type].arm)).map(u => ({ short: UNIT_BY_ID[u.type].short, arm: UNIT_BY_ID[u.type].arm, name: u.name })),
-      ...(th.arms.includes('hero') ? soloHeroes.map(h => ({ short: 'HERO', arm: 'hero', name: HERO_BY_ID[h.id].name })) : [])];
+    const line = [...chosen.filter(u => th.arms.includes(UNIT_BY_ID[u.type].arm) && heldTo(u.uid, UNIT_BY_ID[u.type].arm) <= i).map(u => ({ short: UNIT_BY_ID[u.type].short, arm: UNIT_BY_ID[u.type].arm, name: u.name })),
+      ...(th.arms.includes('hero') ? soloHeroes.filter(h => heldTo(h.uid, 'hero') <= i).map(h => ({ short: 'HERO', arm: 'hero', name: HERO_BY_ID[h.id].name })) : [])];
     let warn = '';
+    if (!line.length && th.arms.some(a => sent.has(a))) { const why = `Everyone who could fight the ${th.name} (stage ${i + 1}) is being held back for later.`; warn = `<div class="warnbox bad">${esc(why)}</div>`; if (!blocker) blocker = why; }
     if (!th.arms.some(a => sent.has(a))) {
       if (st.theater === 'space' && i < last) warn = `<div class="warnbox">No starfighters: you will concede the sky. Your landing comes under fire, with no air or orbital support.</div>`;
       else { const why = `You need ${th.arms.map(a => NEED[a]).join(' or ')} for the ${th.name}.`; warn = `<div class="warnbox bad">${esc(why)}</div>`; if (!blocker) blocker = why; }
@@ -111,7 +123,7 @@ export function renderPlanner(panel, outer) {
     return `<div class="armgroup"><div class="armhead arm-${a}">${ARMS[a]}</div>${list.map(unitRow).join('') || '<div class="small dim">None aboard.</div>'}</div>`;
   }).join('');
 
-  const forceList = chosen.map((u, i) => { const d = UNIT_BY_ID[u.type]; return `<div class="frow"><span class="n">${i + 1}</span>${token(d.short, d.arm, 'sm')}<div class="grow">${esc(u.name)}${envNote(u)}</div>
+  const forceList = chosen.map((u, i) => { const d = UNIT_BY_ID[u.type]; return `<div class="frow"><span class="n">${i + 1}</span>${token(d.short, d.arm, 'sm')}<div class="grow">${esc(u.name)}${envNote(u)}</div>${holdSel(u.uid, d.arm)}
     <button class="mini" data-up="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button><button class="mini" data-down="${i}" ${i === chosen.length - 1 ? 'disabled' : ''} title="Move down">▼</button><button class="mini" data-rm="${esc(u.uid)}" title="Remove">✕</button></div>`; }).join('');
 
   let heroHtml = '';
@@ -128,6 +140,13 @@ export function renderPlanner(panel, outer) {
       ${rows || `<div class="small dim">${sc.isRun ? 'No officers in this run. The Officer transfer spoil can bring one.' : 'No officers aboard. Requisition a Command Dispatch.'}</div>`}</div>`;
   }
 
+  // Battle orders (data/orders.js).
+  const hasGround = m.stages.some(st => st.theater === 'ground');
+  const strikes = save.ship.tracks.turbo + roomBonus(save, 'ion_battery');
+  const supCost = supportCost(m.credits), purse = sc.isRun ? save.credits : G.shownCredits();
+  if (plan.orders.support !== 'none' && (purse < supCost || (SUPPORT_BY_ID[plan.orders.support].needs === 'ground' && !hasGround))) plan.orders.support = 'none';
+  const orderSel = (key, label, list, by) => `<label class="retreat ord">${label}<select id="o-${key}">${list.map(x => `<option value="${x.id}" ${plan.orders[key] === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+        <div class="small dim">${esc(by[plan.orders[key]].desc)}</div>`;
   const kind = cardKindLabel(m);
   const wrap = el(`<div class="planner">
     <div class="spread head"><div>${kind ? `<div class="kicker">${kind}</div>` : ''}<h2>${esc(m.name)}</h2>
@@ -142,9 +161,15 @@ export function renderPlanner(panel, outer) {
       <section class="card"><h3>Committed force</h3>
         <p class="small dim">Lane order: in each stage the first units that can fight there take the lanes; the rest wait in reserve and step in when a lane empties.</p>
         <div class="flist">${forceList || '<div class="small dim">Click units on the left to commit them.</div>'}</div>
-        ${soloHeroes.length ? `<div class="small" style="margin-top:8px"><span class="lbl">Solo</span> ${soloHeroes.map(h => esc(HERO_BY_ID[h.id].name)).join(', ')}</div>` : ''}
+        ${soloHeroes.length ? `<div class="small" style="margin-top:8px"><span class="lbl">Solo</span> ${soloHeroes.map(h => `${esc(HERO_BY_ID[h.id].name)} ${holdSel(h.uid, 'hero')}`).join(', ')}</div>` : ''}
         <label class="retreat">Withdrawal orders<select id="ret">${Object.values(RETREAT).map(r => `<option value="${r.id}" ${plan.retreat === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
         <div class="small dim">${esc(RETREAT[plan.retreat].desc)}</div>
+        <h3 class="ordh">Battle orders</h3>
+        ${orderSel('doctrine', 'Doctrine', DOCTRINES, DOCTRINE_BY_ID)}
+        ${orderSel('fire', 'Fire orders', FIRE_ORDERS, FIRE_BY_ID)}
+        ${hasGround ? (strikes > 0 || plan.orders.support === 'ordnance' ? orderSel('orbital', `Bombardment plan · ${strikes + (plan.orders.support === 'ordnance' ? SUPPORT_BY_ID.ordnance.turbo : 0)} strike${strikes + (plan.orders.support === 'ordnance' ? 2 : 0) === 1 ? '' : 's'} per Ground Assault`, ORBITAL_PLANS, ORBITAL_BY_ID) : '<div class="small dim ordnote">No orbital strikes: upgrade the Turbolaser Batteries, or buy an Ordnance resupply below.</div>') : ''}
+        <label class="retreat ord">Support <span class="small dim">· ${credits(supCost)} cr${sc.isRun ? " from the run's winnings" : ''}, paid at launch, win or lose</span><select id="o-support">${SUPPORTS.filter(x => x.needs !== 'ground' || hasGround).map(x => `<option value="${x.id}" ${plan.orders.support === x.id ? 'selected' : ''} ${x.id !== 'none' && purse < supCost ? 'disabled' : ''}>${esc(x.name)}${x.id === 'none' ? '' : ` · ${credits(supCost)} cr`}</option>`).join('')}</select></label>
+        <div class="small dim">${esc(SUPPORT_BY_ID[plan.orders.support].desc)}${purse < supCost ? ' <span class="warn">You cannot afford support for this mission.</span>' : ''}</div>
       </section>
     </div>
     <div class="launchbar">${blocker ? `<span class="small bad">${esc(blocker)}</span>` : `<span class="small dim">${plan.units.length + plan.solo.length} committed · ${sc.isRun ? 'one lost mission ends the run' : 'losses are permanent'}${plan.gambit ? ' · <b class="gword">Gambit on</b>' : ''}</span>`}
@@ -169,10 +194,12 @@ export function renderPlanner(panel, outer) {
   wrap.querySelectorAll('[data-down]').forEach(b => { b.onclick = () => swap(+b.dataset.down, +b.dataset.down + 1); });
   wrap.querySelectorAll('[data-rm]').forEach(b => { b.onclick = () => toggleUnit(b.dataset.rm); });
   const gbox = wrap.querySelector('#gambit'); if (gbox) gbox.onchange = (e) => { plan.gambit = e.target.checked; redraw(); };
+  for (const key of ['doctrine', 'fire', 'orbital', 'support']) { const sel = wrap.querySelector('#o-' + key); if (sel) sel.onchange = (e) => { plan.orders[key] = e.target.value; redraw(); }; }
+  wrap.querySelectorAll('[data-hold]').forEach(sel => { sel.onchange = (e) => { const v = +e.target.value; if (v) plan.from[sel.dataset.hold] = v; else delete plan.from[sel.dataset.hold]; redraw(); }; });
   wrap.querySelector('#ret').onchange = (e) => { plan.retreat = e.target.value; redraw(); };
   wrap.querySelector('#launch').onclick = async (e) => {
     e.target.disabled = true;
-    const r = await ctx.run(() => G.act(sc.act.deploy, { plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat, gambit: !!plan.gambit } }));
+    const r = await ctx.run(() => G.act(sc.act.deploy, { plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat, gambit: !!plan.gambit, orders: plan.orders, from: plan.from } }));
     if (!r) { redraw(); return; }
     if (!r.report) { toast('The server sent no battle report.'); plan = null; ctx.go(sc.home); return; }
     // Hide what the mission paid into the main account until the playback ends. A run mission pays

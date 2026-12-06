@@ -449,3 +449,8 @@ label.check { flex-direction: row; align-items: center; gap: 8px; text-transform
 .gtoggle input { width: auto; margin: 0; }
 .art.photo { object-fit: contain; object-position: right center; opacity: .42; }
 .card.rec .art.photo { opacity: .32; }
+
+/* Battle orders */
+.ordh { margin: 18px 0 0; } .retreat.ord { margin-top: 10px; } .ordnote { margin-top: 10px; }
+.frow select.hold { width: auto; max-width: 150px; font-size: 11px; padding: 2px 4px; }
+.ordline { margin: 0 0 10px; }

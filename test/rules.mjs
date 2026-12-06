@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import * as E from '../js/data/economy.js';
 import * as R from '../js/game/rules.js';
+import * as OR from '../js/data/orders.js';
 import { genMission } from '../js/game/missiongen.js';
 import { OBJECTIVES } from '../js/game/gambits.js';
 import { simulate } from '../js/engine/battle.js';
@@ -265,4 +266,57 @@ console.log('materiel ok');
   assert.equal(x.m.report.credits, 100); assert.ok(!x.m.report.gambit.item);
 }
 console.log('gambits ok');
+// ---- 0.6.0: battle orders ----
+{
+  const now = 1_800_000_000_000;
+  const setup = () => {
+    const g = R.newGame(now, 'Orders'); g.credits = 5000;
+    const offer = g.board.offers[0];
+    Object.assign(offer, { stages: [{ theater: 'ground', enemies: [{ type: 'pla_militia', vet: 0 }] }, { theater: 'objective', enemies: [{ type: 'pla_militia', vet: 0 }] }], credits: 200, gambit: undefined });
+    return { g, offer, inf: g.units.filter(u => UNIT_BY_ID[u.type].arm === 'infantry').map(u => u.uid) };
+  };
+  // defaults: the input carries neutral orders and no support is charged
+  let { g, offer, inf } = setup();
+  let m = R.runMission(g, { mission: offer.id, units: inf, solo: [], retreat: 'never', orders: { doctrine: 'nonsense', support: 'bogus' } }, now);
+  assert.deepEqual(m.input.orders, { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' });
+  assert.equal(m.report.supportCost, 0);
+  // support is paid at launch, win or lose, and shows up in the input
+  ({ g, offer, inf } = setup());
+  const c0 = g.credits;
+  m = R.runMission(g, { mission: offer.id, units: inf, solo: [], retreat: 'never', orders: { support: 'medevac', doctrine: 'shock', fire: 'focus' } }, now);
+  assert.equal(m.report.supportCost, OR.supportCost(200));
+  assert.equal(g.credits, c0 - OR.supportCost(200) + m.report.credits);
+  assert.equal(m.input.ship.survival, OR.SUPPORT_BY_ID.medevac.survival);
+  assert.equal(m.input.orders.doctrine, 'shock');
+  ({ g, offer, inf } = setup()); g.credits = 0;
+  assert.throws(() => R.runMission(g, { mission: offer.id, units: inf, solo: [], retreat: 'never', orders: { support: 'stims' } }, now), /Not enough credits/);
+  // ordnance needs a Ground Assault
+  ({ g, offer, inf } = setup()); offer.stages = [offer.stages[1]];
+  m = R.runMission(g, { mission: offer.id, units: inf, solo: [], retreat: 'never', orders: { support: 'ordnance' } }, now);
+  assert.equal(m.input.orders.support, 'none'); assert.equal(m.report.supportCost, 0);
+  // holding back: the held unit takes no part in stage 1; holding everyone is refused
+  ({ g, offer, inf } = setup());
+  m = R.runMission(g, { mission: offer.id, units: inf, solo: [], retreat: 'never', from: { [inf[1]]: 1 } }, now);
+  assert.equal(m.input.force[1].from, 1);
+  const st0 = m.battle.events.find(e => e.t === 'stage' && e.i === 0);
+  assert.deepEqual(st0.p, [0]);
+  ({ g, offer, inf } = setup());
+  assert.throws(() => R.runMission(g, { mission: offer.id, units: inf, solo: [], retreat: 'never', from: Object.fromEntries(inf.map(u => [u, 1])) }, now), /held back/);
+  // orders change the battle but not its determinism; no orders = the old engine exactly
+  const base = { engineVersion: 4, seed: 99, env: 'temperate', retreat: 'never', ship: { turbo: 2, survival: 0 },
+    stages: [{ theater: 'ground', enemies: [{ type: 'reb_troopers', vet: 1 }, { type: 'reb_troopers', vet: 0 }] }],
+    force: [{ uid: 'a', type: 'stormtrooper', name: 'A', alive: 10, vet: 0, gear: [], hero: null }, { uid: 'b', type: 'stormtrooper', name: 'B', alive: 10, vet: 0, gear: [], hero: null }] };
+  const h0 = simulate(base).hash;
+  assert.equal(simulate({ ...base, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' } }).hash, h0);
+  for (const o of [{ doctrine: 'shock' }, { doctrine: 'methodical' }, { orbital: 'danger' }, { support: 'intel' }]) {
+    const a = simulate({ ...base, orders: o }), b = simulate({ ...base, orders: o });
+    assert.equal(a.hash, b.hash); assert.notEqual(a.hash, h0, JSON.stringify(o));
+  }
+  // fire orders, on a wider fight with no bombardment to thin the line first
+  const wide = { ...base, ship: { turbo: 0, survival: 0 }, stages: [{ theater: 'ground', enemies: [{ type: 'reb_troopers', vet: 2 }, { type: 'pla_militia', vet: 0 }, { type: 'reb_troopers', vet: 0 }] }] };
+  const w0 = simulate(wide).hash;
+  for (const f of ['focus', 'heavy']) assert.notEqual(simulate({ ...wide, orders: { fire: f } }).hash, w0, f);
+  assert.ok(simulate({ ...base, orders: { orbital: 'danger' } }).events.some(e => e.t === 'sup' && e.k === 'close'));
+}
+console.log('orders ok');
 console.log(bad ? `rules: ${bad} failures` : 'rules ok'); process.exit(bad ? 1 : 0);

@@ -3,6 +3,7 @@
 // after-action report, which is built from the server's report, not from our re-run.
 // The same playback serves Deep Strike: showBattle(report, { sc: RUN, ended }) changes only the
 // report's wording and where it sends you next (the spoils, or the run summary).
+import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID } from '../data/orders.js';
 import * as G from './state.js';
 import { el, esc, credits, toast } from './ui.js';
 import { simulate } from '../engine/battle.js';
@@ -31,7 +32,18 @@ export function abandonBattle() {
   cur = null;
 }
 
-const SUP = { air: 'Air strike', orb: 'Orbital bombardment', strafe: 'Strafing run' };
+// One line on the orders the battle was fought under (nothing when they were all the defaults).
+function ordersLine(inp, rep) {
+  const o = inp.orders || {}, bits = [];
+  if (o.doctrine && o.doctrine !== 'standard') bits.push(DOCTRINE_BY_ID[o.doctrine].name);
+  if (o.fire && o.fire !== 'line') bits.push(FIRE_BY_ID[o.fire].name);
+  if (o.orbital && o.orbital !== 'spread') bits.push(ORBITAL_BY_ID[o.orbital].name);
+  if (o.support && o.support !== 'none') bits.push(`${SUPPORT_BY_ID[o.support].name} (${credits(rep.supportCost || 0)} cr)`);
+  const held = inp.force.filter(f => f.from > 0).length;
+  if (held) bits.push(`${held} held in reserve`);
+  return bits.length ? `<p class="small ordline"><span class="lbl">Orders</span> ${bits.map(esc).join(' · ')}</p>` : '';
+}
+const SUP = { air: 'Air strike', orb: 'Orbital bombardment', strafe: 'Strafing run', close: 'Danger close' };
 const RESULT = { win: ['Mission accomplished', 'good'], loss: ['Mission failed', 'bad'], withdrawn: ['Force withdrawn', 'warn'] };
 const STAGE_R = { won: ['Won', 'good'], lost: ['Lost', 'bad'], withdrawn: ['Withdrawn', 'warn'] };
 // Base delays (ms at 1x).
@@ -169,7 +181,7 @@ export function renderBattle(panel, ctx) {
         log(`${nameOf(e.s, e.u)} takes lane ${e.lane + 1}.`, 'dim');
         await wait(T.in);
       } else if (e.t === 'sup') {
-        const tside = e.k === 'strafe' ? 'p' : 'e', t = unitOf(tside, e.to);
+        const tside = e.k === 'strafe' || e.k === 'close' ? 'p' : 'e', t = unitOf(tside, e.to);
         applyHit(t, e.dmg, e.alive);
         const by = e.k === 'air' ? ` by ${nameOf('p', e.u)}` : '';
         $('sup').innerHTML = `<span class="suplbl ${e.k}">${SUP[e.k]}</span> ${esc(t.name)} <b>-${e.dmg}</b>`;
@@ -256,6 +268,7 @@ function afterAction(ctx) {
       <ul class="plain gchecks">${rep.gambit.checks.map(c => `<li><span class="${c.ok ? 'good' : 'bad'}">${c.ok ? '✓' : '✕'}</span> ${esc(c.text)}</li>`).join('')}</ul>
       <p class="small">${rep.gambit.ok ? 'The bonus is in the reward below, with the item you were promised.' : rep.result === 'win' ? 'You won the mission, but the bet is lost: it pays no credits and no materiel.' : 'The mission was lost, and the bet with it.'}</p></section>` : ''}
     ${rep.gambit && !rep.gambit.taken && rep.result === 'win' ? `<p class="small dim">You left the ${esc(rep.gambit.name)} Gambit alone. ${rep.gambit.checks.every(c => c.ok) ? 'As it turned out, every objective was met.' : 'It would not have come off.'}</p>` : ''}
+    ${ordersLine(inp, rep)}
     <div class="aar-grid">
       <section class="card"><h3>Reward</h3><div class="big"><b>${credits(rep.credits)}</b> cr${rep.materiel ? ` · <span class="matc"><b>${credits(rep.materiel)}</b> materiel</span>` : ''}</div>
         ${isRun && rep.credits ? `<p class="small dim">Added to the run's winnings. ${RUN_CREDIT_PCT}% of them is paid to your account when the run ends.</p>` : ''}

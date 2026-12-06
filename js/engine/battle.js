@@ -11,6 +11,8 @@
 //   gear = item instances (data/gear.js). A leader's own gear only matters for their survival (aftermath).
 //   ship: { turbo, survival },  orbital strikes per Ground Assault; survival = points off every permanent-loss roll (aftermath)
 //   retreat: 'never' | 'heavy' | 'cautious',
+//   orders: { doctrine, fire, orbital, support }   optional battle orders (data/orders.js); absent = the defaults
+//   force[i].from   optional: the unit is held back and first fights in this stage (index)
 // }
 // The force order is the lane order: the first units that fit a theater take the lanes, the rest
 // are reserves that step in when a lane empties.
@@ -18,7 +20,7 @@
 // events (for playback):
 //   { t:'stage', i, theater, p:[force index...], e:[{ type, vet, alive }], pen:[force index...] }   pen = fighting without the right environment kit
 //   { t:'in', s:'p'|'e', u, lane }                    a unit takes a lane (u = force index, or enemy index in this stage)
-//   { t:'sup', k:'air'|'orb'|'strafe', u, to, dmg, down, alive }   opening support fire; air/orb hit enemy `to`, strafe hits our `to`
+//   { t:'sup', k:'air'|'orb'|'strafe'|'close', u, to, dmg, down, alive }   opening support fire; air/orb hit enemy `to`, strafe/close hit our `to`
 //   { t:'round', n }
 //   { t:'atk', s, u, to, dmg, down, alive }           side s's unit u hits the other side's unit `to`; alive = target members left
 //   { t:'withdraw' } | { t:'stall' }
@@ -30,6 +32,7 @@ import { ENEMY_BY_ID } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
 import { THEATERS, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS } from '../data/combat.js';
 import { gearMods } from '../data/gear.js';
+import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, DANGER_CLOSE_ATK } from '../data/orders.js';
 
 function playerUnit(f, idx) {
   let def, atkPct = 100, armorAdd = 0;
@@ -66,6 +69,16 @@ export function simulate(input) {
   const rng = createRng(input.seed);
   const ev = [];
   const force = input.force.map(playerUnit);
+  // Battle orders. With none given every number below is neutral and the battle runs exactly as before.
+  const ord = input.orders || {};
+  const doc = DOCTRINE_BY_ID[ord.doctrine] || {}, fire = FIRE_BY_ID[ord.fire] || { id: 'line' }, plan = ORBITAL_BY_ID[ord.orbital] || { id: 'spread' }, sup = SUPPORT_BY_ID[ord.support] || {};
+  const ordAtk = (100 + (doc.atkPct || 0)) * (100 + (fire.atkPct || 0)) * (100 + (sup.atkPct || 0));
+  force.forEach((u, i) => {
+    u.from = Math.max(0, input.force[i].from | 0);
+    if (ordAtk !== 1000000) u.atkPct = Math.floor((u.atkPct * ordAtk) / 1000000);
+    u.armorAdd += doc.armor || 0;
+    if (sup.spd) u.def = { ...u.def, spd: u.def.spd + sup.spd };
+  });
   const turbo = Math.max(0, (input.ship && input.ship.turbo) | 0);
   const retreatPct = (RETREAT[input.retreat] || RETREAT.never).pct;
   const env = input.env || 'temperate';
@@ -89,7 +102,7 @@ export function simulate(input) {
 
   function runStage(st, i, space) {
     const th = THEATERS[st.theater];
-    const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0);
+    const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0 && u.from <= i);
     const foes = st.enemies.map(enemyUnit);
     const hostile = env !== 'temperate' && ENV_THEATERS.includes(st.theater);
     for (const u of force) u.pen = hostile && ENV_ARMS.includes(u.def.arm) && !u.envs.includes(env) ? ENV_PENALTY_PCT : 100;
@@ -111,9 +124,16 @@ export function simulate(input) {
       }
       if (space !== 'lost') {
         for (let n = 0; n < turbo; n++) {
-          const t = pickAlive(foes); if (!t) break;
-          const d = hit(ORBITAL_ATK, 100, 100, 100, 100, t), down = wound(t, d);
+          let t;
+          if (plan.id === 'concentrate') { t = null; for (const f of foes) if (f.alive > 0 && (!t || hpLeft(f) > hpLeft(t))) t = f; }
+          else t = pickAlive(foes);
+          if (!t) break;
+          const d = hit(ORBITAL_ATK, 100, 100, 100, plan.dmgPct || 100, t), down = wound(t, d);
           ev.push({ t: 'sup', k: 'orb', u: -1, to: t.idx, dmg: d, down, alive: t.alive });
+          if (plan.id === 'danger') {
+            const own = pickAlive(mine);
+            if (own) { const d2 = hit(DANGER_CLOSE_ATK, 100, 100, 100, 100, own), down2 = wound(own, d2); ev.push({ t: 'sup', k: 'close', u: -1, to: own.idx, dmg: d2, down: down2, alive: own.alive }); }
+          }
         }
       } else {
         for (const t of mine) {
@@ -139,6 +159,15 @@ export function simulate(input) {
     // The unit opposite, else the nearest occupied lane (lower lane first on a tie).
     const target = (s, lane) => {
       const line = sides[s === 'p' ? 'e' : 'p'].line;
+      if (s === 'p' && fire.id !== 'line') {                 // fire orders: the whole force picks the same enemy
+        let best = null, score = 0;
+        for (const u of line) {
+          if (!u || u.alive <= 0) continue;
+          const v = fire.id === 'focus' ? -hpLeft(u) : u.def.atk * u.atkPct * efficacy(u.alive, u.def.size, u.def.slack);
+          if (!best || v > score) { best = u; score = v; }
+        }
+        return best;
+      }
       for (let d = 0; d < th.width; d++) {
         const a = line[lane - d]; if (a && a.alive > 0) return a;
         const b = line[lane + d]; if (b && b.alive > 0) return b;
