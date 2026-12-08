@@ -83,4 +83,4 @@ function cell(t, diff) {
   const top = Object.entries(liked).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k, v]) => `${k} ${v}`).join(', ');
   return `default ${String(pc(def)).padStart(3)}%  found ${String(pc(found)).padStart(3)}%  (${pc(found) - pc(def) >= 0 ? '+' : ''}${pc(found) - pc(def)})  random ${String(pc(rand)).padStart(3)}%   dead ${(defDead / (n * TEST)).toFixed(1)} -> ${(foundDead / (n * TEST)).toFixed(1)}   best plans use: ${top}`;
 }
-for (let t = 0; t < 4; t++) for (const d of DIFFS) console.log(`${H.HULLS[t].short.padEnd(10)} diff ${d}  ${cell(t, d)}`);
+for (let t = 0; t < 4; t++) if (!process.env.HULL || +process.env.HULL === t) for (const d of DIFFS) console.log(`${H.HULLS[t].short.padEnd(10)} diff ${d}  ${cell(t, d)}`);

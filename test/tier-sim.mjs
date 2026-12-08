@@ -1,5 +1,5 @@
 // How hard the mission board is for each flagship: win rate and permanent losses by difficulty,
-// with every berth filled, at no upgrades and at full upgrades. Space-only missions are shown apart
+// with every berth filled, at no upgrades, half upgrades and full upgrades. Space-only missions are shown apart
 // because hangar berths differ most between hulls.
 //   node test/tier-sim.mjs [missions per cell]
 import * as R from '../js/game/rules.js';
@@ -17,7 +17,7 @@ const MIX = { infantry: ['stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout
 function fresh(t, full) {
   const now = 1_800_000_000_000, g = R.newGame(now, 'Sim');
   g.credits = 1e9; g.ship.hull = H.HULLS[t].id;
-  for (const k of H.TRACKS) g.ship.tracks[k.id] = full ? maxOf(H.HULLS[t], k.id) : 0;
+  for (const k of H.TRACKS) g.ship.tracks[k.id] = full === 1 ? maxOf(H.HULLS[t], k.id) : full ? Math.ceil(maxOf(H.HULLS[t], k.id) / 2) : 0;
   const cap = H.berths(g.ship), used = R.berthsUsed(g);
   for (const arm of Object.keys(MIX)) for (let n = used[arm], i = 0; n < cap[arm]; n++, i++) { const d = UNIT_BY_ID[MIX[arm][i % MIX[arm].length]]; R.recruit(g, d.tier <= t ? d.id : MIX[arm][0]); }
   return { g, now };
@@ -43,5 +43,5 @@ export { cell };
 if (process.argv[1] && process.argv[1].endsWith('tier-sim.mjs')) for (let t = 0; t < H.HULLS.length; t++) {
   const cap0 = H.berths({ hull: H.HULLS[t].id, tracks: Object.fromEntries(H.TRACKS.map(k => [k.id, 0])) }), cap1 = H.berths({ hull: H.HULLS[t].id, tracks: Object.fromEntries(H.TRACKS.map(k => [k.id, maxOf(H.HULLS[t], k.id)])) });
   console.log(`\n${H.HULLS[t].short}  berths ${Object.values(cap0).join('/')} -> ${Object.values(cap1).join('/')}      (win% / permanent losses, difficulty 1..5)`);
-  for (const full of [0, 1]) for (const kind of ['space', 'other']) console.log(`  ${full ? 'maxed' : 'bare '} ${kind.padEnd(6)} ${[1, 2, 3, 4, 5].map(d => cell(t, full, d, kind)).join('  ')}`);
+  for (const full of [0, 0.5, 1]) for (const kind of ['space', 'other']) console.log(`  ${full === 1 ? 'maxed' : full ? 'half ' : 'bare '} ${kind.padEnd(6)} ${[1, 2, 3, 4, 5].map(d => cell(t, full, d, kind)).join('  ')}`);
 }

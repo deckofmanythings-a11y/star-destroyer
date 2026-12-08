@@ -380,7 +380,7 @@ click, then click), portraits on tokens (they show the unit's short code), and a
 
 The balance pass. Still offline only (`?offline=1&map=1`); the live game is unchanged.
 
-**Enemy strength is fitted per theater and hull.** `MAP_FOE_PCT` in `js/data/mapstats.js` scales enemy attack and toughness on the map; `test/map-fit.mjs` fits it so a bare ship on the default plan wins about 73 to 85% at difficulty 3. Difficulty 5 and 6 add 5% and 12% (`MAP_DIFF_PCT`). Armored hulls needed 185 to 290% strength to be contested on the ground, which made every enemy a sponge, so ground stages field more enemy units instead (`MAP_FOE_COUNT_PCT`: 150%, 200%, 250% of the listed enemies on Arquitens, Victory, Imperial) and strength stays near 120%. The economy tables shared with the lane game were not touched.
+**Enemy strength is fitted per theater and hull.** `MAP_FOE_PCT` in `js/data/mapstats.js` scales enemy attack and toughness on the map; `test/map-fit.mjs` fits it so a bare ship on the default plan wins about 73 to 85% at difficulty 3. Difficulty 4 and 5 add a further percentage (`MAP_DIFF_PCT`; see 8e for today's values). Armored hulls needed 185 to 290% strength to be contested on the ground, which made every enemy a sponge, so ground stages field more enemy units instead (`MAP_FOE_COUNT_PCT`: 150%, 200%, 250% of the listed enemies on Arquitens, Victory, Imperial) and strength stays near 120%. The economy tables shared with the lane game were not touched.
 
 **What a plan is worth** (`test/plan-sim.mjs`: a simulated Captain searches stances and placement on some seeds, scored on seeds it has not seen, difficulty 3, bare ship):
 
@@ -423,7 +423,39 @@ Built and playable offline (`?offline=1&map=1`). The live switch is prepared but
 
 **The live switch** is one constant, `MAP_COMBAT` in `js/data/version.js`, read by the Edge Function, the dev server and the client. With it on, every mission and Deep Strike run is fought on the map engine, the planner shows maps and stances, and the Codex describes map combat (terrain, flanking, objectives, stances). Missions already fought keep replaying on the lane engine. A rehearsal with it on locally passed the test suite and a Deep Strike mission planned and played at phone width. Measured cost: 1.3 ms a battle on average for 13 units at Imperial tier, 6 ms at worst.
 
-Open before switching on: the balance gaps listed in 8c (Arquitens default too safe, lean-force and multi-objective Gambits on Victory and Imperial).
+The balance gaps listed in 8c were closed in 8e.
+
+## 8e. Balance gaps closed (2026-12-08)
+
+Still offline only; `MAP_COMBAT` is still off.
+
+**Why the map felt harsher at the top.** On lanes each unit fights the unit opposite, so strength adds up in a straight line. On a map everyone can shoot at the same target, so an advantage compounds: upgrades are worth more and each step of difficulty bites harder. A half-upgraded Victory won 4% of difficulty-5 space missions on the map against 48% on lanes. A per-stage random swing in enemy strength (up to 20% either way) was tried and barely moved the odds, so it was dropped. The fix is in the difficulty table: `MAP_DIFF_PCT` is now 108% at difficulty 4 and 106% at difficulty 5 (was 105% and 112%).
+
+Win rate, half-upgraded ship, default plan (`test/tier-sim.mjs`, which now has a half-upgraded row), lane / map:
+
+| Hull | Space d4 | Space d5 | Other d4 | Other d5 |
+|---|---|---|---|---|
+| Arquitens | 88 / 88 | 72 / 71 | 71 / 80 | 42 / 49 |
+| Victory | 83 / 61 | 48 / 15 | 61 / 69 | 38 / 30 |
+| Imperial | 73 / 88 | 25 / 18 | 69 / 80 | 39 / 39 |
+| Executor | 56 / 77 | 16 / 7 | 56 / 72 | 35 / 29 |
+
+The map rewards upgrades more than lanes did. At difficulty 5 a maxed ship wins 35 to 75% on the map (35 to 75% on lanes), while a bare ship wins 0 to 5% (10 to 19% on lanes). Space at difficulty 5 on a half-upgraded Victory or Executor is the one place still well under its lane number.
+
+**Arquitens.** Enemy strength raised (space 84 to 88, ground 104 to 109, objective 90 to 95). The default plan at difficulty 3 on a bare ship now wins 79% (was 93%) and a searched plan 95%, so planning is worth +16 (was +4). The other hulls are unchanged at +9 (Raider), +12 (Victory), +12 (Imperial).
+
+**Lean-force Gambit.** Most of the reported gap was a fault in the simulator, not the game: `test/gambit-sim.mjs` was cutting the force to the lane limit while the game judged by the map limit. With that fixed, the limit is the lane number scaled by the extra ground enemies, plus one unit on every hull above the Raider. Gambit success, lane / map:
+
+| Hull | 1 objective | 2 objectives | 3 objectives | Lean force |
+|---|---|---|---|---|
+| Raider | 66 / 65 | 47 / 51 | 38 / 34 | 82 / 76 |
+| Arquitens | 73 / 80 | 54 / 54 | 46 / 48 | 70 / 84 |
+| Victory | 65 / 63 | 35 / 36 | 30 / 33 | 72 / 78 |
+| Imperial | 62 / 69 | 35 / 36 | 16 / 27 | 66 / 71 |
+
+**Deep Strike** was refitted for the new values (`MAP_RUN_PCT = [104, 103, 88, 93]`). Runs finished, lane / map over 400 runs: Raider 38 / 36, Arquitens 37 / 34, Victory 34 / 33, Imperial 37 / 42.
+
+**Orders** were rechecked and are still roughly neutral trade-offs (each within 3 points of By the book).
 
 ## 9. Risks and open questions
 

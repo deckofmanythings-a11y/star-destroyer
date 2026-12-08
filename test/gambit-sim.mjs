@@ -6,7 +6,7 @@ import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULLS, HULL_BY_ID, TRACKS, berths, trackMaxOf } from '../js/data/hulls.js';
 import { THEATERS } from '../js/data/combat.js';
 import { genMission } from '../js/game/missiongen.js';
-import { OBJECTIVES } from '../js/game/gambits.js';
+import { OBJECTIVES, gambitForMap } from '../js/game/gambits.js';
 
 const N = +process.argv[2] || 400;
 const armOf = (u) => UNIT_BY_ID[u.type].arm;
@@ -33,7 +33,7 @@ for (let t = 0; t < 4; t++) {
     let units = g.units.filter(u => arms.has(armOf(u)));
     if (ids.includes('no_air')) units = units.filter(u => armOf(u) !== 'fighter');
     if (ids.includes('no_armor')) units = units.filter(u => armOf(u) !== 'armor');
-    const lean = offer.gambit.objs.find(o => o.id === 'lean');
+    const lean = (R.SIM.map ? gambitForMap(offer.gambit, offer, t) : offer.gambit).objs.find(o => o.id === 'lean');   // the limit as the map states it
     if (lean) { // keep at least one unit per needed theater, then fill
       const keep = []; for (const s of offer.stages) { const u = units.find(x => THEATERS[s.theater].arms.includes(armOf(x)) && !keep.includes(x)); if (u && keep.length < lean.n) keep.push(u); }
       for (const u of units) if (keep.length < lean.n && !keep.includes(u)) keep.push(u);

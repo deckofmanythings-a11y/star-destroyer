@@ -29,12 +29,12 @@ export const MAP_DMG_PCT = 30;
 // armor and orbital fire make open ground kind to the attacker, and a building is not. Fitted with
 // test/map-fit.mjs so that a ship with nothing upgraded, on the default plan, wins about 3 in 4
 // single-stage missions of each kind at difficulty 3.
-export const MAP_FOE_PCT = { space: [100, 84, 103, 106, 122], ground: [99, 104, 120, 123, 124], objective: [82, 90, 97, 102, 112] };
+export const MAP_FOE_PCT = { space: [100, 88, 103, 106, 122], ground: [99, 109, 120, 123, 124], objective: [82, 95, 97, 102, 112] };
 // A Ground Assault against a flagship that carries armor needs more enemy on the field, not just a
 // tougher one: the stage's enemy list is repeated up to this % of its size (extra units that do not
 // fit in the enemy's deploy zone come on as reserves).
 // Deep Strike on the map: enemy strength by the run ship's hull, on top of the table above (fitted with test/run-sim.mjs).
-export const MAP_RUN_PCT = [104, 106, 88, 92];
+export const MAP_RUN_PCT = [104, 103, 88, 93];
 export const MAP_FOE_COUNT_PCT = { ground: [100, 100, 150, 200, 250] };
 export function mapEnemies(enemies, tier, theater) {
   const pct = (MAP_FOE_COUNT_PCT[theater] || [])[tier] || 100, want = Math.round((enemies.length * pct) / 100), out = enemies.slice();
@@ -43,7 +43,7 @@ export function mapEnemies(enemies, tier, theater) {
 }
 // On top of that, by difficulty 0..5: the hardest missions bring more enemy units, which a full force
 // on a map handles better than it did in lanes.
-export const MAP_DIFF_PCT = [100, 100, 100, 100, 105, 112];
+export const MAP_DIFF_PCT = [100, 100, 100, 100, 108, 106];
 export const foePct = (tier, theater, diff = 3) => Math.floor((((MAP_FOE_PCT[theater] || MAP_FOE_PCT.objective)[tier] || 100) * (MAP_DIFF_PCT[diff] || 100)) / 100);
 export const MAX_TURNS = 20;          // a stage not won by then is lost
 export const HOLD_TURNS = 2;          // turns in a row on the objective that win the stage

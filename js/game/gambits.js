@@ -128,7 +128,7 @@ export const MAP_SWIFT_ADD = 5;
 export function gambitForMap(gambit, m, tier) {
   if (!gambit) return gambit;
   const more = m.stages.some(s => s.theater === 'ground') ? (MAP_FOE_COUNT_PCT.ground[tier] || 100) : 100;
-  return { ...gambit, objs: gambit.objs.map(o => (o.id === 'swift' ? { ...o, n: o.n + MAP_SWIFT_ADD } : o.id === 'lean' ? { ...o, n: Math.ceil((o.n * more) / 100) + Math.min(2, tier) } : o)) };
+  return { ...gambit, objs: gambit.objs.map(o => (o.id === 'swift' ? { ...o, n: o.n + MAP_SWIFT_ADD } : o.id === 'lean' ? { ...o, n: Math.ceil((o.n * more) / 100) + Math.min(1, tier) } : o)) };
 }
 
 // A stored Gambit checked against today's rules: objectives that no longer fit the mission, or that
