@@ -539,3 +539,23 @@ officer leader assignment (reflected in the planner).
   save without credits (refusals), and 23 Node-versus-Jint management steps in EngineCheck.
 - **Not in Unity.** Flagship (upgrades, rooms, ship name), Deep Strike, Records detail, drag and
   drop in Forces and Armory, art on these screens, the requisition reveal animation.
+
+## 8j. Unity client: Flagship, Deep Strike, Records (2026-12-08)
+
+The Unity menu is now Orders, Forces, Armory, Requisition, Flagship, Deep Strike, Records, which
+covers every web screen except the Codex.
+
+- **Flagship:** systems and upgrades, special rooms, the Proving Action and promotion to the next
+  hull, ship naming.
+- **Deep Strike:** the whole run loop (launch, run screen with its own force and stock, run
+  planner, deploy with hash check, spoils, abandon, summary).
+- **Records:** the mission log and memorial, as on the web. No replay of old missions: the
+  server returns no past reports.
+- **Second copy.** `Assets/StreamingAssets/engine/strike.js` in the Unity project ports the view
+  logic of `flagship.js`, `strike.js`, `records.js` and the ship-naming check; `manage.js` copies
+  the `scope.js` action map for runs; `plan.js` copies the run wording of the planner and report.
+- **Server actions added:** upgrade, buildRoom, nameShip, runStart, runPick, runAbandon,
+  runDeploy, runEquip, runUnequip, runAutoEquip, runAssignHero.
+- **Tested.** Local dev server only. Flagship flow 83 checks (1600x900 and 1920x1080); runs flow
+  185 checks, 12 battles with 12 hash matches, including lost, abandoned and completed runs.
+  EngineCheck: 55 Node-versus-Jint strike steps. Not pressed by any flow: runUnequip.
