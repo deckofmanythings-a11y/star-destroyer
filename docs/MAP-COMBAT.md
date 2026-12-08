@@ -352,6 +352,30 @@ What the simulator shows at this setting (150 missions per hull, no placement, d
   design asks for is phase 3 work.
 - A battle takes under 1 ms to simulate, so server cost is not a concern.
 
+## 8b. Phase 2 as built (2026-12-08)
+
+Map combat can be played in the offline dev build. The live game is unchanged.
+
+- **How to turn it on:** start the dev server and open `http://localhost:4397/?offline=1&map=1`
+  (`&map=0` turns it off again; the choice is remembered for the tab). The live site ignores the flag.
+- **Rules:** `runMission(g, plan, now, { map: true })` fights on the map engine. Only the dev
+  server passes that option; the Edge Function does not. The plan gains `place`, `stance`,
+  `escort` and `airRow`. A stage's map is fixed by the mission's id (`stageMap` in `data/maps.js`),
+  so the planner shows the same map the battle uses, with no change to saved missions.
+- **Planner** (`js/app/planner.js`): each stage card shows its map with the enemy's starting
+  positions and your own. Click a unit, then a tile in the blue columns, to place it; Auto-place
+  clears your placements for that stage. Each committed unit has a stance menu (and an escort
+  target when its stance is Escort). Walking barrage is in the bombardment menu, and a Ground
+  Assault after a Space Battle lets you pick the row to strafe.
+- **Tactical view** (`js/app/map-view.js`, drawing in `js/app/map-draw.js`): top-down playback of
+  the log: moves along their paths, tracers, damage numbers, support strikes, reveals, the
+  flagship beside Space Battle maps, and the same log panel, speed, pause and skip controls as
+  the lane view. No camera yet; that is phase 4.
+
+Not done in this phase: the new Gambit objectives, "?" tiles for hidden enemies on the planner
+(hidden enemies are shown as "?" but always in their true position), dragging (placement is
+click, then click), portraits on tokens (they show the unit's short code), and any phone layout work.
+
 ## 9. Risks and open questions
 
 - **Balance is a full redo.** Today's numbers assume every unit shoots every round. On a map,

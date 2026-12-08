@@ -42,7 +42,7 @@ const actions = {
   autoEquip: (b) => withSave((g) => R.autoEquip(g, String(b.owner || ''))),
   scrap: (b) => withSave((g) => R.scrap(g, b.items)),
   runStart: (b) => withSave((g, now) => R.runStart(g, Number(b.ship) | 0, now)),
-  runDeploy: (b) => withSave((g, now) => { const m = R.runDeploy(g, b.plan || {}, now); return { report: m.report, ended: m.ended || null }; }),
+  runDeploy: (b) => withSave((g, now) => { const m = R.runDeploy(g, b.plan || {}, now, { map: !!b.map }); return { report: m.report, ended: m.ended || null }; }),
   runPick: (b) => withSave((g) => R.runPick(g, Number(b.index) | 0)),
   runAbandon: () => withSave((g, now) => R.runAbandon(g, now)),
   runEquip: (b) => withSave((g) => R.runEquip(g, String(b.item || ''), String(b.owner || ''))),
@@ -58,7 +58,7 @@ const actions = {
   nameShip: (b) => withSave((g) => R.nameShip(g, b.name)),
   newOrders: () => withSave((g, now) => R.newOrders(g, now)),
   pack: (b) => withSave((g) => R.openPack(g, String(b.pack || ''))),
-  deploy: (b) => withSave((g, now) => ({ report: R.runMission(g, b.plan || {}, now).report })),
+  deploy: (b) => withSave((g, now) => ({ report: R.runMission(g, b.plan || {}, now, { map: !!b.map }).report })),
   // Dev only: free credits.
   devCredits: (b) => withSave((g) => { g.credits += +b.n || 5000; g.materiel += +b.n || 5000; }),
   // Dev only: one random item per arm you can use, at a chosen rarity floor.

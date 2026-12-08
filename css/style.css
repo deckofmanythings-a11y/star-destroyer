@@ -454,3 +454,16 @@ label.check { flex-direction: row; align-items: center; gap: 8px; text-transform
 .ordh { margin: 18px 0 0; } .retreat.ord { margin-top: 10px; } .ordnote { margin-top: 10px; }
 .frow select.hold { width: auto; max-width: 150px; font-size: 11px; padding: 2px 4px; }
 .ordline { margin: 0 0 10px; }
+
+/* Map combat (offline dev build): stage maps in the planner and the tactical battle view */
+.mapwrap { overflow-x: auto; margin: 8px 0 4px; }
+.mapwrap canvas { display: block; }
+canvas.stagemap { cursor: pointer; }
+.maptools { gap: 8px; align-items: center; margin-bottom: 6px; }
+.airrow { display: block; margin: 4px 0 8px; } .airrow select { margin-left: 6px; }
+.maparena { min-height: 0; }
+.maplegend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.maplegend .lg { display: inline-block; width: 11px; height: 11px; margin-right: 5px; vertical-align: -1px; border: 1px solid; }
+.lg.c { color: rgba(90,208,138,.8); background: rgba(90,208,138,.16); } .lg.h { color: rgba(240,192,74,.8); background: rgba(240,192,74,.12); }
+.lg.r { color: rgba(201,162,90,.6); background: repeating-linear-gradient(45deg, rgba(201,162,90,.4) 0 2px, transparent 2px 4px); } .lg.o { color: #e0263f; transform: rotate(45deg) scale(.8); }
+.frow select.hold { max-width: 130px; }

@@ -12,6 +12,10 @@ const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 try { if (local && new URLSearchParams(location.search).has('offline')) sessionStorage.setItem('sd.offline', '1'); } catch { /* storage unavailable */ }
 export const OFFLINE = local && (() => { try { return sessionStorage.getItem('sd.offline') === '1'; } catch { return false; } })();
 
+// Map combat (docs/MAP-COMBAT.md) is offline-only for now: add ?map=1 (or ?map=0 to turn it off again).
+try { const q = new URLSearchParams(location.search); if (OFFLINE && q.has('map')) sessionStorage.setItem('sd.map', q.get('map') === '0' ? '0' : '1'); } catch { /* storage unavailable */ }
+export const MAPMODE = OFFLINE && (() => { try { return sessionStorage.getItem('sd.map') === '1'; } catch { return false; } })();
+
 // Read the auth redirect BEFORE supabase-js consumes and clears the URL hash. A password-reset
 // link lands here as #access_token=…&type=recovery, or as #error=…&error_description=… when the
 // link is expired or already used.

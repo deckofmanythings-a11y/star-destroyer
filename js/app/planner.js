@@ -20,12 +20,19 @@ import { showBattle } from './battle-view.js';
 import { MAIN } from './scope.js';
 import { DOCTRINES, FIRE_ORDERS, ORBITAL_PLANS, SUPPORTS, DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, supportCost } from '../data/orders.js';
 import { roomBonus } from '../data/run.js';
+import { MAPMODE } from './api.js';
+import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
+import { stageMap, MAP_BY_ID, deployCols } from '../data/maps.js';
+import { STANCES, STANCE_BY_ID, mapStat } from '../data/mapstats.js';
+import { fit, cellFor, tileAt, drawTerrain, drawUnit, ARM_COLOR } from './map-draw.js';
+import { FACTIONS } from '../data/enemies.js';
 
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat, sc }
-export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' }, from: {}, sc }; }
+export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' }, from: {}, place: {}, stance: {}, escort: {}, airRow: {}, sel: null, sc }; }
 // Whether the mission being planned belongs to a Deep Strike (for the nav highlight).
 export const planningRun = () => !!(plan && plan.sc.isRun);
 
+const BARRAGE = { id: 'barrage', name: 'Walking barrage', desc: 'One strike a turn on a whole column, starting on the enemy front line and walking deeper. It hits anything of yours in that column too.' };
 const NEED = { infantry: 'infantry', fighter: 'starfighters', armor: 'armor', hero: 'a hero going alone' };
 
 export function renderPlanner(panel, outer) {
@@ -95,6 +102,20 @@ export function renderPlanner(panel, outer) {
       else { const why = `You need ${th.arms.map(a => NEED[a]).join(' or ')} for the ${th.name}.`; warn = `<div class="warnbox bad">${esc(why)}</div>`; if (!blocker) blocker = why; }
     }
     const lanes = line.slice(0, th.width), res = line.slice(th.width);
+    if (MAPMODE) {
+      const mp = MAP_BY_ID[stageMap(m.id, i, st.theater).id], strafes = st.theater === 'ground' && m.stages.slice(0, i).some(x => x.theater === 'space') && sent.has('fighter');
+      return `<div class="card stagecard th-${st.theater}">
+        <div class="spread"><h3>${i + 1}. ${esc(th.name)}</h3><span class="small dim">${esc(mp.name)} · ${th.arms.map(a => ARM_WORD[a]).join(', ')}</span></div>
+        <div class="mapwrap"><canvas class="stagemap" data-stage="${i}"></canvas></div>
+        <div class="small spread maptools"><span class="dim">${plan.sel && plan.sel.stage === i ? 'Now click a tile in the blue columns.' : line.length ? 'Click one of your units, then a tile in the blue columns, to place it.' : 'Commit units to place them.'}</span>
+          <button class="mini" data-auto="${i}" ${plan.place[i] && Object.keys(plan.place[i]).length ? '' : 'disabled'}>Auto-place</button></div>
+        ${strafes ? `<label class="small airrow">If you win the sky, strafe <select data-air="${i}"><option value="-1">the fullest row</option>${mp.rows.map((_, r) => `<option value="${r}" ${plan.airRow[i] === r ? 'selected' : ''}>row ${r + 1}</option>`).join('')}</select></label>` : ''}
+        <div class="enemies">${st.enemies.map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'} · move ${mapStat(d).move} · range ${mapStat(d).range}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
+        ${hostile && ENV_THEATERS.includes(st.theater) ? `<div class="small envline">${envTag(envId)} Infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack and are slowed by rough ground.</div>` : ''}
+        ${i > 0 ? '<div class="small dim">Only units that survive the earlier stages fight here.</div>' : ''}
+        ${warn}
+      </div>`;
+    }
     return `<div class="card stagecard th-${st.theater}">
       <div class="spread"><h3>${i + 1}. ${esc(th.name)}</h3><span class="small dim">${th.width} lanes · ${th.arms.map(a => ARM_WORD[a]).join(', ')}</span></div>
       <div class="enemies">${st.enemies.map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
@@ -123,7 +144,15 @@ export function renderPlanner(panel, outer) {
     return `<div class="armgroup"><div class="armhead arm-${a}">${ARMS[a]}</div>${list.map(unitRow).join('') || '<div class="small dim">None aboard.</div>'}</div>`;
   }).join('');
 
-  const forceList = chosen.map((u, i) => { const d = UNIT_BY_ID[u.type]; return `<div class="frow"><span class="n">${i + 1}</span>${token(d.short, d.arm, 'sm')}<div class="grow">${esc(u.name)}${envNote(u)}</div>${holdSel(u.uid, d.arm)}
+  // Map combat: a stance for each unit (data/mapstats.js), and who an escort follows.
+  for (const key of ['stance', 'escort']) for (const k of Object.keys(plan[key])) if (!plan.units.includes(k) && !plan.solo.includes(k)) delete plan[key][k];
+  const stanceSel = (uid, def, hero) => {
+    if (!MAPMODE) return '';
+    const ms = mapStat(def, hero), cur = plan.stance[uid] || ms.stance;
+    const others = [...chosen.map(x => [x.uid, x.name]), ...soloHeroes.map(h => [h.uid, HERO_BY_ID[h.id].name])].filter(x => x[0] !== uid);
+    return `<select class="hold" data-stance="${esc(uid)}" title="${esc(STANCE_BY_ID[cur].desc)} Move ${ms.move}, range ${ms.range}.">${STANCES.filter(s => ms.move > 0 || s.id === 'hold' || s.id === 'overwatch').map(s => `<option value="${s.id}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}${s.id === ms.stance ? ' (default)' : ''}</option>`).join('')}</select>${cur === 'escort' ? `<select class="hold" data-escort="${esc(uid)}"><option value="">Escort whom?</option>${others.map(([id, nm]) => `<option value="${esc(id)}" ${plan.escort[uid] === id ? 'selected' : ''}>${esc(nm)}</option>`).join('')}</select>` : ''}`;
+  };
+  const forceList = chosen.map((u, i) => { const d = UNIT_BY_ID[u.type]; return `<div class="frow"><span class="n">${i + 1}</span>${token(d.short, d.arm, 'sm')}<div class="grow">${esc(u.name)}${envNote(u)}</div>${stanceSel(u.uid, d, null)}${holdSel(u.uid, d.arm)}
     <button class="mini" data-up="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button><button class="mini" data-down="${i}" ${i === chosen.length - 1 ? 'disabled' : ''} title="Move down">▼</button><button class="mini" data-rm="${esc(u.uid)}" title="Remove">✕</button></div>`; }).join('');
 
   let heroHtml = '';
@@ -159,15 +188,15 @@ export function renderPlanner(panel, outer) {
     <div class="planner-cols">
       <section class="card"><h3>Available forces</h3>${pool}${heroHtml}</section>
       <section class="card"><h3>Committed force</h3>
-        <p class="small dim">Lane order: in each stage the first units that can fight there take the lanes; the rest wait in reserve and step in when a lane empties.</p>
+        <p class="small dim">${MAPMODE ? 'Each unit follows its stance once the battle starts. Order matters only for who is placed first, and who waits in reserve when the deploy zone is full.' : 'Lane order: in each stage the first units that can fight there take the lanes; the rest wait in reserve and step in when a lane empties.'}</p>
         <div class="flist">${forceList || '<div class="small dim">Click units on the left to commit them.</div>'}</div>
-        ${soloHeroes.length ? `<div class="small" style="margin-top:8px"><span class="lbl">Solo</span> ${soloHeroes.map(h => `${esc(HERO_BY_ID[h.id].name)} ${holdSel(h.uid, 'hero')}`).join(', ')}</div>` : ''}
+        ${soloHeroes.length ? `<div class="small" style="margin-top:8px"><span class="lbl">Solo</span> ${soloHeroes.map(h => `${esc(HERO_BY_ID[h.id].name)} ${stanceSel(h.uid, { arm: 'hero' }, HERO_BY_ID[h.id])} ${holdSel(h.uid, 'hero')}`).join(', ')}</div>` : ''}
         <label class="retreat">Withdrawal orders<select id="ret">${Object.values(RETREAT).map(r => `<option value="${r.id}" ${plan.retreat === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
         <div class="small dim">${esc(RETREAT[plan.retreat].desc)}</div>
         <h3 class="ordh">Battle orders</h3>
         ${orderSel('doctrine', 'Doctrine', DOCTRINES, DOCTRINE_BY_ID)}
         ${orderSel('fire', 'Fire orders', FIRE_ORDERS, FIRE_BY_ID)}
-        ${hasGround ? (strikes > 0 || plan.orders.support === 'ordnance' ? orderSel('orbital', `Bombardment plan · ${strikes + (plan.orders.support === 'ordnance' ? SUPPORT_BY_ID.ordnance.turbo : 0)} strike${strikes + (plan.orders.support === 'ordnance' ? 2 : 0) === 1 ? '' : 's'} per Ground Assault`, ORBITAL_PLANS, ORBITAL_BY_ID) : '<div class="small dim ordnote">No orbital strikes: upgrade the Turbolaser Batteries, or buy an Ordnance resupply below.</div>') : ''}
+        ${hasGround ? (strikes > 0 || plan.orders.support === 'ordnance' ? orderSel('orbital', `Bombardment plan · ${strikes + (plan.orders.support === 'ordnance' ? SUPPORT_BY_ID.ordnance.turbo : 0)} strike${strikes + (plan.orders.support === 'ordnance' ? 2 : 0) === 1 ? '' : 's'} per Ground Assault`, MAPMODE ? ORBITAL_PLANS.concat(BARRAGE) : ORBITAL_PLANS, MAPMODE ? { ...ORBITAL_BY_ID, barrage: BARRAGE } : ORBITAL_BY_ID) : '<div class="small dim ordnote">No orbital strikes: upgrade the Turbolaser Batteries, or buy an Ordnance resupply below.</div>') : ''}
         <label class="retreat ord">Support <span class="small dim">· ${credits(supCost)} cr${sc.isRun ? " from the run's winnings" : ''}, paid at launch, win or lose</span><select id="o-support">${SUPPORTS.filter(x => x.needs !== 'ground' || hasGround).map(x => `<option value="${x.id}" ${plan.orders.support === x.id ? 'selected' : ''} ${x.id !== 'none' && purse < supCost ? 'disabled' : ''}>${esc(x.name)}${x.id === 'none' ? '' : ` · ${credits(supCost)} cr`}</option>`).join('')}</select></label>
         <div class="small dim">${esc(SUPPORT_BY_ID[plan.orders.support].desc)}${purse < supCost ? ' <span class="warn">You cannot afford support for this mission.</span>' : ''}</div>
       </section>
@@ -197,9 +226,42 @@ export function renderPlanner(panel, outer) {
   for (const key of ['doctrine', 'fire', 'orbital', 'support']) { const sel = wrap.querySelector('#o-' + key); if (sel) sel.onchange = (e) => { plan.orders[key] = e.target.value; redraw(); }; }
   wrap.querySelectorAll('[data-hold]').forEach(sel => { sel.onchange = (e) => { const v = +e.target.value; if (v) plan.from[sel.dataset.hold] = v; else delete plan.from[sel.dataset.hold]; redraw(); }; });
   wrap.querySelector('#ret').onchange = (e) => { plan.retreat = e.target.value; redraw(); };
+  if (MAPMODE) {
+    wrap.querySelectorAll('[data-stance]').forEach(sel => { sel.onchange = (e) => { plan.stance[sel.dataset.stance] = e.target.value; redraw(); }; });
+    wrap.querySelectorAll('[data-escort]').forEach(sel => { sel.onchange = (e) => { if (e.target.value) plan.escort[sel.dataset.escort] = e.target.value; else delete plan.escort[sel.dataset.escort]; redraw(); }; });
+    wrap.querySelectorAll('[data-auto]').forEach(b => { b.onclick = () => { delete plan.place[+b.dataset.auto]; plan.sel = null; redraw(); }; });
+    wrap.querySelectorAll('[data-air]').forEach(sel => { sel.onchange = (e) => { const v = +e.target.value; if (v >= 0) plan.airRow[+sel.dataset.air] = v; else delete plan.airRow[+sel.dataset.air]; }; });
+    // Each stage's map: where the enemy starts, and where your units will (placed by you, or automatically).
+    const entries = [...chosen.map(u => ({ uid: u.uid, type: u.type, name: u.name, alive: active(u, now), vet: 0, arm: UNIT_BY_ID[u.type].arm })), ...soloHeroes.map(h => ({ uid: h.uid, solo: h.id, name: HERO_BY_ID[h.id].name, alive: 1, vet: 0, arm: 'hero' }))];
+    const paintStage = (cv) => {
+      const i = +cv.dataset.stage, st = m.stages[i], th = THEATERS[st.theater], mp = stageMap(m.id, i, st.theater);
+      const force = entries.filter(f => th.arms.includes(f.arm) && heldTo(f.uid, f.arm) <= i);
+      // The engine's own placement, by running just this stage's setup.
+      const lay = simulateMap({ engineVersion: MAP_ENGINE_VERSION, seed: 1, env: envId, stages: [{ ...st, map: mp }], force: force.length ? force : [], ship: { turbo: 0 }, retreat: 'never', place: [plan.place[i] || {}] }).events.find(e => e.t === 'stage');
+      const rows = mp.flip ? MAP_BY_ID[mp.id].rows.slice().reverse() : MAP_BY_ID[mp.id].rows;
+      const mt = fit(cv, lay.w, lay.h, cellFor(Math.max(260, cv.parentElement.clientWidth || 360), lay.w, st.theater, 46), st.theater);
+      drawTerrain(mt, rows, st.theater, { zone: true });
+      lay.e.forEach((x) => { if (x.c < 0) return; const d = ENEMY_BY_ID[x.type]; drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'e', short: d.short, color: FACTIONS[d.faction].color, big: false, alive: x.alive, size: d.size, hp: 100, hid: !!x.hid }); });
+      const at = {};
+      lay.p.forEach((x) => { const f = force[x.u], def = f.solo ? { arm: 'hero' } : UNIT_BY_ID[f.type], ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null); at[x.c + ',' + x.r] = f.uid; if (ms.big) at[(x.c - 1) + ',' + x.r] = f.uid;
+        drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'p', short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[f.arm], big: !!ms.big, alive: f.alive, size: f.solo ? 1 : def.size, hp: 100, hid: false, sel: !!plan.sel && plan.sel.stage === i && plan.sel.uid === f.uid }); });
+      cv.onclick = (ev) => {
+        const box = cv.getBoundingClientRect(), t = tileAt(mt, ev.clientX - box.left, ev.clientY - box.top); if (!t) return;
+        const here = at[t[0] + ',' + t[1]];
+        if (here) { plan.sel = plan.sel && plan.sel.stage === i && plan.sel.uid === here ? null : { stage: i, uid: here }; redraw(); return; }
+        if (!plan.sel || plan.sel.stage !== i) return;
+        if (t[0] >= deployCols(lay.w)) { toast('Place units in the blue columns on your side.'); return; }
+        if (rows[t[1]][t[0]] === '#') { toast('Nothing can stand there.'); return; }
+        // Keep everyone where they are now, then move the chosen unit.
+        const fixed = {}; lay.p.forEach((x) => { fixed[force[x.u].uid] = [x.c, x.r]; });
+        fixed[plan.sel.uid] = t; plan.place[i] = fixed; plan.sel = null; redraw();
+      };
+    };
+    requestAnimationFrame(() => wrap.querySelectorAll('canvas.stagemap').forEach(paintStage));
+  }
   wrap.querySelector('#launch').onclick = async (e) => {
     e.target.disabled = true;
-    const r = await ctx.run(() => G.act(sc.act.deploy, { plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat, gambit: !!plan.gambit, orders: plan.orders, from: plan.from } }));
+    const r = await ctx.run(() => G.act(sc.act.deploy, { map: MAPMODE, plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat, gambit: !!plan.gambit, orders: plan.orders, from: plan.from, place: plan.place, stance: plan.stance, escort: plan.escort, airRow: plan.airRow } }));
     if (!r) { redraw(); return; }
     if (!r.report) { toast('The server sent no battle report.'); plan = null; ctx.go(sc.home); return; }
     // Hide what the mission paid into the main account until the playback ends. A run mission pays

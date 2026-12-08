@@ -170,6 +170,23 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
   for (const e of out.events) { if (e.t === 'reveal' && e.s === 'e' && e.u === 0) shown = true; else if (e.t === 'shot' && e.s === 'p' && e.to === 0 && !shown) early = true; }
   ok(!early, 'a hidden unit is not shot before it is revealed');
 }
+{ // through the rules: only when asked for, and the plan's placement and stances reach the engine
+  const R = await import('../js/game/rules.js');
+  const now = 1_800_000_000_000, g = R.newGame(now, 'Test'); g.credits = 1e6;
+  const offer = g.board.offers.find(o => o.stages.every(st => st.theater !== 'covert' && st.theater !== 'space')) || g.board.offers[0];
+  const th = new Set(offer.stages.flatMap(st => ({ space: ['fighter'], ground: ['armor', 'infantry'], objective: ['infantry'], covert: [] }[st.theater])));
+  const units = g.units.filter(u => th.has(UNIT_BY_ID[u.type].arm));
+  if (units.length) {
+    const g2 = JSON.parse(JSON.stringify(g));
+    const lane = R.runMission(g2, { mission: offer.id, units: units.map(u => u.uid), solo: [] }, now);
+    ok(lane.report.input.engineVersion !== 6 && !lane.report.input.place, 'without the flag a mission is a lane battle');
+    const m = R.runMission(g, { mission: offer.id, units: units.map(u => u.uid), solo: [], stance: { [units[0].uid]: 'hold', bogus: 'hold' }, place: { 0: { [units[0].uid]: [0, 0] } } }, now, { map: true });
+    const inp = m.report.input;
+    ok(inp.engineVersion === 6 && inp.stages.every(st => st.map && MAP_BY_ID[st.map.id].theater === st.theater), 'with the flag the mission is fought on maps');
+    ok(inp.force[0].stance === 'hold' && inp.place[0][units[0].uid][0] === 0, 'stance and placement are carried into the battle input');
+    ok(simulateMap(inp).hash === m.report.hash, 'the client can replay a map mission from its input');
+  } else ok(false, 'no usable offer for the rules test');
+}
 console.log(`map engine: 300 battles  ${JSON.stringify(results)}  turns/stage ${(sum.turns / sum.stages).toFixed(1)}  events: ${sum.moves} moves, ${sum.shots} shots (${sum.flank} flank/rear, ${sum.cover} into cover), ${sum.beats} beats`);
 console.log('map regression hash (300 cases):', fnv1a(all));
 console.log(bad ? `map engine: ${bad} failures` : 'map engine ok'); process.exit(bad ? 1 : 0);

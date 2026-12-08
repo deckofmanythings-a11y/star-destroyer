@@ -19,6 +19,9 @@
 // }
 import { createRng, randomSeed } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
+import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
+import { stageMap } from '../data/maps.js';
+import { STANCE_BY_ID } from '../data/mapstats.js';
 import { aftermath } from '../engine/aftermath.js';
 import { judge, repair } from './gambits.js';
 import * as OR from '../data/orders.js';
@@ -380,6 +383,8 @@ export function runMission(g, plan, now, opts = {}) {
 
   // Battle orders, and units held back for a later stage (plan.from = { uid: stage index }).
   const orders = OR.cleanOrders(plan.orders);
+  const useMap = !!opts.map;                               // map combat (docs/MAP-COMBAT.md): the dev server only, for now
+  if (useMap && plan.orders && plan.orders.orbital === 'barrage') orders.orbital = 'barrage';
   if (orders.support === 'ordnance' && !offer.stages.some(s => s.theater === 'ground')) orders.support = 'none';
   const sup = OR.SUPPORT_BY_ID[orders.support];
   const supCost = orders.support === 'none' ? 0 : OR.supportCost(offer.credits);
@@ -418,12 +423,24 @@ export function runMission(g, plan, now, opts = {}) {
     fail(`You need ${th.arms.map(a => ({ infantry: 'infantry', fighter: 'starfighters', armor: 'armor', hero: 'a hero going alone' }[a])).join(' or ')} for the ${th.name}.`);
   });
 
+  let mapPlan = {};
+  if (useMap) {
+    for (const f of force) {
+      const s = plan.stance && plan.stance[f.uid]; if (STANCE_BY_ID[s]) f.stance = s;
+      const e = plan.escort && plan.escort[f.uid]; if (typeof e === 'string' && force.some(x => x.uid === e && x !== f)) f.escort = e;
+    }
+    mapPlan = {
+      place: offer.stages.map((_, i) => { const src = plan.place && plan.place[i], o = {}; if (src && typeof src === 'object') for (const f of force) { const w = src[f.uid]; if (Array.isArray(w)) o[f.uid] = [w[0] | 0, w[1] | 0]; } return o; }),
+      airRow: offer.stages.map((_, i) => { const r = plan.airRow && plan.airRow[i]; return Number.isInteger(r) ? r : -1; }),
+    };
+  }
   const input = {
-    engineVersion: ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) }, retreat, orders,
+    ...mapPlan,
+    engineVersion: useMap ? MAP_ENGINE_VERSION : ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: useMap ? offer.stages.map((s, i) => ({ ...s, map: stageMap(offer.id, i, s.theater) })) : offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) }, retreat, orders,
     mission: { id: offer.id, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, tpl: offer.tpl, kind: offer.kind || null },
   };
   g.credits -= supCost;                                    // support is paid for at launch, win or lose
-  const battle = simulate(input);
+  const battle = useMap ? simulateMap(input) : simulate(input);
   const after = aftermath(input, battle);
   const won = battle.result === 'win';
   const pct = timerPct(g.ship);
@@ -620,10 +637,10 @@ function runFinish(g, how, now) {
   return g.lastRun;
 }
 
-export function runDeploy(g, plan, now) {
+export function runDeploy(g, plan, now, opts = {}) {
   const r = g.run; if (!r) fail('No Deep Strike is under way.');
   if (r.phase !== 'mission') fail('Choose your spoils first.');
-  const m = runMission(r, plan, r.step, { run: true });
+  const m = runMission(r, plan, r.step, { run: true, map: !!opts.map });
   const out = { report: m.report, input: m.input, battle: m.battle };
   if (m.battle.result !== 'win') { out.ended = runFinish(g, 'lost', now); return out; }
   r.wins++; r.step++;

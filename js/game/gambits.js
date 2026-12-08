@@ -110,7 +110,7 @@ export const preview = (gambit, force, m) => gambit.objs.map(obj => { const d = 
 // Rounds fought in each stage, from the battle's events.
 export function stageRounds(battle) {
   const out = []; let cur = 0;
-  for (const e of battle.events) { if (e.t === 'stage') cur = 0; else if (e.t === 'round') cur = e.n; else if (e.t === 'stageEnd') out.push(cur); }
+  for (const e of battle.events) { if (e.t === 'stage') cur = 0; else if (e.t === 'round' || e.t === 'turn') cur = e.n; else if (e.t === 'stageEnd') out.push(cur); }
   return out;
 }
 // After the battle. -> { checks: [{ id, text, ok }], ok }   ok = every objective met AND the mission won
