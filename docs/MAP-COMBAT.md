@@ -521,3 +521,21 @@ after-action report, back to the refreshed board. Details and flags are in its R
   rejected plan; the replay hash matched the server on every deploy. All ended in wins.
 - **Not in Unity.** Deep Strike, requesting new orders, Forces, kits, Armory, Requisitions, Records
   detail, officer leader assignment. Sign-in and a live deploy are still untested.
+
+## 8i. Unity client: Forces, Armory, Requisition, new orders, leaders (2026-12-08)
+
+Added to the Unity client behind an Orders / Forces / Armory / Requisition menu: requesting new
+orders, the Forces screen (reinforce, dismiss, rename, recruit, kit slots, auto-equip), the
+Armory (issue, scrap, scrap all Standard), all five Requisition packs with their reveals, and
+officer leader assignment (reflected in the planner).
+
+- **Second copy.** `Assets/StreamingAssets/engine/manage.js` in the Unity project ports the view
+  logic of `forces.js`, `gear-ui.js`, `armory.js`, `requisition.js` and the `orders.js` toasts.
+  Rules, costs and text still come from the synced modules, but a change to those web screens
+  must be repeated there.
+- **Server actions the client may send:** me, deploy, newOrders, recruit, reinforce, dismiss,
+  rename, assignHero, equip, unequip, autoEquip, scrap, pack.
+- **Tested.** Local dev server only: 183 checks per run at 1600x900 and 1920x1080, a run on a
+  save without credits (refusals), and 23 Node-versus-Jint management steps in EngineCheck.
+- **Not in Unity.** Flagship (upgrades, rooms, ship name), Deep Strike, Records detail, drag and
+  drop in Forces and Armory, art on these screens, the requisition reveal animation.
