@@ -30,6 +30,7 @@ Changes:
 ## 2. The battlefield
 
 One tile holds one unit (a platoon, a squadron, a walker lance, or one officer going alone).
+The one exception is the AT-AT, which takes two tiles (see "The AT-AT" below).
 
 | Theater | Grid | Who fights | Notes |
 |---|---|---|---|
@@ -117,13 +118,45 @@ First pass, to be tuned by simulation:
 | Occupier Tank | 3 | 4 | Road +2 |
 | AT-ST | 4 | 4 | |
 | AT-DP | 4 | 5 | |
-| AT-AT | 1 | 7 | Occupies one tile; shoots over Blocked tiles; cannot be flanked for cover purposes |
+| AT-AT | 1 | 7 | Two tiles; shoots over Blocked tiles; see below |
 | TIE Fighter | 5 | 2 | |
 | TIE Interceptor | 6 | 2 | |
 | TIE Bomber | 3 | 2 | 250% vs capital ship and station tiles |
 | Gunboat | 4 | 4 | |
 | TIE Defender | 6 | 3 | |
 | Officer alone | 4 | 2-4 | By officer; Force users get range 1 and a large adjacent bonus |
+
+### The AT-AT
+
+The top ground unit is the one thing on the map bigger than a tile. It should look and play that way.
+
+- It occupies **two tiles in a line along its facing**: a front tile and a rear tile. It moves
+  forward one tile a turn; turning 90 degrees takes its whole move, and needs the tile it swings
+  into to be free.
+- It can be shot at through either tile. Flank and rear bonuses apply (a walker caught side-on is
+  in trouble), but it never gets cover.
+- It **blocks line of sight** like a wall, for both sides. Infantry of its own side standing
+  directly behind its rear tile count as in cover. Advancing behind the walker is a real plan.
+- It cannot enter cover, rough or high-ground tiles, and nothing can share or pass through its tiles.
+- In the deploy zone it takes two tiles of the Captain's choice, facing the enemy.
+- Pathing treats it as a two-tile body: the search runs on (front tile, facing) pairs. This is the
+  only multi-tile unit, so the cost is confined to one code path; enemy heavy walkers or
+  emplacements can reuse it later.
+- Director: any AT-AT shot is a beat of weight 6 (not 4), framed from below, with a slow pan up on
+  its first shot of the stage.
+
+### The flagship
+
+The Captain's flagship is drawn at the left edge of every Space Battle map, at its real hull size
+relative to the fighters (a Raider is a few tiles long; an Executor runs off the frame). It is
+**cosmetic**: it cannot be targeted, takes no damage and does not block tiles in play. It is where
+the squadrons launch from in the opening shot, and on a Ground Assault the orbital strikes are
+shown coming from it in a cutaway to orbit.
+
+Planned for later, not part of this design: random events in which the Rebels strike at the
+flagship itself. Those would be their own mission type with the flagship as a real unit on the
+map. Nothing in this engine version should make that harder: the flagship is placed by map data
+(tiles reserved along the left edge), not painted on by the renderer.
 
 Fighters in space never stand still: a fighter must move at least 2 tiles each turn and may shoot
 at any point along its path (a pass). That gives space battles a different rhythm from ground
@@ -212,7 +245,7 @@ it happens, the way an editor would.
 
 | Beat | Weight | Typical shot |
 |---|---|---|
-| Stage opens | 6 | Wide establishing shot, slow push in from the Captain's side |
+| Stage opens | 6 | Wide establishing shot, slow push in from the Captain's side. In space: starts on the flagship as the squadrons launch |
 | First contact | 5 | Cut to the two units, shooter in the foreground |
 | Orbital strike / walking barrage | 8 | High wide shot, screen shake, hold on the craters |
 | Strafing run | 7 | Tracking shot along the row with the fighters |
@@ -282,6 +315,6 @@ Each phase ends playable and tested. The live game keeps the lane engine until p
   searches on 60 tiles), but it should be measured inside the Edge Function.
 - **Fog.** Only specific enemy types are hidden. Full fog of war is left out on purpose: the
   Captain plans from the briefing, and a plan-then-watch game with full fog is mostly guessing.
-- **Open:** does the AT-AT take 1 tile or 2 x 1? One tile is simpler and is the first-pass choice.
-- **Open:** should the flagship appear on the space map as a unit that can be lost? First pass: no,
-  it is off the left edge and provides the orbital strikes only.
+- **Decided 2026-12-08:** the AT-AT takes two tiles (section 3, "The AT-AT").
+- **Decided 2026-12-08:** the flagship appears on the space map and is purely cosmetic for now;
+  Rebel strikes on the flagship are a planned later event (section 3, "The flagship").
