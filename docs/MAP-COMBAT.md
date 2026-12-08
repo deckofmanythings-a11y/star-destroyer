@@ -409,6 +409,22 @@ All are roughly neutral trade-offs against By the book in `SD_MAP=1 node test/or
 
 **Simulators.** `SD_MAP=1` in front of `tier-sim`, `run-sim`, `orders-sim` or `gambit-sim` plays them on the map engine. `test/map-sim.mjs` compares map and lane; `test/map-fit.mjs` and `test/plan-sim.mjs` are new.
 
+## 8d. Phase 4 as built (2026-12-08): the director
+
+Built and playable offline (`?offline=1&map=1`). The live switch is prepared but **off**.
+
+**The director** is `js/app/director.js`: `direct(events)` reads a whole map log and returns a shot list, a shot per log event that starts one (`byEvent`), and the turns with no beat (`quiet`). It is pure (no DOM), so a Unity client can use the same list. Each shot is `{ i, k, w, style, frame, follow, dur, cut, slow, shake, bars, cue }`. The rules of section 7 are enforced and tested (`test/director.mjs`, in `npm test`): no two cuts within 1.5 s, beats closer than that merge into one shot, a lighter beat never interrupts a heavier shot, slow motion at most once a turn and once per kind of beat per stage, quiet turns marked for double speed, every stage opens with a push in and closes with a pull back. Over 300 test battles: about 12 shots a battle, 5 of them cuts.
+
+**The camera** is in `js/app/map-view.js`: a transform on the one canvas (center, zoom, a little rotation, shake), clamped so it never shows past the edge of the field. Cuts jump, pushes and tracking shots ease, a wide "general action" shot drifts over the middle of the fighting between beats. Slow motion and double speed are a tempo on the playback clock. Letterbox bars and a slow-motion tint are CSS. Tokens show the unit's black-and-blue portrait when the camera is close enough, for the units that have one.
+
+**Controls:** a Cinematic / Tactical button beside Pause; the choice is remembered. Tactical is the fixed top-down view of phase 2.
+
+**Sound hooks:** each shot carries a `cue` name and the playback fires a `sd:cue` window event with it. Nothing listens yet; there are no sound files.
+
+**The live switch** is one constant, `MAP_COMBAT` in `js/data/version.js`, read by the Edge Function, the dev server and the client. With it on, every mission and Deep Strike run is fought on the map engine, the planner shows maps and stances, and the Codex describes map combat (terrain, flanking, objectives, stances). Missions already fought keep replaying on the lane engine. A rehearsal with it on locally passed the test suite and a Deep Strike mission planned and played at phone width. Measured cost: 1.3 ms a battle on average for 13 units at Imperial tier, 6 ms at worst.
+
+Open before switching on: the balance gaps listed in 8c (Arquitens default too safe, lean-force and multi-objective Gambits on Victory and Imperial).
+
 ## 9. Risks and open questions
 
 - **Balance is a full redo.** Today's numbers assume every unit shoots every round. On a map,

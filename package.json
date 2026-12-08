@@ -2,5 +2,5 @@
   "name": "star-destroyer",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node test/data-check.mjs && node test/determinism.mjs && node test/rules.mjs && node test/map-engine.mjs", "map-sim": "node test/map-sim.mjs", "balance": "node test/balance.mjs", "sync": "node scripts/sync-engine.mjs" }
+  "scripts": { "test": "node test/data-check.mjs && node test/determinism.mjs && node test/rules.mjs && node test/map-engine.mjs && node test/director.mjs", "map-sim": "node test/map-sim.mjs", "balance": "node test/balance.mjs", "sync": "node scripts/sync-engine.mjs" }
 }

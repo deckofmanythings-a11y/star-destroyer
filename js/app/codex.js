@@ -15,7 +15,33 @@ import * as RN from '../data/run.js';
 import { OBJECTIVES } from '../game/gambits.js';
 import * as OR from '../data/orders.js';
 import { strikeRulesHtml } from './strike.js';
+import { MAPMODE } from './api.js';
+import * as MS from '../data/mapstats.js';
 
+const mapDesc = (d) => (MAPMODE && MS.MAP_ORDER_DESC[d.id]) || d.desc;
+// The Battle section when missions are fought on maps (docs/MAP-COMBAT.md).
+function mapBattleHtml() {
+  return `<p>A mission is a sequence of stages, each fought in one theater on its own map: a square grid you see before you commit. You deploy in the left-hand columns, the enemy in the right-hand ones. You place your units and give each a stance, then watch: once the battle starts every unit follows its stance on its own. Units that do not fit in the deploy zone wait in reserve and come on as room opens.</p>
+    <p>Each turn every unit, fastest first, moves and then shoots one enemy it can see within its range. Walls, cliffs and asteroids block movement and line of sight. A stage not won in ${MS.MAX_TURNS} turns is lost.</p>
+    ${table(['Theater', 'Who fights'], Object.values(THEATERS).map(t => [`<b>${t.name}</b>`, t.arms.map(a => ARM_WORD[a]).join(', ')]))}
+    <h3>Terrain and position</h3>
+    ${table(['What', 'Effect'], [
+      ['Cover', `+${MS.COVER_ARMOR} armor against shots from the front. Infantry directly behind a friendly walker count as in cover.`],
+      ['High ground', `+${MS.HIGH_PCT}% damage when shooting down at a target that is not on high ground.`],
+      ['Road', 'Cheaper to move along.'], ['Rough ground', 'Costs more to cross.'],
+      ['Flank shot', `+${MS.FLANK_PCT}% damage, from the side of the target's facing. Cover does not help.`],
+      ['Rear shot', `+${MS.REAR_PCT}% damage, from behind. Cover does not help.`],
+      ['Point blank', `Infantry and officers do +${MS.ADJ_PCT}% to an adjacent target.`],
+      ['Hidden units', `Some enemies start hidden and show themselves when they fire or when one of yours comes within ${MS.REVEAL_RANGE} tiles.`],
+    ])}
+    <h3>Objectives</h3>
+    <p>In Ground Assault and Objective stages, a unit of yours standing on the objective for ${MS.HOLD_TURNS} turns running, with no enemy within ${MS.HOLD_CLEAR} tiles, wins the stage outright. Destroying every enemy also wins it.</p>
+    <h3>Stances</h3>
+    ${table(['Stance', 'What the unit does'], MS.STANCES.map(s => [`<b>${esc(s.name)}</b>`, esc(s.desc)]))}
+    <p>The AT-AT takes two tiles, never counts as in cover, and only steps forward or pivots.</p>
+    <h3>Watching the battle</h3>
+    <p>Cinematic view follows the key moments with the camera; Tactical view shows the whole field, top down. Both show the same battle.</p>`;
+}
 const min = (ms) => `${Math.round(ms / 60000)} min`;
 const pct = (n, total) => `${Math.round((n * 1000) / total) / 10}%`;
 const table = (head, rows) => `<div class="tablewrap"><table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
@@ -67,8 +93,9 @@ export function renderCodex(panel) {
     <ul>${ARCS.map(a => `<li><b>${esc(a.name)}</b> (${esc(FACTIONS[a.faction].name)}): ${a.chapters.map(c => esc(c.name)).join(' → ')}</li>`).join('')}</ul>
 
     <h2>Battle</h2>
-    <p>A mission is a sequence of stages, each fought in one theater. In every stage both sides line up in lanes. Your force order is your lane order: the first units that can fight in that theater take the lanes, the rest wait in reserve and step in when a lane empties. Each round every unit in a lane attacks the enemy opposite, or the nearest one if that lane is empty; faster units shoot first. A stage not won in ${MAX_ROUNDS} rounds is lost.</p>
-    ${table(['Theater', 'Lanes', 'Who fights'], Object.values(THEATERS).map(t => [`<b>${t.name}</b>`, t.width, t.arms.map(a => ARM_WORD[a]).join(', ')]))}
+    ${MAPMODE ? mapBattleHtml() : ''}
+    <p${MAPMODE ? ' hidden' : ''}>A mission is a sequence of stages, each fought in one theater. In every stage both sides line up in lanes. Your force order is your lane order: the first units that can fight in that theater take the lanes, the rest wait in reserve and step in when a lane empties. Each round every unit in a lane attacks the enemy opposite, or the nearest one if that lane is empty; faster units shoot first. A stage not won in ${MAX_ROUNDS} rounds is lost.</p>
+    ${MAPMODE ? '' : table(['Theater', 'Lanes', 'Who fights'], Object.values(THEATERS).map(t => [`<b>${t.name}</b>`, t.width, t.arms.map(a => ARM_WORD[a]).join(', ')]))}
     <h3>Carry-over between stages</h3>
     <ul>
       <li>Units keep their losses from stage to stage. Only survivors fight on.</li>
@@ -92,10 +119,10 @@ export function renderCodex(panel) {
     <p>Each Medbay level makes recovery ${MEDBAY_PCT}% faster (down to 36% of the time). Reinforcing costs ${E.REINFORCE_COST_PCT}% of a member's share of the unit's price per missing member. Replacements report at once and are fit for duty; they are green and dilute the unit's experience.</p>
     <h2>Battle orders</h2>
     <p>Set on the deploy screen, for that mission only. The first choice in each list is the default and changes nothing.</p>
-    <h3>Doctrine</h3><ul>${OR.DOCTRINES.map(d => `<li><b>${esc(d.name)}</b>: ${esc(d.desc)}</li>`).join('')}</ul>
-    <h3>Fire orders</h3><ul>${OR.FIRE_ORDERS.map(d => `<li><b>${esc(d.name)}</b>: ${esc(d.desc)}</li>`).join('')}</ul>
-    <h3>Bombardment plan</h3><p>Only matters in a Ground Assault, and only if the flagship has Turbolaser Batteries.</p><ul>${OR.ORBITAL_PLANS.map(d => `<li><b>${esc(d.name)}</b>: ${esc(d.desc)}</li>`).join('')}</ul>
-    <h3>Support</h3><p>One paid extra per mission. It costs ${OR.SUPPORT_COST_PCT}% of the mission's credits (at least ${OR.SUPPORT_MIN_COST} cr), paid at launch whether you win or lose.</p><ul>${OR.SUPPORTS.slice(1).map(d => `<li><b>${esc(d.name)}</b>: ${esc(d.desc)}</li>`).join('')}</ul>
+    <h3>Doctrine</h3><ul>${OR.DOCTRINES.map(d => `<li><b>${esc(d.name)}</b>: ${esc(mapDesc(d))}</li>`).join('')}</ul>
+    <h3>Fire orders</h3><ul>${OR.FIRE_ORDERS.map(d => `<li><b>${esc(d.name)}</b>: ${esc(mapDesc(d))}</li>`).join('')}</ul>
+    <h3>Bombardment plan</h3><p>Only matters in a Ground Assault, and only if the flagship has Turbolaser Batteries.</p><ul>${OR.ORBITAL_PLANS.map(d => `<li><b>${esc(d.name)}</b>: ${esc(mapDesc(d))}</li>`).join('')}${MAPMODE ? '<li><b>Walking barrage</b>: the strikes fall one column at a time, working toward the enemy’s edge of the map.</li>' : ''}</ul>
+    <h3>Support</h3><p>One paid extra per mission. It costs ${OR.SUPPORT_COST_PCT}% of the mission's credits (at least ${OR.SUPPORT_MIN_COST} cr), paid at launch whether you win or lose.</p><ul>${OR.SUPPORTS.slice(1).map(d => `<li><b>${esc(d.name)}</b>: ${esc(mapDesc(d))}</li>`).join('')}</ul>
     <h3>Holding a unit back</h3><p>On a mission with more than one stage, each committed unit can be told to join from a later stage. It sits out the earlier stages untouched and arrives fresh; the units that go in first carry those stages alone. A stage cannot be left with every eligible unit held back.</p>
     <h2>Gambits</h2>
     <p>Some missions carry a <b>Gambit</b>: an optional bet with one to three objectives. You decide on the deploy screen whether to try for it. The chance a mission has one rises with difficulty: ${E.GAMBIT_PCT.slice(1).map((p, i) => `${esc(E.DIFF_NAMES[i + 1])} ${p}%`).join(', ')}. Deep Strike missions never have one.</p>

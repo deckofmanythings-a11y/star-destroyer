@@ -4,6 +4,7 @@
 // Offline dev mode: on localhost with ?offline=1 (remembered for the tab), there is no sign-in and
 // calls go to scripts/dev-server.mjs, which runs the same rules against a save file on disk.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+import { MAP_COMBAT } from '../data/version.js';
 
 export const SUPABASE_URL = 'https://uaoxvhihwiygrajicend.supabase.co';
 const KEY = 'sb_publishable_91Zn_uJ9anW46vAClx6-bQ__wLL4fXl';
@@ -14,7 +15,7 @@ export const OFFLINE = local && (() => { try { return sessionStorage.getItem('sd
 
 // Map combat (docs/MAP-COMBAT.md) is offline-only for now: add ?map=1 (or ?map=0 to turn it off again).
 try { const q = new URLSearchParams(location.search); if (OFFLINE && q.has('map')) sessionStorage.setItem('sd.map', q.get('map') === '0' ? '0' : '1'); } catch { /* storage unavailable */ }
-export const MAPMODE = OFFLINE && (() => { try { return sessionStorage.getItem('sd.map') === '1'; } catch { return false; } })();
+export const MAPMODE = MAP_COMBAT || OFFLINE && (() => { try { return sessionStorage.getItem('sd.map') === '1'; } catch { return false; } })();
 
 // Read the auth redirect BEFORE supabase-js consumes and clears the URL hash. A password-reset
 // link lands here as #access_token=…&type=recovery, or as #error=…&error_description=… when the

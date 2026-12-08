@@ -81,6 +81,11 @@ export function drawUnit(m, u) {
     const frac = Math.max(0, Math.min(1, u.alive / u.size));
     g.beginPath(); g.arc(X, Y, R, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); g.lineWidth = 3; g.strokeStyle = u.color; g.stroke();
   }
+  if (u.img && u.img.complete && u.img.naturalWidth && !u.big && !(u.hid && u.side === 'e') && cell * (m.zoom || 1) >= 70) {   // close enough to see a face
+    const iw = u.img.naturalWidth, ih = u.img.naturalHeight, s = Math.min(iw, ih);
+    g.save(); g.beginPath(); g.arc(X, Y, R - 2, 0, 7); g.clip(); g.globalAlpha *= 0.55;
+    g.drawImage(u.img, (iw - s) / 2, 0, s, s, X - R, Y - R, 2 * R, 2 * R); g.restore();
+  }
   if (u.side === 'e' && u.hid) { g.fillStyle = '#8a97a6'; g.font = `700 ${Math.round(cell * 0.4)}px Rajdhani, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', X, Y + 1); g.restore(); return; }
   // Facing: a wedge on the rim.
   g.fillStyle = u.color; g.beginPath();

@@ -1,6 +1,6 @@
-// Tactical playback of a map battle (engine/battle-map.js): a fixed top-down view of the whole
-// field, every move and shot shown in order. This is the plain view; the cinematic camera
-// (docs/MAP-COMBAT.md, section 7) will sit on top of the same log later.
+// Playback of a map battle (engine/battle-map.js): every move and shot in order, on one canvas.
+// Two views of the same log: cinematic, where the director's shot list (director.js) drives a
+// camera (cuts, punch-ins, slow motion, shake), and tactical, a fixed top-down view of the whole field.
 // battle-view.js owns the screen, the report and the after-action; this file only plays the log.
 import { el, esc } from './ui.js';
 import { UNIT_BY_ID } from '../data/units.js';
@@ -11,12 +11,15 @@ import { ENVIRONMENTS } from '../data/missions.js';
 import { MAP_BY_ID } from '../data/maps.js';
 import { mapStat } from '../data/mapstats.js';
 import { envTag } from './parts.js';
+import { direct, T } from './director.js';
+import { PHOTOS } from './art-data.js';
 import { fit, cellFor, drawTerrain, drawUnit, drawTracer, drawBlast, drawFloat, ARM_COLOR } from './map-draw.js';
 
 const SUP = { air: 'Strafing run', orb: 'Orbital bombardment', strafe: 'Enemy strafing run', close: 'Danger close', barrage: 'Walking barrage' };
 const STAGE_R = { won: ['Won', 'good'], lost: ['Lost', 'bad'], withdrawn: ['Withdrawn', 'warn'] };
-// Base delays (ms at 1x).
-const T = { stage: 1700, turn: 260, step: 150, turnTo: 320, shot: 430, sup: 900, reveal: 380, arrive: 320, hold: 500, withdraw: 1500, stall: 1500, stageEnd: 1700 };
+const CAM_KEY = 'sd.cam';
+const RATE = { wide: 1.6, pull: 2.2, push: 0.9, track: 5, whip: 14, orbit: 1.2 };       // how fast the camera eases, per second
+const portrait = (id) => { const ph = PHOTOS[id]; if (!ph) return null; const im = new Image(); im.src = ph.src; return im; };
 const FLAGS = [[1, 'flank'], [2, 'rear'], [4, 'into cover'], [8, 'from high ground'], [16, 'point blank'], [32, 'overwatch']];
 class Stop extends Error {}
 
@@ -26,8 +29,8 @@ export function playMapBattle(panel, c) {
   const env = ENVIRONMENTS[inp.env] || ENVIRONMENTS.temperate;
   const wrap = el(`<div class="bv">
     <div class="bv-top spread"><div><div class="kicker">${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div>
-      <div class="small"><span class="fac" style="--c:${FACTIONS[inp.mission.faction]?.color || '#888'}">${esc(FACTIONS[inp.mission.faction]?.name || '')}</span> <span class="dim">· tactical view</span></div></div>
-      <div class="row ctl"><button id="pp">Pause</button>
+      <div class="small"><span class="fac" style="--c:${FACTIONS[inp.mission.faction]?.color || '#888'}">${esc(FACTIONS[inp.mission.faction]?.name || '')}</span> </div></div>
+      <div class="row ctl"><button id="view" title="Cinematic: the camera follows the key moments. Tactical: the whole field, top down."></button><button id="pp">Pause</button>
         <span class="seg">${[1, 2, 4].map(s => `<button data-sp="${s}" class="${s === c.speed ? 'on' : ''}">${s}x</button>`).join('')}</span>
         <button id="skip">Skip to result</button></div></div>
     <div class="bv-main">
@@ -47,12 +50,17 @@ export function playMapBattle(panel, c) {
   $('pp').onclick = () => { c.paused = !c.paused; $('pp').textContent = c.paused ? 'Play' : 'Pause'; };
   wrap.querySelectorAll('[data-sp]').forEach(b => { b.onclick = () => { c.speed = +b.dataset.sp; wrap.querySelectorAll('[data-sp]').forEach(x => x.classList.toggle('on', x === b)); }; });
   $('skip').onclick = () => { c.stop = 'skip'; };
+  if (c.cine === undefined) { try { c.cine = localStorage.getItem(CAM_KEY) !== 'tactical'; } catch (e) { c.cine = true; } }
+  const showView = () => { $('view').textContent = c.cine ? 'Cinematic' : 'Tactical'; $('view').classList.toggle('on', c.cine); };
+  $('view').onclick = () => { c.cine = !c.cine; try { localStorage.setItem(CAM_KEY, c.cine ? 'cinematic' : 'tactical'); } catch (e) { /* private mode */ } showView(); };
+  showView();
+  const D = direct(c.sim.events);
 
   // ---- the model the canvas shows
   const ours = inp.force.map((f, idx) => {
     const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : UNIT_BY_ID[f.type];
     const ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null);
-    return { side: 'p', idx, name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[def.arm] || '#e6ecf2',
+    return { side: 'p', idx, name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[def.arm] || '#e6ecf2', img: portrait(f.solo || f.type),
       big: !!ms.big, size: def.size, mhp: def.mhp, alive: Math.max(0, Math.min(def.size, f.alive | 0)), dmg: 0, x: 0, y: 0, f: 0, on: false, hid: false, flash: 0, hit: 0 };
   });
   let foes = [], rows = null, theater = 'ground', stageW = 10, stageH = 6;
@@ -64,12 +72,66 @@ export function playMapBattle(panel, c) {
   let clock = 0, last = performance.now(), alive = true;
 
   // Playback time advances from whoever asks first, so it keeps running when the tab is not being drawn.
-  const advance = () => { const n = performance.now(), dt = c.paused ? 0 : Math.min(200, n - last) * c.speed; last = n; clock += dt; return dt; };
+  // `tempo` is the director's: slow motion on a key hit, double speed through a turn where nothing happens.
+  let tempo = 1, camDt = 0;
+  const advance = () => { const n = performance.now(), real = c.paused ? 0 : Math.min(200, n - last) * c.speed, dt = real * (c.cine ? tempo : 1); last = n; clock += dt; camDt += real; return dt; };
+
+  // ---- the camera: a transform on the canvas (center, zoom, a little rotation, shake)
+  const cam = { x: 0, y: 0, z: 1, rot: 0, shake: 0, set: false };
+  let shot = null, shotAt = 0;
+  const wrapEl = wrap.querySelector('.mapwrap');
+  function startShot(s) {
+    shot = s; shotAt = clock; cam.jump = !!s.cut;
+    if (s.shake) cam.shake = Math.max(cam.shake, s.shake);
+    wrapEl.classList.toggle('bars', c.cine && !!s.bars);
+    if (s.cue) window.dispatchEvent(new CustomEvent('sd:cue', { detail: { cue: s.cue, shot: s } }));   // sound hook
+  }
+  // Where the camera wants to be for the current shot, in canvas CSS pixels.
+  function aim(m) {
+    const mid = { x: m.cw / 2, y: m.ch / 2, z: 1, rot: 0, rate: RATE.pull };
+    if (!c.cine || !shot || shot.style === 'pull') return mid;
+    const px = (cc) => m.ox + (cc + 0.5) * m.cell, py = (r) => m.oy + (r + 0.5) * m.cell;
+    let pts = shot.frame, t = { ...mid, rate: RATE[shot.style] || 3 };
+    if (shot.follow) { const u = unitOf(shot.follow[0], shot.follow[1]); if (u && u.on) pts = [[u.x, u.y]]; }
+    if (shot.style === 'wide' || !pts.length) {                       // general action: drift over where the fighting is
+      const live = foes.concat(ours).filter(u => u.on && u.alive > 0);
+      if (!live.length) return mid;
+      t.x = px(live.reduce((n, u) => n + u.x, 0) / live.length) + Math.sin(clock / 2900) * m.cell * 0.25;
+      t.y = py(live.reduce((n, u) => n + u.y, 0) / live.length) + Math.cos(clock / 3700) * m.cell * 0.15;
+      t.z = 1.1; t.rate = RATE.wide;
+    } else {
+      let c0 = 1e9, c1 = -1e9, r0 = 1e9, r1 = -1e9;
+      for (const [cc, r] of pts) { c0 = Math.min(c0, cc); c1 = Math.max(c1, cc); r0 = Math.min(r0, r); r1 = Math.max(r1, r); }
+      const pad = 1.6, bw = (c1 - c0 + 1 + 2 * pad) * m.cell, bh = (r1 - r0 + 1 + 2 * pad) * m.cell;
+      t.x = px((c0 + c1) / 2); t.y = py((r0 + r1) / 2); t.z = Math.max(1, Math.min(2.3, m.cw / bw, m.ch / bh));
+      const k = shot.dur ? Math.min(1, (clock - shotAt) / shot.dur) : 1;
+      if (shot.style === 'punch') t.z = Math.min(2.6, t.z * 1.15);
+      else if (shot.style === 'high') t.z = Math.min(t.z, 1.25);
+      else if (shot.style === 'low') { t.z = Math.min(2.6, t.z * 1.08); t.rot = -0.035; t.y -= m.cell * 0.25; }
+      else if (shot.style === 'orbit') { t.z = Math.min(2.6, t.z * (1 + 0.22 * k)); t.rot = 0.03 * Math.sin(k * Math.PI); }
+      else if (shot.style === 'push') t.z = Math.min(2.6, t.z * (0.8 + 0.25 * k));
+    }
+    const hw = m.cw / (2 * t.z), hh = m.ch / (2 * t.z);                 // never show past the edge of the field
+    t.x = Math.max(hw, Math.min(m.cw - hw, t.x)); t.y = Math.max(hh, Math.min(m.ch - hh, t.y));
+    return t;
+  }
+  function moveCam(m) {
+    const t = aim(m), dt = camDt / 1000; camDt = 0;
+    if (!cam.set || cam.jump || !c.cine) { cam.x = t.x; cam.y = t.y; cam.z = t.z; cam.rot = t.rot; cam.set = true; cam.jump = false; }
+    else { const k = 1 - Math.exp(-t.rate * dt); cam.x += (t.x - cam.x) * k; cam.y += (t.y - cam.y) * k; cam.z += (t.z - cam.z) * k; cam.rot += (t.rot - cam.rot) * k; }
+    cam.shake = Math.max(0, cam.shake - dt * 1.6);
+    const sh = c.cine ? cam.shake * m.cell * 0.14 : 0, g = m.g;
+    g.fillStyle = '#04060a'; g.fillRect(0, 0, m.cw, m.ch);
+    g.translate(m.cw / 2 + (Math.random() - 0.5) * sh, m.ch / 2 + (Math.random() - 0.5) * sh);
+    g.scale(cam.z, cam.z); g.rotate(cam.rot); g.translate(-cam.x, -cam.y);
+    m.zoom = cam.z;
+  }
   function frame() {
     if (!alive || !canvas.isConnected) { alive = false; return; }
     const dt = advance();
     if (rows) {
       const m = fit(canvas, stageW, stageH, cellFor(canvas.parentElement.clientWidth, stageW, theater), theater);
+      moveCam(m);
       drawTerrain(m, rows, theater);
       for (const f of fx) if (f.kind === 'blast') drawBlast(m, f.tiles, Math.min(1, (clock - f.t0) / f.dur), f.color);
       const all = foes.concat(ours).filter(u => u.on);
@@ -109,13 +171,22 @@ export function playMapBattle(panel, c) {
   const hitLine = (ts, h) => `${nameOf(ts, h.u)} ${h.dmg}${h.down ? ` · ${h.down} down` : ''}${h.alive <= 0 ? ` · <b>${ts === 'p' ? 'lost' : 'destroyed'}</b>` : ''}`;
 
   async function play() {
-    for (const e of c.sim.events) {
+    const evs = c.sim.events;
+    let quietTurn = false;
+    for (let i = 0; i < evs.length; i++) {
+      const e = evs[i], sh = D.byEvent[i];
+      if (e.t === 'beat') continue;
+      if (e.t === 'turn') quietTurn = !!D.quiet[i];
+      else if (e.t === 'stage' || e.t === 'stageEnd') quietTurn = false;
+      if (sh) startShot(sh);
+      tempo = sh && sh.slow ? sh.slow : quietTurn ? 2 : 1;
+      wrapEl.classList.toggle('slow', c.cine && tempo < 1);
       if (e.t === 'stage') {
         const th = THEATERS[e.theater], map = MAP_BY_ID[e.map];
         rows = e.flip ? map.rows.slice().reverse() : map.rows; theater = e.theater; stageW = e.w; stageH = e.h; fx.length = 0;
         for (const u of ours) u.on = false;
         for (const x of e.p) Object.assign(ours[x.u], { x: x.c, y: x.r, f: x.f, on: true, hid: !!x.hid });
-        foes = e.e.map((x, idx) => { const d = ENEMY_BY_ID[x.type], ms = mapStat(d, null); return { side: 'e', idx, name: d.name, short: d.short, color: FACTIONS[d.faction].color, big: !!ms.big, size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, x: x.c, y: x.r, f: x.f, on: !e.res.e.includes(idx), hid: !!x.hid, flash: 0, hit: 0 }; });
+        foes = e.e.map((x, idx) => { const d = ENEMY_BY_ID[x.type], ms = mapStat(d, null); return { side: 'e', idx, img: portrait(x.type), name: d.name, short: d.short, color: FACTIONS[d.faction].color, big: !!ms.big, size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, x: x.c, y: x.r, f: x.f, on: !e.res.e.includes(idx), hid: !!x.hid, flash: 0, hit: 0 }; });
         const envHere = env.kit && ENV_THEATERS.includes(e.theater) ? env : null;
         $('stg').textContent = `Stage ${e.i + 1}/${total} · ${th.name} · ${map.name}${envHere ? ` · ${envHere.name}` : ''}`; $('rnd').textContent = ''; $('sup').textContent = '';
         log(`<span class="lbl">Stage ${e.i + 1} · ${esc(th.name)} · ${esc(map.name)}</span>${envHere ? ` ${envTag(inp.env)}` : ''}`, 'stagehead');
@@ -181,5 +252,5 @@ export function playMapBattle(panel, c) {
       }
     }
   }
-  return play().then(() => true, (err) => { if (!(err instanceof Stop)) console.error(err); return false; }).finally(() => { alive = false; });
+  return play().then(() => true, (err) => { if (!(err instanceof Stop)) console.error(err); return false; }).finally(() => { alive = false; wrapEl.classList.remove('bars', 'slow'); });
 }

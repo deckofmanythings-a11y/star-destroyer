@@ -5,7 +5,7 @@
 // and checks the hash before playing it back.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import * as R from '../_shared/sd/game/rules.js';
-import { ENGINE_VERSION } from '../_shared/sd/data/version.js';
+import { ENGINE_VERSION, MAP_COMBAT } from '../_shared/sd/data/version.js';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -95,7 +95,7 @@ const actions: Record<string, (uid: string, b: any) => Promise<unknown>> = {
   scrap: (uid, b) => withSave(uid, (g) => R.scrap(g, b.items)),
   // Deep Strike (roguelite) and the special rooms it pays for.
   runStart: (uid, b) => withSave(uid, (g, now) => R.runStart(g, Number(b.ship) | 0, now)),
-  runDeploy: (uid, b) => withSave(uid, (g, now) => { const m = R.runDeploy(g, b.plan || {}, now); return { report: m.report, ended: m.ended || null }; }),
+  runDeploy: (uid, b) => withSave(uid, (g, now) => { const m = R.runDeploy(g, b.plan || {}, now, { map: MAP_COMBAT }); return { report: m.report, ended: m.ended || null }; }),
   runPick: (uid, b) => withSave(uid, (g) => R.runPick(g, Number(b.index) | 0)),
   runAbandon: (uid) => withSave(uid, (g, now) => R.runAbandon(g, now)),
   runEquip: (uid, b) => withSave(uid, (g) => R.runEquip(g, String(b.item || ''), String(b.owner || ''))),
@@ -109,7 +109,7 @@ const actions: Record<string, (uid: string, b: any) => Promise<unknown>> = {
   pack: (uid, b) => withSave(uid, (g) => R.openPack(g, String(b.pack || ''))),
   async deploy(uid, b) {
     let m: any = null;
-    const out = await withSave(uid, (g, now) => { m = R.runMission(g, b.plan || {}, now); return { report: m.report }; });
+    const out = await withSave(uid, (g, now) => { m = R.runMission(g, b.plan || {}, now, { map: MAP_COMBAT }); return { report: m.report }; });
     const { input, battle, report } = m;
     const ins = await db.from('sd_missions').insert({
       user_id: uid, name: input.mission.name, tpl: input.mission.tpl, faction: input.mission.faction, diff: input.mission.diff,

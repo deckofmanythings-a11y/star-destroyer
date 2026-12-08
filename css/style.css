@@ -467,3 +467,12 @@ canvas.stagemap { cursor: pointer; }
 .lg.c { color: rgba(90,208,138,.8); background: rgba(90,208,138,.16); } .lg.h { color: rgba(240,192,74,.8); background: rgba(240,192,74,.12); }
 .lg.r { color: rgba(201,162,90,.6); background: repeating-linear-gradient(45deg, rgba(201,162,90,.4) 0 2px, transparent 2px 4px); } .lg.o { color: #e0263f; transform: rotate(45deg) scale(.8); }
 .frow select.hold { max-width: 130px; }
+
+/* Cinematic view: letterbox bars and a slow-motion tint over the battle map */
+.mapwrap { position: relative; }
+.mapwrap::before, .mapwrap::after { content: ''; position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .25s ease-out; pointer-events: none; z-index: 2; }
+.mapwrap::before { top: 0; } .mapwrap::after { bottom: 0; }
+.mapwrap.bars::before, .mapwrap.bars::after { height: 9%; }
+.mapwrap canvas { transition: filter .2s; }
+.mapwrap.slow canvas { filter: saturate(.6) contrast(1.15); }
+.ctl #view.on { border-color: var(--accent, #e0263f); }
