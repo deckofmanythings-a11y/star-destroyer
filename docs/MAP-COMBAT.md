@@ -559,3 +559,16 @@ covers every web screen except the Codex.
 - **Tested.** Local dev server only. Flagship flow 83 checks (1600x900 and 1920x1080); runs flow
   185 checks, 12 battles with 12 hash matches, including lost, abandoned and completed runs.
   EngineCheck: 55 Node-versus-Jint strike steps. Not pressed by any flow: runUnequip.
+
+## 8k. Unity client: web card art, smaller squadrons (2026-12-08)
+
+- **Card art.** `node Tools/sync-card-art.mjs` in the Unity project (also run by
+  `sync-engine.mjs`) imports this repo's `art-data.js` and `art.js`, renders what `artFor` and
+  `blueprintSheet` return with headless Edge, and writes white-on-transparent images to
+  `Assets/Resources/CardArt/` (committed; 22 images at the time). New art ids or views here carry
+  over by re-running it. `engine/cardart.js` asks the synced `art.js` which art an id has, so the
+  Unity client shows art exactly where the web does: Forces unit, recruit and officer cards,
+  Deep Strike run cards and retired ships, item cards, and the Flagship blueprint sheet.
+- **Squadrons.** Fighter lengths in `ArtMap.json` are about 0.11 to 0.15 of a tile, and
+  `UnitActor.LayoutShips()` lays each squadron out from the models' measured footprints so ships
+  never intersect and the formation stays inside its tile.
