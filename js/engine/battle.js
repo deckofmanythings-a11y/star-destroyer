@@ -34,7 +34,7 @@ import { THEATERS, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORB
 import { gearMods } from '../data/gear.js';
 import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, DANGER_CLOSE_ATK } from '../data/orders.js';
 
-function playerUnit(f, idx) {
+export function playerUnit(f, idx) {
   let def, atkPct = 100, armorAdd = 0;
   if (f.solo) {
     def = heroUnitDef(HERO_BY_ID[f.solo]);
@@ -59,11 +59,11 @@ function playerUnit(f, idx) {
   const alive = Math.max(0, Math.min(def.size, f.alive | 0));
   return { side: 'p', idx, def, alive, start: alive, dmg: 0, atkPct, armorAdd, envs: m.envs, pen: 100 };
 }
-function enemyUnit(e, idx) {
+export function enemyUnit(e, idx) {
   const def = ENEMY_BY_ID[e.type], vet = e.vet || 0;
   return { side: 'e', idx, def, alive: def.size, start: def.size, dmg: 0, atkPct: 100 + VET_ATK * vet, armorAdd: VET_ARMOR * vet };
 }
-const hpLeft = (u) => (u.alive <= 0 ? 0 : u.alive * u.def.mhp - u.dmg);
+export const hpLeft = (u) => (u.alive <= 0 ? 0 : u.alive * u.def.mhp - u.dmg);
 
 export function simulate(input) {
   const rng = createRng(input.seed);

@@ -301,6 +301,57 @@ Each phase ends playable and tested. The live game keeps the lane engine until p
    Missions fought on v5 keep replaying on v5.
 5. **Unity client** (when 3D assets exist). Same server, same saves, same log.
 
+## 8a. Phase 1 as built (2026-12-08)
+
+Built and tested; not used by the live game. `rules.js` still calls the lane engine.
+
+- `js/engine/battle-map.js`: `simulateMap(input)`, same result shape as `simulate()`, so the
+  aftermath code runs on it unchanged. The event list at the top of that file is the current
+  format and replaces section 6 where they differ.
+- `js/data/maps.js`: 10 maps (3 ground, 3 objective, 2 covert, 2 space). The design asked for
+  about 16; the rest wait until the tactical view exists and maps can be looked at.
+- `js/data/mapstats.js`: move, range, traits and default stance for every unit and enemy, the
+  stance list and every tunable number.
+- `test/map-engine.mjs` (part of `npm test`): 300 battles replayed from their logs alone, checking
+  that no unit overlaps another, walks through a wall, shoots out of range or shoots a hidden unit,
+  and that the log's casualty counts match the result. Plus cases for placement, Hold, the AT-AT,
+  Heavy Weapons, hidden units, the objective, air support and the walking barrage.
+- `test/map-sim.mjs` (`npm run map-sim`): map engine against lane engine on the same missions.
+
+Where the build differs from the sections above:
+
+- **Damage scale.** Every hit does 30% of the lane engine's damage (`MAP_DMG_PCT`). Undamped,
+  stages ended in about 2 turns, because on a map the whole force fires every turn where a lane
+  fight had 2 to 5 units a side shooting. At 30% a stage runs about 4 to 7 turns. This is a first
+  setting, not a balance pass.
+- **Plan format.** Placement is `place: [ per stage: { uid: [col, row] } ]`; stance and escort
+  ride on each force entry (`force[i].stance`, `force[i].escort`); the strafing row is
+  `airRow: [ per stage: row ]`.
+- **Starfighters** relocate at least 2 tiles every turn and fire from where they end up. They do
+  not yet fire mid-path.
+- **Danger close** lands one strike a turn from turn 2 (the first turn nobody of yours is near the
+  enemy, so there would be no danger). **Walking barrage** starts on the enemy's front column.
+- **Hold and Overwatch**: a unit shot by something it cannot answer stops holding and goes after it.
+  An Overwatch unit that used its reaction shot does not also fire on its own turn.
+- **Roads** give half a move again, not a flat +1.
+- **Facing**: emplacements (turrets) cover every side and cannot be flanked.
+- **Enemies defend the objective**: they are placed on and around it. In practice it is captured
+  only once its defenders have left or died.
+- **Reserves** come on in the middle rows of their own edge.
+- Not built yet: the new Gambit objectives, unrevealed "?" tiles on the mission card, maps tagged
+  by environment. Those belong with the planner in phase 2.
+
+What the simulator shows at this setting (150 missions per hull, no placement, default stances):
+
+- Win rates sit within a few points of the lane engine on every hull (94 to 99% against 91 to 95%
+  at all difficulties). That is a starting point for phase 3, not a result of tuning.
+- Stances matter at the extremes: putting the whole force on Hold wins about half as often.
+- The lighter plans tested (scouts flank, Heavy Weapons on overwatch) change almost nothing yet.
+  Flank and cover shots are common in the logs (about a third and a fifth of all shots), but the
+  default Advance already gets them. Making placement and stance worth the 10 to 15 points the
+  design asks for is phase 3 work.
+- A battle takes under 1 ms to simulate, so server cost is not a concern.
+
 ## 9. Risks and open questions
 
 - **Balance is a full redo.** Today's numbers assume every unit shoots every round. On a map,
