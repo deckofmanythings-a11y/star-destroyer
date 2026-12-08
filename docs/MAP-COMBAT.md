@@ -1,0 +1,287 @@
+# Map combat design
+
+Status: design, not built. Decided on 2026-12-08:
+
+- **Real map.** Position, range, cover and flanking decide the fight. New engine version.
+- **Plan, then watch.** The Captain sets everything on the deploy screen. The battle plays itself.
+- **Square grid.**
+- **Web first, Unity later.** 2D icons now; the engine and its event log are built so a Unity
+  client can replay the same battle with 3D assets.
+
+## 1. What stays and what changes
+
+Stays:
+- The engine is deterministic, integer-only, seeded, and runs unchanged in the browser, Node and
+  the Edge Function. The server decides the result; the client replays it.
+- A mission is a list of stages (space, ground, objective, covert). A lost space stage is still a
+  penalty and not the end.
+- Unit stats (members, hp per member, attack, armor, the slack rule, `vs` multipliers), veterancy,
+  gear, officers leading units, environment kits, aftermath and permanent losses.
+- Withdrawal orders, paid support, hold-back by stage.
+
+Changes:
+- Lanes go away. Each stage is fought on a grid. Units occupy one tile, move, and shoot at range.
+- Two new stats per unit: **move** (tiles per turn) and **range** (tiles). The old `spd` stays as
+  initiative only.
+- The deploy screen gains **placement** and a **stance per unit**.
+- Doctrine, fire orders and the bombardment plan are reworked to mean something on a map (section 5).
+- All balance numbers are retuned (section 9).
+
+## 2. The battlefield
+
+One tile holds one unit (a platoon, a squadron, a walker lance, or one officer going alone).
+
+| Theater | Grid | Who fights | Notes |
+|---|---|---|---|
+| Space Battle | 10 x 6 | starfighters | Open, with a few asteroid or wreck tiles and one enemy capital ship or station on big missions |
+| Ground Assault | 10 x 6 | armor, infantry, officers | Cover, high ground, impassable tiles, roads |
+| Objective | 7 x 5 | infantry, officers | Interior: walls, doors as chokepoints, the objective room |
+| Covert Action | 6 x 4 | officers | Tight interior, patrols |
+
+The Captain's force deploys in the two left-hand columns (three on the 10 x 6 grids). The enemy
+starts on the right. Reserves beyond the deploy zone's capacity arrive at the left edge on later
+turns, in force order, as tiles free up. This replaces "reserves step into an empty lane".
+
+### Terrain
+
+| Tile | Effect |
+|---|---|
+| Open | none |
+| Cover (rubble, tree line, crates) | +30 armor against shots that do not come from the flank or rear. Costs 2 move to enter for armor |
+| High ground | +1 range and +15% attack shooting down. Costs 2 move to enter |
+| Road | Armor and infantry move +1 along it |
+| Rough (mud, deep snow, lava crust) | Costs 2 move. Infantry with the right environment kit ignore it |
+| Blocked (wall, cliff, hull) | Impassable, blocks line of sight |
+| Objective | The enemy defends it. Holding it at the end of a turn with no enemy adjacent counts toward a capture win |
+| Asteroid / wreck (space) | Blocks line of sight and movement |
+
+The environment penalty stays as it is (75% attack for infantry without the kit) and now also
+turns that planet's rough tiles into a real movement problem. Kits matter twice.
+
+### Maps
+
+Maps are authored data in `js/data/maps.js`: a small text grid per map, tagged by theater and
+environment. About four maps per theater to start (16 total), mirrored and picked by the mission's
+own seed, so the Captain sees the map on the mission card before committing. The enemy's starting
+tiles are slots on the map; the mission generator fills them from the same enemy budget as today.
+
+## 3. Turn structure
+
+A stage runs up to 20 turns. Each turn:
+
+1. Every living unit gets one activation, ordered by initiative (`spd * 10 + d10`, as now).
+2. An activation is **move, then shoot** (or shoot, then nothing). A unit that does not move gets
+   +10% attack ("set" fire); Heavy Weapons platoons get +25% instead, and cannot shoot at all on a
+   turn they moved.
+3. Reactions: a unit on **Overwatch** stance shoots once per turn at the first enemy that moves
+   into its range and line of sight, at 70% attack.
+
+A stage is won when no enemy is left, or (ground and objective stages) when the objective has been
+held for two turns running. It is lost when the force is gone, withdraws, or turn 20 passes.
+
+### Shooting
+
+- Needs range and line of sight (a straight tile line not crossing a Blocked tile; other units do
+  not block).
+- Damage formula is today's (`atk * efficacy * vs * 85..115% / (100 + armor)`), plus:
+  - target in cover and not flanked: +30 armor
+  - **flank**: the shooter is more than 45 degrees off the target's facing: +25% damage, ignores cover
+  - **rear**: +50% damage, ignores cover
+  - **adjacent** (range 1): infantry and officers do +20%; armor and fighters do not
+  - high ground: +15%
+- Facing: a unit faces the last enemy it shot at or moved toward. This is what makes a flank a
+  thing the Captain can plan for.
+
+### Movement and AI
+
+Each unit moves toward what its stance says (section 4) by a deterministic path search (breadth
+first, fixed tie-break order: fewest steps, then lowest row, then lowest column). No randomness in
+pathing; the only dice are initiative and the damage roll, as now.
+
+The enemy uses the same stances, set per enemy type in data (militia hold cover, pirates rush,
+rebel troopers advance, snipers overwatch).
+
+### Starting stats
+
+First pass, to be tuned by simulation:
+
+| Unit | Move | Range | Note |
+|---|---|---|---|
+| Navy Trooper | 3 | 3 | |
+| Stormtrooper | 3 | 3 | |
+| Scout Trooper | 5 | 4 | Ignores rough. +50% damage on flank instead of +25% |
+| Heavy Weapons | 2 | 5 | Must stand still to fire |
+| Shock Trooper | 3 | 2 | +35% adjacent instead of +20% |
+| Death Trooper | 4 | 4 | Not revealed until it shoots or an enemy is within 2 |
+| Dark Trooper | 3 | 3 | Jump: ignores cover and rough move costs |
+| Occupier Tank | 3 | 4 | Road +2 |
+| AT-ST | 4 | 4 | |
+| AT-DP | 4 | 5 | |
+| AT-AT | 1 | 7 | Occupies one tile; shoots over Blocked tiles; cannot be flanked for cover purposes |
+| TIE Fighter | 5 | 2 | |
+| TIE Interceptor | 6 | 2 | |
+| TIE Bomber | 3 | 2 | 250% vs capital ship and station tiles |
+| Gunboat | 4 | 4 | |
+| TIE Defender | 6 | 3 | |
+| Officer alone | 4 | 2-4 | By officer; Force users get range 1 and a large adjacent bonus |
+
+Fighters in space never stand still: a fighter must move at least 2 tiles each turn and may shoot
+at any point along its path (a pass). That gives space battles a different rhythm from ground
+ones without a second engine.
+
+## 4. What the Captain decides
+
+The deploy screen becomes a two-step plan per stage: who goes, then where and how.
+
+1. **Force** (as now): which units, officers, hold-back by stage.
+2. **Placement**: drag each unit onto a tile in the deploy zone, on the real map. A one-tap
+   "Auto-place" puts armor in front, infantry behind cover, Heavy Weapons on high ground or at
+   the back, so a Captain who does not want to place can skip it.
+3. **Stance per unit** (default in bold comes from the unit type):
+   - **Advance**: close to own range of the nearest enemy and fight.
+   - **Assault**: go for the objective tile, or adjacent to the nearest enemy.
+   - **Hold**: stay on the tile, shoot what comes into range.
+   - **Overwatch**: hold, with reaction fire.
+   - **Flank left / Flank right**: move along that edge until level with the enemy line, then turn in.
+   - **Escort**: stay adjacent to a named unit and shoot what it shoots.
+4. **Orders for the whole force** (section 5), withdrawal order, paid support.
+
+Placement and stances are stored in the plan as integers and sent to the server:
+`at: { [uid]: [stageIndex, col, row] }`, `stance: { [uid]: id }`, `escort: { [uid]: uid }`.
+A plan with none given gets Auto-place and each unit's default stance, so the simulators and old
+clients still work.
+
+The mission card and the planner show the map, the enemy's starting tiles and types before the
+Captain commits. Unrevealed units (snipers, ambushers) show as a "?" tile at higher difficulty,
+which is what the ISB intercepts support now buys (section 5).
+
+## 5. Existing orders on the map
+
+| Order | Today | On the map |
+|---|---|---|
+| Shock assault | +20% attack, -25 armor | +1 move, +20% attack adjacent, -25 armor |
+| Methodical advance | -15% attack, +35 armor | Units only advance to tiles with cover or beside a friendly unit; +35 armor; -1 move |
+| Hold your lanes | Shoot the unit opposite | Shoot the nearest enemy |
+| Focus fire | Everyone shoots the weakest | Everyone in range shoots the weakest enemy in range |
+| Kill the big guns | Everyone shoots the hardest hitter, -5% attack | Everyone in range shoots the hardest hitter; units out of range move to get range on it |
+| Spread fire | Random strikes | Random enemy tiles |
+| Concentrate | All on the toughest | All on the toughest |
+| Danger close | +50%, hits one of yours | Hits a 3 x 3 area around the enemy nearest your line; anything of yours in it is hit too |
+| New: Walking barrage | | Strikes land one column further right each turn for `turbo` turns; nothing can stand in that column |
+| Air support (won sky) | One opening strike per squadron | Each surviving squadron makes one strafing run along a row the Captain picks |
+| Lost sky | Every unit strafed at landing | Enemy fighters strafe one random row on turns 1 and 3 |
+| Medevac | -20 on loss rolls | Unchanged |
+| Ordnance resupply | +3 strikes | +3 strikes |
+| ISB intercepts | +2 speed | Reveals every hidden enemy before deploy, and +2 speed |
+| Extra munitions | +10% attack | Unchanged |
+
+Gambits carry over. New objectives the map makes possible: capture the objective by turn N, win
+without anything of yours leaving cover, lose no armor, never let the enemy reach your deploy zone.
+
+## 6. The event log
+
+Engine version 6. The log is the only thing a client needs to replay a battle. It carries
+positions, so any renderer (2D canvas now, Unity later) shows the same fight.
+
+```
+{ t:'stage', i, theater, map, flip, p:[{ u, c, r, f }], e:[{ type, vet, alive, c, r, f, hid }], pen:[...] }
+{ t:'turn', n }
+{ t:'move', s, u, path:[[c,r]...] }                 path walked this activation
+{ t:'face', s, u, f }
+{ t:'shot', s, u, to, dmg, down, alive, k }         k = bit flags: flank, rear, cover, high, adjacent, overwatch
+{ t:'sup', k:'air'|'orb'|'strafe'|'close'|'barrage', tiles:[[c,r]...], hits:[{ s, u, dmg, down, alive }] }
+{ t:'reveal', u }                                   a hidden enemy shows itself
+{ t:'arrive', s, u, c, r }                          a reserve comes on
+{ t:'hold', s, n }                                  objective held n turns running
+{ t:'withdraw' } | { t:'stall' }
+{ t:'stageEnd', i, r }
+{ t:'end', result }
+{ t:'beat', k, w, at:[c,r], who:[...] }             a key moment for the director (section 7)
+```
+
+Beats are computed by the engine as it runs (it already knows them) and are part of the hashed
+log, so every client cuts to the same moments. A beat changes nothing in the battle.
+
+## 7. The director: making it cinematic
+
+The director is a client-side module (`js/app/director.js`) that turns the log into a shot list
+before playback starts. It reads the whole log first, which is what lets it frame a moment before
+it happens, the way an editor would.
+
+### Beats and their weight
+
+| Beat | Weight | Typical shot |
+|---|---|---|
+| Stage opens | 6 | Wide establishing shot, slow push in from the Captain's side |
+| First contact | 5 | Cut to the two units, shooter in the foreground |
+| Orbital strike / walking barrage | 8 | High wide shot, screen shake, hold on the craters |
+| Strafing run | 7 | Tracking shot along the row with the fighters |
+| A unit is wiped out | 6 (enemy) / 8 (yours) | Punch in, brief slow motion on the last hit |
+| Officer goes down | 10 | Punch in, slow motion, half a second of silence |
+| Flank lands (first flank or rear shot from a flanking stance) | 7 | Cut to behind the flanking unit |
+| Hidden unit reveals | 6 | Whip pan to the tile |
+| Overwatch trap springs | 5 | Quick cut, no slow motion |
+| Walker or AT-AT fires | 4 | Low angle on the walker (2D: tight crop from below) |
+| Objective taken | 8 | Push in on the objective tile |
+| Last stand (one of yours left, three or more enemies) | 9 | Slow orbit (2D: slow zoom) |
+| Breakthrough (first of yours in the enemy's rear third) | 6 | Tracking shot |
+| Victory / defeat | 10 | Pull back to wide, hold |
+
+### Rules the director follows
+
+- At most one cut every 1.5 seconds; a beat below the current shot's weight never interrupts it.
+- Beats closer together than that are merged into one shot framing all of them.
+- Between beats the camera goes back to a slow drifting wide shot ("general action") that keeps
+  the densest fighting in frame.
+- Slow motion at most once per turn, and never twice for the same kind of beat in a stage.
+- Turns with no beat play at double speed in the wide shot, so long quiet stretches do not drag.
+- Controls: pause, 1x / 2x / 4x, "tactical view" (fixed top-down, no cuts, every move shown),
+  skip to result. The tactical view is also what the planner's map uses.
+
+### In 2D
+
+The battlefield is one canvas drawn in world coordinates; the camera is a transform (center,
+zoom, small rotation, shake). A cut sets the transform instantly; a push or track eases it. Units
+are the existing black-and-blue portraits as round tokens with a facing wedge and a member-count
+ring; shots are tracers, strikes are flashes with a brief letterbox. This is enough for cuts,
+punch-ins, slow motion and shake without any 3D.
+
+### In Unity later
+
+The shot list is renderer-independent: each shot is `{ from, to, frame: [tiles], style, dur }`.
+A Unity client maps `style` to a Cinemachine virtual camera (wide, over-shoulder, low angle,
+orbit, tracking) and plays the same list. The engine runs inside Unity through Jint, as the
+Breach Team Unity build does, so the result and the log are identical to the web client's.
+
+## 8. Build order
+
+Each phase ends playable and tested. The live game keeps the lane engine until phase 4.
+
+1. **Engine v6 behind a flag.** Maps data, move and range stats, stances, pathing, line of sight,
+   the new log, beats. Tests and a simulator. No UI. The old engine stays as v5 for replays.
+2. **Tactical view.** A plain top-down canvas replay of a v6 log in the offline dev build, plus
+   the placement and stance planner.
+3. **Balance.** Rerun the hull, order, Gambit and Deep Strike simulators against v6 with an
+   Auto-place captain and a "good placement" captain. The gap between the two is the measure of
+   how much placement matters; target is 10 to 15 points of win rate at difficulty 3.
+4. **Director and release.** Shot list, camera, effects, sound hooks. Switch the live game to v6.
+   Missions fought on v5 keep replaying on v5.
+5. **Unity client** (when 3D assets exist). Same server, same saves, same log.
+
+## 9. Risks and open questions
+
+- **Balance is a full redo.** Today's numbers assume every unit shoots every round. On a map,
+  slow and short-ranged units lose turns walking. Expect several passes; the Deep Strike budgets
+  were already sensitive to a 3% change.
+- **Battle length.** 20 turns on a 10 x 6 grid with up to 13 units a side is far more events than
+  a lane fight. The director's double-speed quiet turns and the skip button are how this stays
+  under about 90 seconds a stage. Needs measuring.
+- **Phone screens.** Dragging tokens onto a 10 x 6 grid is workable on a phone only with
+  Auto-place as the default and tap-to-move as the alternative to dragging.
+- **Server cost.** Pathing for 26 units over 20 turns is still small (hundreds of breadth-first
+  searches on 60 tiles), but it should be measured inside the Edge Function.
+- **Fog.** Only specific enemy types are hidden. Full fog of war is left out on purpose: the
+  Captain plans from the briefing, and a plan-then-watch game with full fog is mostly guessing.
+- **Open:** does the AT-AT take 1 tile or 2 x 1? One tile is simpler and is the first-pass choice.
+- **Open:** should the flagship appear on the space map as a unit that can be lost? First pass: no,
+  it is off the left edge and provides the orbital strikes only.
