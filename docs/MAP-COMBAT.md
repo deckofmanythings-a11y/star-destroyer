@@ -502,3 +502,22 @@ the Breach Team Unity build. Its README has the layout and commands.
 - **Not done.** Sign-in and the home screen are written but untested. Deploying a mission from
   Unity (the planner) is not built. Past missions cannot be replayed by any client: fleet-api has
   no action that returns a stored mission's input.
+
+## 8h. Unity client: mission board and deploy planner (2026-12-08)
+
+The Unity client now covers the main loop: board, planner (map mode), deploy, 3D battle,
+after-action report, back to the refreshed board. Details and flags are in its README.
+
+- **Planner logic is a second copy.** `Assets/StreamingAssets/engine/plan.js` in the Unity project
+  is a DOM-free port of `js/app/planner.js`, `orders.js` and the after-action text. It calls the
+  synced rules and data, but the planner flow itself is not shared with the web client: a change
+  to the web planner (a new stance, limit or warning) must be repeated there. The server still
+  validates every plan. EngineCheck's five planner fixtures check that Jint and Node build the
+  same payload and fight the same battle from the same clicks.
+- **Local testing.** `-sdapi http://localhost:<port>/fleet-api` (loopback only) points the client
+  at `scripts/dev-server.mjs` and skips sign-in. `-sdflow` drives board, planner, deploy and
+  result unattended.
+- **Tested.** Against the dev server only: ground, space, three-stage, support purchase and a
+  rejected plan; the replay hash matched the server on every deploy. All ended in wins.
+- **Not in Unity.** Deep Strike, requesting new orders, Forces, kits, Armory, Requisitions, Records
+  detail, officer leader assignment. Sign-in and a live deploy are still untested.
