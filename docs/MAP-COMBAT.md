@@ -457,6 +457,10 @@ The map rewards upgrades more than lanes did. At difficulty 5 a maxed ship wins 
 
 **Orders** were rechecked and are still roughly neutral trade-offs (each within 3 points of By the book).
 
+## 8f. Live (2026-12-08, Ver. 0.8.0)
+
+`MAP_COMBAT` is on: every mission and Deep Strike run in the live game is fought on the map engine. Missions fought before the switch keep replaying on the lane engine. To go back, set `MAP_COMBAT` to false, sync, redeploy `fleet-api` and push.
+
 ## 9. Risks and open questions
 
 - **Balance is a full redo.** Today's numbers assume every unit shoots every round. On a map,
