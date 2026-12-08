@@ -478,3 +478,27 @@ The map rewards upgrades more than lanes did. At difficulty 5 a maxed ship wins 
 - **Decided 2026-12-08:** the AT-AT takes two tiles (section 3, "The AT-AT").
 - **Decided 2026-12-08:** the flagship appears on the space map and is purely cosmetic for now;
   Rebel strikes on the flagship are a planned later event (section 3, "The flagship").
+
+## 8g. Phase 5 started: Unity client (2026-12-08)
+
+Project: `../star-destroyer-unity` (Unity 6000.5.5f1, URP, local git only so far). Same pattern as
+the Breach Team Unity build. Its README has the layout and commands.
+
+- **Engine.** `Tools/sync-engine.mjs` copies `js/{engine,data,game}` and `js/app/director.js`
+  byte-for-byte; `bridge.js` is the only Unity-owned JS. They run in Jint. `Tools/EngineCheck`
+  proves Jint equals Node on 18 fixtures (hash, result, event count, shot list). Run the sync and
+  EngineCheck after every engine or data change here. Cost: about 100 ms per map battle in Jint
+  (300 ms for a four-stage Executor mission), off the main thread.
+- **Battle.** `Assets/Scripts/Battle/` replays the log in 3D with the web timings (`T` from
+  director.js) and plays the director's shot list as real camera moves; Tactical is a free camera.
+  HUD and result panel in UI Toolkit. `Cue(name)` is the sound hook; no sound yet.
+- **Art.** One mapping file, `Assets/Resources/ArtMap.json` (`standIn: true` marks inexact
+  matches). Ships: glTF models from the user's folder (through glTFast). Infantry and officers:
+  Breach Team's rigged humanoids. Ground vehicles, walkers and turrets: primitive placeholders
+  until models are found. Art is not in git; `Tools/sync-art.mjs` copies what is mapped.
+- **Tested.** Offline demo battles only (`-sddemo`, `-sdtest`): 11 of 11 self-test battles ran
+  clean across all hulls and theaters. The build prefers Direct3D 11 (the D3D12 player crashed on
+  quit).
+- **Not done.** Sign-in and the home screen are written but untested. Deploying a mission from
+  Unity (the planner) is not built. Past missions cannot be replayed by any client: fleet-api has
+  no action that returns a stored mission's input.
