@@ -23,18 +23,46 @@ export const STANCE_BY_ID = Object.fromEntries(STANCES.map(s => [s.id, s]));
 // Every hit on a map does this % of the lane engine's damage. On a map the whole force fires each turn
 // (a lane fight only ever had 2 to 5 units a side shooting), so undamped fights end before anyone has moved.
 export const MAP_DMG_PCT = 30;
+// How strong the enemy is on a map, by theater and flagship (Raider .. Executor): % of its attack, and
+// of the damage it takes to put one of its members down. Mission enemy budgets (data/economy.js) were
+// fitted to lane fights, where only a few units a side fire at once. On a map numbers count for more,
+// armor and orbital fire make open ground kind to the attacker, and a building is not. Fitted with
+// test/map-fit.mjs so that a ship with nothing upgraded, on the default plan, wins about 3 in 4
+// single-stage missions of each kind at difficulty 3.
+export const MAP_FOE_PCT = { space: [100, 84, 103, 106, 122], ground: [99, 104, 120, 123, 124], objective: [82, 90, 97, 102, 112] };
+// A Ground Assault against a flagship that carries armor needs more enemy on the field, not just a
+// tougher one: the stage's enemy list is repeated up to this % of its size (extra units that do not
+// fit in the enemy's deploy zone come on as reserves).
+// Deep Strike on the map: enemy strength by the run ship's hull, on top of the table above (fitted with test/run-sim.mjs).
+export const MAP_RUN_PCT = [104, 106, 88, 92];
+export const MAP_FOE_COUNT_PCT = { ground: [100, 100, 150, 200, 250] };
+export function mapEnemies(enemies, tier, theater) {
+  const pct = (MAP_FOE_COUNT_PCT[theater] || [])[tier] || 100, want = Math.round((enemies.length * pct) / 100), out = enemies.slice();
+  for (let k = 0; out.length < want; k++) out.push({ ...enemies[k % enemies.length] });
+  return out;
+}
+// On top of that, by difficulty 0..5: the hardest missions bring more enemy units, which a full force
+// on a map handles better than it did in lanes.
+export const MAP_DIFF_PCT = [100, 100, 100, 100, 105, 112];
+export const foePct = (tier, theater, diff = 3) => Math.floor((((MAP_FOE_PCT[theater] || MAP_FOE_PCT.objective)[tier] || 100) * (MAP_DIFF_PCT[diff] || 100)) / 100);
 export const MAX_TURNS = 20;          // a stage not won by then is lost
 export const HOLD_TURNS = 2;          // turns in a row on the objective that win the stage
 export const HOLD_CLEAR = 2;          // ... with no enemy this close to it
 export const REVEAL_RANGE = 2;
-export const COVER_ARMOR = 30;        // against shots from the front
-export const FLANK_PCT = 25;
-export const REAR_PCT = 50;
+export const COVER_ARMOR = 40;        // against shots from the front
+export const FLANK_PCT = 35;
+export const REAR_PCT = 65;
 export const ADJ_PCT = 20;
-export const HIGH_PCT = 15;
+export const HIGH_PCT = 20;
 export const SET_PCT = 10;
 export const OVERWATCH_PCT = 70;      // a reaction shot does this % of a normal one
-export const SHOCK_ADJ_PCT = 20;      // Shock assault doctrine: extra against adjacent targets
+// Doctrines on a map. Shock assault: +1 move, more attack, more again against adjacent targets, less armor.
+// Methodical advance: less attack, more armor, and units strongly prefer to fight from cover.
+export const SHOCK_ATK_PCT = 10, SHOCK_ADJ_PCT = 20, SHOCK_ARMOR = -25;
+export const METHODICAL_ATK_PCT = -15, METHODICAL_ARMOR = 30;
+// ISB intercepts on a map: every hidden enemy is revealed before deployment, +2 speed, and each of the
+// Captain's units does this much more with its first shot of a stage (they know where to aim).
+export const INTEL_FIRST_SHOT_PCT = 50;
 export const STRAFE_ROW_PCT = 60;     // air support: % of a squadron's support strike on every enemy in the row
 export const BARRAGE_PCT = 60;        // walking barrage: % of an orbital strike on everything in the column
 
@@ -94,6 +122,19 @@ export const MAP_STATS = {
 // Officers going alone. Force users fight hand to hand.
 const HERO_STATS = { move: 4, range: 3, stance: 'advance' };
 const FORCE_STATS = { move: 4, range: 1, adjPct: 60, stance: 'assault' };
+
+// What the battle orders do on a map, for the planner (the lane wording is in data/orders.js).
+export const MAP_ORDER_DESC = {
+  shock: `+1 move, +${SHOCK_ATK_PCT}% attack and a further +${SHOCK_ADJ_PCT}% against adjacent targets, ${SHOCK_ARMOR} armor. Shorter fights, more of your own hurt.`,
+  methodical: `${METHODICAL_ATK_PCT}% attack, +${METHODICAL_ARMOR} armor, and units go out of their way to fight from cover. Fewer casualties; stages run longer.`,
+  line: 'Each unit shoots the nearest enemy it can see.',
+  focus: 'Each unit shoots the weakest enemy in its range, to finish units off.',
+  heavy: 'Each unit shoots the enemy in its range whose firepower is cheapest to silence.',
+  spread: 'Each strike picks an enemy unit at random, before the first turn.',
+  concentrate: 'Every strike lands on the toughest enemy unit, before the first turn.',
+  danger: 'One strike a turn from turn 2, 50% harder, on the enemy nearest your line. Everything beside the target is hit too, yours included.',
+  intel: `Every hidden enemy is shown before you deploy, +2 speed, and each of your units does +${INTEL_FIRST_SHOT_PCT}% with its first shot of a stage.`,
+};
 
 // A private copy of a unit's map stats. def = the unit or enemy definition; hero = the officer's data when going alone.
 export function mapStat(def, hero) {

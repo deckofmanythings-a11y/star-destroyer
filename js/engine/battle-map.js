@@ -9,6 +9,7 @@
 //   force[i].escort                  uid of the unit an 'escort' stance follows
 //   place = [ per stage: { [uid]: [col, row] } ]   where each unit starts (an AT-AT's front tile);
 //                                    absent or invalid = placed automatically
+//   foePct = [ per stage: % ]        enemy strength on that stage (data/mapstats.js MAP_FOE_PCT); absent = 100
 //   airRow = [ per stage: row ]      the row a won sky strafes on that Ground Assault; absent = the fullest row
 //   orders.orbital may also be 'barrage' (walking barrage)
 //
@@ -52,15 +53,17 @@ export function simulateMap(input) {
   const ord = input.orders || {};
   const doc = DOCTRINE_BY_ID[ord.doctrine] || {}, fire = FIRE_BY_ID[ord.fire] || { id: 'line' }, sup = SUPPORT_BY_ID[ord.support] || {};
   const planId = ord.orbital === 'barrage' ? 'barrage' : (ORBITAL_BY_ID[ord.orbital] || { id: 'spread' }).id;
-  const ordAtk = (100 + (fire.atkPct || 0)) * (100 + (sup.atkPct || 0));
+  // Doctrine on a map (data/mapstats.js): Shock = faster, hits harder, thinner; Methodical = slower fire, better protected, keeps to cover.
+  const docAtk = doc.id === 'shock' ? MS.SHOCK_ATK_PCT : doc.id === 'methodical' ? MS.METHODICAL_ATK_PCT : 0;
+  const ordAtk = 100 * (100 + (sup.atkPct || 0));         // (fire orders carry no attack penalty on a map)
   force.forEach((u, i) => {
     const f = input.force[i];
     u.uid = f.uid; u.from = Math.max(0, f.from | 0); u.solo = !!f.solo; u.led = !!f.hero;
-    if (ordAtk !== 10000) u.atkPct = Math.floor((u.atkPct * ordAtk) / 10000);
-    u.armorAdd += doc.armor || 0;
+    u.atkPct = Math.floor((u.atkPct * ordAtk * (100 + docAtk)) / 1000000);
+    u.armorAdd += doc.id === 'shock' ? MS.SHOCK_ARMOR : doc.id === 'methodical' ? MS.METHODICAL_ARMOR : 0;
     if (sup.spd) u.def = { ...u.def, spd: u.def.spd + sup.spd };
     u.ms = MS.mapStat(u.def, f.solo ? HERO_BY_ID[f.solo] : null);
-    if (u.ms.move > 0) u.ms.move = Math.max(1, u.ms.move + (doc.id === 'shock' ? 1 : doc.id === 'methodical' ? -1 : 0));
+    if (u.ms.move > 0 && doc.id === 'shock') u.ms.move += 1;
     u.stance0 = MS.STANCE_BY_ID[f.stance] ? f.stance : u.ms.stance;
     u.escortUid = f.escort || null;
   });
@@ -72,7 +75,7 @@ export function simulateMap(input) {
   const hit = (atk, atkPct, effPct, vsPct, pct, t, extra = 0) => {
     const rnd = 85 + rng.int(31);
     const raw = Math.floor((atk * atkPct * effPct * vsPct * rnd * pct) / 1e10);
-    return Math.max(1, Math.floor((raw * DMG) / (100 + t.def.armor + t.armorAdd + extra)));
+    return Math.max(1, Math.floor((raw * DMG * 100) / ((100 + t.def.armor + t.armorAdd + extra) * (t.tough || 100))));
   };
   const wound = (t, d) => {
     let down = 0;
@@ -99,12 +102,13 @@ export function simulateMap(input) {
 
     // ---- the two sides
     const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0 && u.from <= i);
-    const foes = st.enemies.map((e, idx) => { const u = enemyUnit(e, idx); u.ms = MS.mapStat(u.def, null); u.stance0 = u.ms.stance; return u; });
+    const fp = input.foePct && Number.isInteger(input.foePct[i]) && input.foePct[i] > 0 ? input.foePct[i] : 100;
+    const foes = st.enemies.map((e, idx) => { const u = enemyUnit(e, idx); u.ms = MS.mapStat(u.def, null); u.stance0 = u.ms.stance; u.atkPct = Math.floor((u.atkPct * fp) / 100); u.tough = fp; return u; });
     const hostile = env !== 'temperate' && ENV_THEATERS.includes(st.theater);
     for (const u of force) u.pen = hostile && ENV_ARMS.includes(u.def.arm) && !u.envs.includes(env) ? ENV_PENALTY_PCT : 100;
     for (const u of mine.concat(foes)) {
       u.on = false; u.c = -1; u.r = -1; u.f = u.side === 'p' ? 0 : 2;
-      u.big = !!u.ms.big; u.hid = !!u.ms.hidden; u.reacted = false; u.roused = false; u.turned = false; u.last = null;
+      u.big = !!u.ms.big; u.hid = !!u.ms.hidden; u.reacted = false; u.fired = false; u.roused = false; u.turned = false; u.last = null;
       u.kit = u.side === 'e' || (u.def.arm === 'infantry' && u.envs.includes(env));     // at home on this planet's rough ground
       u.stance = u.stance0 === 'flank' ? (u.idx % 2 ? 'flank_r' : 'flank_l') : u.stance0;
       if (u.ms.move === 0 && u.stance !== 'overwatch') u.stance = 'hold';
@@ -207,6 +211,8 @@ export function simulateMap(input) {
         if (adj) { k |= 16; pct = mul(pct, 100 + adj); }
       }
       if (ow) k |= 32;
+      if (a.side === 'p' && sup.id === 'intel' && !a.fired) pct = mul(pct, 100 + MS.INTEL_FIRST_SHOT_PCT);   // ISB intercepts: each unit's first shot of the stage
+      a.fired = true;
       const d = hit(a.def.atk, a.atkPct, efficacy(a.alive, a.def.size, a.def.slack), (a.def.vs && a.def.vs[t.def.arm]) || 100, mul(pct, a.pen || 100), t, extra);
       const down = wound(t, d);
       reveal(a);
@@ -265,7 +271,7 @@ export function simulateMap(input) {
     ev.push({
       t: 'stage', i, theater: st.theater, map: map.id, flip, w: W, h: H,
       p: mine.filter(u => u.on).map(u => ({ u: u.idx, c: u.c, r: u.r, f: u.f, hid: u.hid ? 1 : 0 })),
-      e: foes.map(u => ({ type: u.def.id, vet: (u.atkPct - 100) / VET_ATK, alive: u.alive, c: u.c, r: u.r, f: u.f, hid: u.hid ? 1 : 0 })),
+      e: foes.map(u => ({ type: u.def.id, vet: st.enemies[u.idx].vet || 0, alive: u.alive, c: u.c, r: u.r, f: u.f, hid: u.hid ? 1 : 0 })),
       pen: mine.filter(u => u.pen < 100).map(u => u.idx), res: { p: reserves.p.map(u => u.idx), e: reserves.e.map(u => u.idx) },
     });
     beat('open', 6, [D, (H - 1) >> 1], []);
@@ -376,7 +382,7 @@ export function simulateMap(input) {
       if (a.stance === 'escort' && a.lead && a.lead.last && list.includes(a.lead.last)) return a.lead.last;
       const key = (t) => {
         if (a.side === 'p' && fire.id === 'focus') return hpLeft(t);
-        if (a.side === 'p' && fire.id === 'heavy') return -(t.def.atk * t.atkPct * efficacy(t.alive, t.def.size, t.def.slack));
+        if (a.side === 'p' && fire.id === 'heavy') return -Math.floor((t.def.atk * t.atkPct * efficacy(t.alive, t.def.size, t.def.slack)) / Math.max(1, hpLeft(t) * (t.tough || 100)));   // the most firepower silenced per point of damage
         const [tc, tr] = nearTile(t, c, r);
         return cheb(c, r, tc, tr) * 4 - (wantArc ? arcOf(c, r, t, tc, tr) : 0);
       };
@@ -386,24 +392,14 @@ export function simulateMap(input) {
     };
     const foeTiles = (u) => {
       const list = live(others(u));
-      if (u.side === 'p' && fire.id === 'heavy' && list.length) {                      // go and get range on the big guns
-        let best = null, bv = 0;
-        for (const t of list) { const v = t.def.atk * t.atkPct * efficacy(t.alive, t.def.size, t.def.slack); if (!best || v > bv) { best = t; bv = v; } }
-        return tilesOf(best);
-      }
       return list.flatMap(tilesOf);
     };
     // Where u should go this turn: a tile index (its own = stay).
     const destination = (u, R, budget) => {
       const own = u.r * W + u.c;
-      const methodical = u.side === 'p' && doc.id === 'methodical';
       let cand = [];
       for (let n = 0; n < N; n++) {
         if (R.cost[n] > budget || (occ[n] && n !== own)) continue;
-        if (methodical && n !== own) {
-          const c = n % W, r = (n - c) / W;
-          if (T(c, r) !== 'c' && !DIR.some(d => { const o = occ[(r + d[1]) * W + c + d[0]]; return T(c + d[0], r + d[1]) !== '#' && o && o !== u && o.side === u.side; })) continue;
-        }
         cand.push(n);
       }
       if (u.ms.pass) {                                                                // starfighters never sit still
@@ -426,7 +422,7 @@ export function simulateMap(input) {
           const c = n % W, r = (n - c) / W, t = pickTarget(u, c, r, wantArc);
           if (!t) continue;
           const ch = T(c, r), [tc, tr] = nearTile(t, c, r);
-          const s = (wantArc ? arcOf(c, r, t, tc, tr) * 20 : 0) * STEP + (ch === 'c' ? 15 : ch === 'h' ? 10 : 0) * STEP - R.cost[n];
+          const s = (wantArc ? arcOf(c, r, t, tc, tr) * 20 : 0) * STEP + (ch === 'c' ? (u.side === 'p' && doc.id === 'methodical' ? 60 : 15) : ch === 'h' ? 10 : 0) * STEP - R.cost[n];
           if (best < 0 || s > bs) { best = n; bs = s; }
         }
         if (best >= 0) return best;

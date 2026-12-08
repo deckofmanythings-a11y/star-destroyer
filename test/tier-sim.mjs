@@ -3,12 +3,13 @@
 // because hangar berths differ most between hulls.
 //   node test/tier-sim.mjs [missions per cell]
 import * as R from '../js/game/rules.js';
+if (process.env.SD_MAP) R.SIM.map = true;      // SD_MAP=1: fight every mission on the map engine
 import * as H from '../js/data/hulls.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { THEATERS } from '../js/data/combat.js';
 import { genMission } from '../js/game/missiongen.js';
 
-const N = +process.argv[2] || 150;
+const N = +process.argv[2] || 150;   // (map-fit.mjs imports cell() and passes its own count the same way)
 const pct = (x) => +x.slice(0, 3);
 const maxOf = (hull, id) => (H.trackMaxOf ? H.trackMaxOf(hull.id, id) : hull.trackMax);
 const armOf = (u) => UNIT_BY_ID[u.type].arm;

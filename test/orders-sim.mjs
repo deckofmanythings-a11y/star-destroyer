@@ -4,6 +4,7 @@
 // Columns: win rate change (points), permanent losses change, rounds per stage change,
 // and how often the order turned a loss into a win / a win into a loss.
 import * as R from '../js/game/rules.js';
+if (process.env.SD_MAP) R.SIM.map = true;      // SD_MAP=1: fight every mission on the map engine
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULLS, HULL_BY_ID, TRACKS, berths, trackMaxOf } from '../js/data/hulls.js';
 import { THEATERS } from '../js/data/combat.js';

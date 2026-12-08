@@ -1,6 +1,7 @@
 // Plays whole Deep Strike runs with a simple captain, to tune data/run.js. Exports play() for the rules test.
 //   node test/run-sim.mjs [runs]
 import * as R from '../js/game/rules.js';
+if (process.env.SD_MAP) R.SIM.map = true;      // SD_MAP=1: fight every mission on the map engine
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULLS } from '../js/data/hulls.js';
 import { THEATERS } from '../js/data/combat.js';

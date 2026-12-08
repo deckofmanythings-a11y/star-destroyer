@@ -25,7 +25,7 @@ function fresh(t) {
   return { g, now };
 }
 // The lane battle and its input for mission k on hull t, or null.
-function lane(t, k) {
+function lane(t, k, map = false) {
   reseed(k + t * 100000);
   const { g, now } = fresh(t);
   let offer = null;
@@ -33,7 +33,7 @@ function lane(t, k) {
   if (!offer) return null;
   const arms = new Set(offer.stages.flatMap(st => THEATERS[st.theater].arms));
   const units = g.units.filter(u => arms.has(armOf(u)));
-  let m; try { m = R.runMission(g, { mission: offer.id, units: units.map(u => u.uid), solo: [], retreat: 'never' }, now); } catch (e) { return null; }
+  let m; try { m = R.runMission(g, { mission: offer.id, units: units.map(u => u.uid), solo: [], retreat: 'never' }, now, { map }); } catch (e) { return null; }
   return { input: m.report.input, result: m.report.result, diff: offer.diff };
 }
 const dead = (input, battle) => aftermath(input, battle).units.reduce((n, u) => n + u.dead, 0);
@@ -43,6 +43,8 @@ const PLANS = {
   'all assault': () => 'assault',
   'all hold': () => 'hold',
   'scouts flank': (f) => (f.type === 'scout' ? 'flank_l' : undefined),
+  'infantry flank': (f) => (UNIT_BY_ID[f.type] && UNIT_BY_ID[f.type].arm === 'infantry' ? (f.uid.charCodeAt(f.uid.length - 1) % 2 ? 'flank_l' : 'flank_r') : undefined),
+  'half flank': (f) => (UNIT_BY_ID[f.type] && UNIT_BY_ID[f.type].arm !== 'armor' && f.uid.charCodeAt(f.uid.length - 1) % 2 ? 'flank_r' : undefined),
   'heavies overwatch': (f) => (f.type === 'heavy_weapons' ? 'overwatch' : undefined),
 };
 for (let t = 0; t < 4; t++) {
@@ -50,10 +52,11 @@ for (let t = 0; t < 4; t++) {
   for (const name of Object.keys(PLANS)) rows[name] = { win: 0, dead: 0, turns: 0, stages: 0, events: 0, stall: 0, byTheater: {} };
   for (let k = 0; k < N; k++) {
     const a = lane(t, k); if (!a) continue;
+    const am = lane(t, k, true); if (!am) continue;          // the same mission as the game would set it up for the map (maps, enemy strength)
     n++; laneWin += a.result === 'win';
     // The lane result again, from the input, for its losses.
     for (const [name, plan] of Object.entries(PLANS)) {
-      const input = { ...a.input, dmgPct: DMG, force: a.input.force.map(f => ({ ...f, stance: plan(f) })) };
+      const input = { ...am.input, dmgPct: DMG, force: am.input.force.map(f => ({ ...f, stance: plan(f) })) };
       const t0 = performance.now(), b = simulateMap(input); ms += performance.now() - t0;
       const row = rows[name];
       row.win += b.result === 'win'; row.dead += dead(input, b); row.events += b.events.length;

@@ -376,6 +376,39 @@ Not done in this phase: the new Gambit objectives, "?" tiles for hidden enemies 
 (hidden enemies are shown as "?" but always in their true position), dragging (placement is
 click, then click), portraits on tokens (they show the unit's short code), and any phone layout work.
 
+## 8c. Phase 3 as built (2026-12-08)
+
+The balance pass. Still offline only (`?offline=1&map=1`); the live game is unchanged.
+
+**Enemy strength is fitted per theater and hull.** `MAP_FOE_PCT` in `js/data/mapstats.js` scales enemy attack and toughness on the map; `test/map-fit.mjs` fits it so a bare ship on the default plan wins about 73 to 85% at difficulty 3. Difficulty 5 and 6 add 5% and 12% (`MAP_DIFF_PCT`). Armored hulls needed 185 to 290% strength to be contested on the ground, which made every enemy a sponge, so ground stages field more enemy units instead (`MAP_FOE_COUNT_PCT`: 150%, 200%, 250% of the listed enemies on Arquitens, Victory, Imperial) and strength stays near 120%. The economy tables shared with the lane game were not touched.
+
+**What a plan is worth** (`test/plan-sim.mjs`: a simulated Captain searches stances and placement on some seeds, scored on seeds it has not seen, difficulty 3, bare ship):
+
+| Hull | Searched plan against the default |
+|---|---|
+| Raider | +9 |
+| Arquitens | +4 (the default already wins 93%, so little headroom) |
+| Victory | +12 |
+| Imperial | +8 |
+
+A random plan costs 12 to 20 points against the default. A searched plan also loses about 30% fewer men for good. No blanket plan (everyone on Assault, everyone flanking) beats the default, and everyone on Hold wins 18 to 39%. That is inside the 10 to 15 point target on three hulls; the Arquitens default is too safe and is the first thing to retune.
+
+**Orders on the map.** The lane wording did not carry over, so each order was redefined (`MAP_ORDER_DESC`, shown in the planner):
+
+- Shock assault: +1 move, +10% attack, +20% more against adjacent targets, -25 armor.
+- Methodical advance: -15% attack, +30 armor, strong preference for cover. The first version restricted which tiles a unit could enter and cost 7 to 27 points of win rate; the restriction is gone.
+- Fire orders carry no attack penalty. Kill the big guns picks the most firepower per hit point and no longer changes movement.
+- ISB intercepts: hidden enemies shown, +2 speed, +50% on each unit's first shot of a stage.
+- Orbital has a fourth mode on the map, the walking barrage.
+
+All are roughly neutral trade-offs against By the book in `SD_MAP=1 node test/orders-sim.mjs`.
+
+**Gambits.** `gambitForMap` adjusts the two limits that depend on fight length and force size: the round limit becomes a turn limit with 5 added, and the lean-force limit scales with the extra ground enemies plus up to 2. Success rates with one objective: Raider 72%, Arquitens 81%, Victory 61%, Imperial 70%. Still low and to be revisited: lean force on Victory (53%) and Imperial (35%), and two- and three-objective Gambits on those hulls (24 to 29%, 13 to 20%).
+
+**Deep Strike.** With the mission table alone, runs on the map finished 46 / 50 / 9 / 20% (Raider to Imperial) against 35 / 36 / 31 / 43% on lanes. `MAP_RUN_PCT = [104, 106, 88, 92]` scales enemy strength for runs only and brings it to 40 / 39 / 35 / 43%.
+
+**Simulators.** `SD_MAP=1` in front of `tier-sim`, `run-sim`, `orders-sim` or `gambit-sim` plays them on the map engine. `test/map-sim.mjs` compares map and lane; `test/map-fit.mjs` and `test/plan-sim.mjs` are new.
+
 ## 9. Risks and open questions
 
 - **Balance is a full redo.** Today's numbers assume every unit shoots every round. On a map,

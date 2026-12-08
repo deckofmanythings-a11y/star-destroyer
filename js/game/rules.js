@@ -21,9 +21,9 @@ import { createRng, randomSeed } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
 import { stageMap } from '../data/maps.js';
-import { STANCE_BY_ID } from '../data/mapstats.js';
+import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT } from '../data/mapstats.js';
 import { aftermath } from '../engine/aftermath.js';
-import { judge, repair } from './gambits.js';
+import { judge, repair, gambitForMap } from './gambits.js';
 import * as OR from '../data/orders.js';
 import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
@@ -370,6 +370,8 @@ const uniqIds = (a) => [...new Set((Array.isArray(a) ? a : []).slice(0, 80).map(
 
 // opts.run: the save is a Deep Strike run. The clock is the mission number, more of the fallen die, and
 // the only reward is the mission's credits (kept on the run until it ends).
+// For the simulators in test/ only: SIM.map = true makes every mission a map battle. Nothing in the game sets it.
+export const SIM = { map: false };
 export function runMission(g, plan, now, opts = {}) {
   const isRun = !!opts.run;
   if (g.needShipName) fail('Name your new flagship first.');
@@ -383,7 +385,7 @@ export function runMission(g, plan, now, opts = {}) {
 
   // Battle orders, and units held back for a later stage (plan.from = { uid: stage index }).
   const orders = OR.cleanOrders(plan.orders);
-  const useMap = !!opts.map;                               // map combat (docs/MAP-COMBAT.md): the dev server only, for now
+  const useMap = !!opts.map || SIM.map;                    // map combat (docs/MAP-COMBAT.md): the dev server only, for now
   if (useMap && plan.orders && plan.orders.orbital === 'barrage') orders.orbital = 'barrage';
   if (orders.support === 'ordnance' && !offer.stages.some(s => s.theater === 'ground')) orders.support = 'none';
   const sup = OR.SUPPORT_BY_ID[orders.support];
@@ -431,12 +433,13 @@ export function runMission(g, plan, now, opts = {}) {
     }
     mapPlan = {
       place: offer.stages.map((_, i) => { const src = plan.place && plan.place[i], o = {}; if (src && typeof src === 'object') for (const f of force) { const w = src[f.uid]; if (Array.isArray(w)) o[f.uid] = [w[0] | 0, w[1] | 0]; } return o; }),
+      foePct: offer.stages.map(s => Math.floor((foePct(tier(g), s.theater, offer.diff) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100)) / 100)),
       airRow: offer.stages.map((_, i) => { const r = plan.airRow && plan.airRow[i]; return Number.isInteger(r) ? r : -1; }),
     };
   }
   const input = {
     ...mapPlan,
-    engineVersion: useMap ? MAP_ENGINE_VERSION : ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: useMap ? offer.stages.map((s, i) => ({ ...s, map: stageMap(offer.id, i, s.theater) })) : offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) }, retreat, orders,
+    engineVersion: useMap ? MAP_ENGINE_VERSION : ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: useMap ? offer.stages.map((s, i) => ({ ...s, enemies: mapEnemies(s.enemies, tier(g), s.theater), map: stageMap(offer.id, i, s.theater) })) : offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) }, retreat, orders,
     mission: { id: offer.id, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, tpl: offer.tpl, kind: offer.kind || null },
   };
   g.credits -= supCost;                                    // support is paid for at launch, win or lose
@@ -448,7 +451,7 @@ export function runMission(g, plan, now, opts = {}) {
   const backAt = (arm) => (isRun ? now + RN.RUN_RECOVER_STEPS[tier(g)] : now + Math.floor((E.RECOVER_MS[arm] * pct) / 100));
   const report = { input, hash: battle.hash, result: battle.result, credits: 0, materiel: 0, supportCost: supCost, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [] };
   if (offer.gambit && !isRun) {
-    const taken = !!plan.gambit, v = judge(offer.gambit, force, battle, after);
+    const taken = !!plan.gambit, v = judge(useMap ? gambitForMap(offer.gambit, offer, tier(g)) : offer.gambit, force, battle, after);
     report.gambit = { name: offer.gambit.name, taken, checks: v.checks, ok: taken && v.ok };
   }
   const lootRng = createRng(randomSeed());

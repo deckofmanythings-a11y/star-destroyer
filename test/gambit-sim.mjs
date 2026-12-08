@@ -1,6 +1,7 @@
 // How often each Gambit objective is made, by flagship, with a full plausible force that plays to the checklist.
 //   node test/gambit-sim.mjs [missions per hull]
 import * as R from '../js/game/rules.js';
+if (process.env.SD_MAP) R.SIM.map = true;      // SD_MAP=1: fight every mission on the map engine
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULLS, HULL_BY_ID, TRACKS, berths, trackMaxOf } from '../js/data/hulls.js';
 import { THEATERS } from '../js/data/combat.js';

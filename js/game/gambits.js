@@ -6,6 +6,7 @@
 // gambit = { name, objs: [{ id, n? }] }   (stored on the mission offer)
 import { UNIT_BY_ID } from '../data/units.js';
 import { GAMBIT_PCT } from '../data/economy.js';
+import { MAP_FOE_COUNT_PCT } from '../data/mapstats.js';
 
 const armOf = (f) => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm);
 const midSpace = (m) => m.stages.some((s, i) => s.theater === 'space' && i < m.stages.length - 1);
@@ -28,7 +29,7 @@ export const OBJECTIVES = {
   swift: {
     name: 'Lightning Strike', fits: (m) => !has(m, 'covert'), not: ['no_air'],   // you cannot win every stage and concede the sky
     make: (m) => 1 + Math.ceil((mostEnemies(m) * 3) / 4),
-    text: (o) => `Win every stage within ${o.n} rounds`,
+    text: (o) => `Win every stage within ${o.n} rounds`,       // (a map battle counts turns; the planner says so)
     met: (o, x) => x.battle.result === 'win' && x.rounds.every(r => r <= o.n),
   },
   lean: {
@@ -118,6 +119,16 @@ export function judge(gambit, force, battle, after) {
   const x = { force, battle, after, rounds: stageRounds(battle) };
   const checks = gambit.objs.map(obj => { const d = OBJECTIVES[obj.id]; return { id: obj.id, text: d.text(obj), ok: !!d.met(obj, x) }; });
   return { checks, ok: battle.result === 'win' && checks.every(c => c.ok) };
+}
+
+// The same Gambit as it reads on a map battle (docs/MAP-COMBAT.md). Missions are still generated with
+// lane numbers; a map stage takes more turns than a lane stage took rounds, and a Ground Assault
+// brings more enemy units, so the two numeric limits are restated. tier = the flagship (0 Raider ..).
+export const MAP_SWIFT_ADD = 5;
+export function gambitForMap(gambit, m, tier) {
+  if (!gambit) return gambit;
+  const more = m.stages.some(s => s.theater === 'ground') ? (MAP_FOE_COUNT_PCT.ground[tier] || 100) : 100;
+  return { ...gambit, objs: gambit.objs.map(o => (o.id === 'swift' ? { ...o, n: o.n + MAP_SWIFT_ADD } : o.id === 'lean' ? { ...o, n: Math.ceil((o.n * more) / 100) + Math.min(2, tier) } : o)) };
 }
 
 // A stored Gambit checked against today's rules: objectives that no longer fit the mission, or that

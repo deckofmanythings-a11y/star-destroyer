@@ -23,7 +23,9 @@ import { roomBonus } from '../data/run.js';
 import { MAPMODE } from './api.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
 import { stageMap, MAP_BY_ID, deployCols } from '../data/maps.js';
-import { STANCES, STANCE_BY_ID, mapStat } from '../data/mapstats.js';
+import { STANCES, STANCE_BY_ID, mapStat, mapEnemies, MAP_ORDER_DESC } from '../data/mapstats.js';
+import { gambitForMap } from '../game/gambits.js';
+import { tier as tierOf } from '../game/rules.js';
 import { fit, cellFor, tileAt, drawTerrain, drawUnit, ARM_COLOR } from './map-draw.js';
 import { FACTIONS } from '../data/enemies.js';
 
@@ -53,7 +55,7 @@ export function renderPlanner(panel, outer) {
   const sent = new Set([...chosen.map(u => UNIT_BY_ID[u.type].arm), ...(soloHeroes.length ? ['hero'] : [])]);
   const last = m.stages.length - 1;
   // The Gambit, if this mission carries one: an optional bet the Captain takes or leaves here.
-  const gb = !sc.isRun && m.gambit ? m.gambit : null;
+  const gb = !sc.isRun && m.gambit ? (MAPMODE ? gambitForMap(m.gambit, m, tierOf(save)) : m.gambit) : null;
   if (!gb) plan.gambit = false;
   let gambitHtml = '';
   if (gb) {
@@ -61,7 +63,7 @@ export function renderPlanner(panel, outer) {
     const force = [...chosen.map(u => { const l = leaderOf(save, u.uid); return { type: u.type, hero: l && l.woundedUntil <= now ? { id: l.id } : null }; }), ...soloHeroes.map(h => ({ solo: h.id }))];
     const rows = gambitPreview(gb, force, m).map(c => {
       const [mark, cls, note] = c.ok === undefined ? ['◇', 'dim', 'decided in the battle'] : !force.length ? ['◇', 'dim', 'depends on what you commit'] : c.ok ? ['✓', 'good', 'this force qualifies'] : ['✕', 'bad', 'this force breaks it'];
-      return `<li><span class="${cls}">${mark}</span> ${esc(c.text)} <span class="small ${cls}">(${note})</span></li>`;
+      return `<li><span class="${cls}">${mark}</span> ${esc(MAPMODE ? c.text.replace(' rounds', ' turns') : c.text)} <span class="small ${cls}">(${note})</span></li>`;
     }).join('');
     gambitHtml = `<div class="gambit ${plan.gambit ? 'on' : ''}">
       <div class="spread"><div><div class="kicker">Gambit · optional</div><h3>${esc(gb.name)}</h3></div>
@@ -110,7 +112,7 @@ export function renderPlanner(panel, outer) {
         <div class="small spread maptools"><span class="dim">${plan.sel && plan.sel.stage === i ? 'Now click a tile in the blue columns.' : line.length ? 'Click one of your units, then a tile in the blue columns, to place it.' : 'Commit units to place them.'}</span>
           <button class="mini" data-auto="${i}" ${plan.place[i] && Object.keys(plan.place[i]).length ? '' : 'disabled'}>Auto-place</button></div>
         ${strafes ? `<label class="small airrow">If you win the sky, strafe <select data-air="${i}"><option value="-1">the fullest row</option>${mp.rows.map((_, r) => `<option value="${r}" ${plan.airRow[i] === r ? 'selected' : ''}>row ${r + 1}</option>`).join('')}</select></label>` : ''}
-        <div class="enemies">${st.enemies.map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'} · move ${mapStat(d).move} · range ${mapStat(d).range}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
+        <div class="enemies">${mapEnemies(st.enemies, tierOf(save), st.theater).map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'} · move ${mapStat(d).move} · range ${mapStat(d).range}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
         ${hostile && ENV_THEATERS.includes(st.theater) ? `<div class="small envline">${envTag(envId)} Infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack and are slowed by rough ground.</div>` : ''}
         ${i > 0 ? '<div class="small dim">Only units that survive the earlier stages fight here.</div>' : ''}
         ${warn}
@@ -175,7 +177,7 @@ export function renderPlanner(panel, outer) {
   const supCost = supportCost(m.credits), purse = sc.isRun ? save.credits : G.shownCredits();
   if (plan.orders.support !== 'none' && (purse < supCost || (SUPPORT_BY_ID[plan.orders.support].needs === 'ground' && !hasGround))) plan.orders.support = 'none';
   const orderSel = (key, label, list, by) => `<label class="retreat ord">${label}<select id="o-${key}">${list.map(x => `<option value="${x.id}" ${plan.orders[key] === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-        <div class="small dim">${esc(by[plan.orders[key]].desc)}</div>`;
+        <div class="small dim">${esc((MAPMODE && MAP_ORDER_DESC[plan.orders[key]]) || by[plan.orders[key]].desc)}</div>`;
   const kind = cardKindLabel(m);
   const wrap = el(`<div class="planner">
     <div class="spread head"><div>${kind ? `<div class="kicker">${kind}</div>` : ''}<h2>${esc(m.name)}</h2>
@@ -198,7 +200,7 @@ export function renderPlanner(panel, outer) {
         ${orderSel('fire', 'Fire orders', FIRE_ORDERS, FIRE_BY_ID)}
         ${hasGround ? (strikes > 0 || plan.orders.support === 'ordnance' ? orderSel('orbital', `Bombardment plan · ${strikes + (plan.orders.support === 'ordnance' ? SUPPORT_BY_ID.ordnance.turbo : 0)} strike${strikes + (plan.orders.support === 'ordnance' ? 2 : 0) === 1 ? '' : 's'} per Ground Assault`, MAPMODE ? ORBITAL_PLANS.concat(BARRAGE) : ORBITAL_PLANS, MAPMODE ? { ...ORBITAL_BY_ID, barrage: BARRAGE } : ORBITAL_BY_ID) : '<div class="small dim ordnote">No orbital strikes: upgrade the Turbolaser Batteries, or buy an Ordnance resupply below.</div>') : ''}
         <label class="retreat ord">Support <span class="small dim">· ${credits(supCost)} cr${sc.isRun ? " from the run's winnings" : ''}, paid at launch, win or lose</span><select id="o-support">${SUPPORTS.filter(x => x.needs !== 'ground' || hasGround).map(x => `<option value="${x.id}" ${plan.orders.support === x.id ? 'selected' : ''} ${x.id !== 'none' && purse < supCost ? 'disabled' : ''}>${esc(x.name)}${x.id === 'none' ? '' : ` · ${credits(supCost)} cr`}</option>`).join('')}</select></label>
-        <div class="small dim">${esc(SUPPORT_BY_ID[plan.orders.support].desc)}${purse < supCost ? ' <span class="warn">You cannot afford support for this mission.</span>' : ''}</div>
+        <div class="small dim">${esc((MAPMODE && MAP_ORDER_DESC[plan.orders.support]) || SUPPORT_BY_ID[plan.orders.support].desc)}${purse < supCost ? ' <span class="warn">You cannot afford support for this mission.</span>' : ''}</div>
       </section>
     </div>
     <div class="launchbar">${blocker ? `<span class="small bad">${esc(blocker)}</span>` : `<span class="small dim">${plan.units.length + plan.solo.length} committed · ${sc.isRun ? 'one lost mission ends the run' : 'losses are permanent'}${plan.gambit ? ' · <b class="gword">Gambit on</b>' : ''}</span>`}
@@ -237,7 +239,7 @@ export function renderPlanner(panel, outer) {
       const i = +cv.dataset.stage, st = m.stages[i], th = THEATERS[st.theater], mp = stageMap(m.id, i, st.theater);
       const force = entries.filter(f => th.arms.includes(f.arm) && heldTo(f.uid, f.arm) <= i);
       // The engine's own placement, by running just this stage's setup.
-      const lay = simulateMap({ engineVersion: MAP_ENGINE_VERSION, seed: 1, env: envId, stages: [{ ...st, map: mp }], force: force.length ? force : [], ship: { turbo: 0 }, retreat: 'never', place: [plan.place[i] || {}] }).events.find(e => e.t === 'stage');
+      const lay = simulateMap({ engineVersion: MAP_ENGINE_VERSION, seed: 1, env: envId, stages: [{ ...st, enemies: mapEnemies(st.enemies, tierOf(save), st.theater), map: mp }], force: force.length ? force : [], ship: { turbo: 0 }, retreat: 'never', place: [plan.place[i] || {}] }).events.find(e => e.t === 'stage');
       const rows = mp.flip ? MAP_BY_ID[mp.id].rows.slice().reverse() : MAP_BY_ID[mp.id].rows;
       const mt = fit(cv, lay.w, lay.h, cellFor(Math.max(260, cv.parentElement.clientWidth || 360), lay.w, st.theater, 46), st.theater);
       drawTerrain(mt, rows, st.theater, { zone: true });
