@@ -645,3 +645,19 @@ covers every web screen except the Codex.
   `-sdtest` fails on any motion violation.
 - **Play copy.** The desktop shortcut runs `Builds/Play`, a copy that builds never write to, after
   a rebuild into `Builds/Windows` crashed a running game.
+
+## 8q. Unity client: rigged, textured walkers (2026-12-09)
+
+- **Source.** The AT-AT and AT-ST come from two CC0 Meshy models, downloaded as textured GLBs into
+  `art-ref/` (ignored by git). `Tools/convert-stl.py` reads the GLB, reduces it with its texture,
+  and cuts it into rigid parts at the joints listed in `ArtMap.json` `meshes.<model>.rig`
+  (AT-AT 16 parts, AT-ST 12). `at_dp` reuses the AT-ST with a lighter tint.
+- **Animation (`WalkerRig.cs`, drawing only).** Feet plant on the ground and step (two-bone IK;
+  four-beat AT-AT gait, two-beat AT-ST gait), the head aims within its limits, shots leave the
+  chin guns with recoil, hits shudder, and a destroyed walker buckles (AT-AT) or topples (AT-ST).
+  A model without rig nodes is drawn static.
+- **Walk speed.** A unit entry's `stepMs` in `ArtMap.json` sets how long it is drawn taking per
+  tile: AT-AT 750 ms, AT-ST and AT-DP 950 ms, everything else the web's 150 ms. Battles with
+  walkers play longer; the event log and results are unchanged.
+- **Checks.** `-sdtest` prints a `RIG` line and fails on a planted foot off the ground, a NaN
+  transform, a head past its limit or a shot leaving from anywhere but the gun.
