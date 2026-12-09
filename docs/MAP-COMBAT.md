@@ -585,5 +585,4 @@ covers every web screen except the Codex.
 - **Checks.** `EngineCheck` compares the Jint HTML and blocks with Node's; `-sdcodex` checks the
   screen at 1600x900 and 1920x1080. Jint's culture is pinned to en-US so `credits()` formats as an
   en-US browser does.
-- **Known web bug carried over.** `codex.js` inserts `enemyBlocks` without `.join('')`, so a stray
-  comma shows between the faction tables, here and in the Unity client.
+- **Stray commas fixed.** `codex.js` now joins `enemyBlocks`; the Unity client was re-synced the same day.
