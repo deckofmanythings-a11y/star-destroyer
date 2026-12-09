@@ -628,3 +628,20 @@ covers every web screen except the Codex.
   are skipped until the image is in `art-ref/`.
 - **Unity client.** Same dropdown (under the kit note, since its left column is narrow) and the
   same portrait rule through the synced modules; `-sdmanage <dir> <name> kits` checks it.
+
+## 8p. Unity client: kit portraits, walker models, gridless battles (0.8.3, 2026-12-08)
+
+- **Kit portraits (web 0.8.3).** Six trooper photos keyed by kit item id (`kit_arctic` ...) in
+  `PHOTOS`; infantry wearing a kit and the kit's item card show them, web and Unity.
+- **Walker models (Unity).** `Tools/convert-stl.py` reduces the AT-AT and AT-ST STLs in `art-ref/`
+  (3.1M and 2.0M triangles) to about 36k and 24k and writes `.glb` files to `Assets/Art/Vehicles/`
+  (not in git; placeholders show when they are absent). Settings are in `ArtMap.json` `meshes`.
+  `at_dp` uses the AT-ST as a stand-in. The STLs are ignored by this repo's `.gitignore`.
+- **Gridless battles (Unity, drawing only).** The battlefield is one continuous surface with
+  blended terrain, rock outcrops for blocking tiles and an objective ring; the planner keeps its
+  grid. Moves follow the engine's path straightened and rounded (`PathSmoother.cs`), never closer
+  than half a tile to a blocking tile, same duration and end position. Infantry turn instantly;
+  vehicles and ships turn at capped rates (`ArtMap.json`), settling up to 1.5 s after the event.
+  `-sdtest` fails on any motion violation.
+- **Play copy.** The desktop shortcut runs `Builds/Play`, a copy that builds never write to, after
+  a rebuild into `Builds/Windows` crashed a running game.
