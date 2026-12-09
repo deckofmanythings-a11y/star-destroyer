@@ -586,3 +586,19 @@ covers every web screen except the Codex.
   screen at 1600x900 and 1920x1080. Jint's culture is pinned to en-US so `credits()` formats as an
   en-US browser does.
 - **Stray commas fixed.** `codex.js` now joins `enemyBlocks`; the Unity client was re-synced the same day.
+
+## 8m. Unity client: sound (2026-12-08)
+
+- **What plays is one table.** `Assets/Resources/SoundMap.json` holds every sound, the defaults per
+  arm (fire, hit, member lost, destroyed), per-unit overrides, and the event, director-cue, ambient
+  and UI tables. A new unit id needs no entry. The web game still has no sound; the director's
+  `cue` names in `js/app/director.js` are what the Unity client plays for camera shots.
+- **Sources.** 42 files copied from the Breach Team Unity client (Kenney CC0 packs and that
+  project's own synthesized clips); cannons, turbolasers, strikes, stings and UI sounds are
+  synthesized at startup. No music.
+- **Mixing.** 16 battle voices, 4 UI, 2 ambient beds, a limiter on the whole mix, cooldowns that
+  stretch with playback speed, pause and skip silence the battle.
+- **Settings.** Master, effects, ambient and mute in PlayerPrefs; a SOUND button in the header and
+  in the battle HUD, M mutes in a battle.
+- **Check.** `-sdaudio` measures real output (audible, no clipping, silent on pause and mute, voice
+  cap) and that every unit id resolves to a sound. Nobody has judged it by ear yet.
