@@ -158,7 +158,7 @@ export function renderCodex(panel) {
     ${deepStrike()}
 
     <h2>Enemies</h2>
-    ${enemyBlocks}
+    ${enemyBlocks.join('')}
   </div>`));
 }
 
