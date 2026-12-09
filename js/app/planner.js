@@ -11,6 +11,7 @@ import { THEATERS, RETREAT, VET_NAMES, vetOf, ENV_PENALTY_PCT, ENV_ARMS, ENV_THE
 import { ENVIRONMENTS } from '../data/missions.js';
 import { gearMods } from '../data/gear.js';
 import { kitOf, active, unitById, heroByUid, leaderOf } from '../game/rules.js';
+import { kitChoices, kitWorn } from '../game/kits.js';
 import { RUN_CREDIT_PCT } from '../data/run.js';
 import { materielFor, GAMBIT_BONUS_PCT, GAMBIT_ITEM_FLOOR } from '../data/economy.js';
 import { RARITY_BY_ID } from '../data/gear.js';
@@ -30,6 +31,8 @@ import { fit, cellFor, tileAt, drawTerrain, drawUnit, ARM_COLOR } from './map-dr
 import { FACTIONS } from '../data/enemies.js';
 
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat, sc }
+// The armor a kit replaced from this screen, by unit uid, so "No kit" can put it back.
+const armorBefore = {};
 export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' }, from: {}, place: {}, stance: {}, escort: {}, airRow: {}, sel: null, sc }; }
 // Whether the mission being planned belongs to a Deep Strike (for the nav highlight).
 export const planningRun = () => !!(plan && plan.sc.isRun);
@@ -82,6 +85,13 @@ export function renderPlanner(panel, outer) {
     if (!hostile || !ENV_ARMS.includes(UNIT_BY_ID[u.type].arm)) return '';
     return kitted(u) ? `<div class="small good">${esc(env.kit)} kit issued: no penalty here</div>`
       : `<div class="small warn">Fights at ${ENV_PENALTY_PCT}% attack here: no ${esc(env.kit)} kit</div>`;
+  };
+
+  // Environment kits, issued from here: every infantry unit gets a dropdown of the kits it wears or the store holds.
+  const kitSel = (u) => {
+    const ch = kitChoices(save, u, envId);
+    if (ch.length < 2) return '';
+    return `<select class="hold kitsel" data-kit="${esc(u.uid)}" title="Environment kit. It takes the armor slot; what it replaces goes back to ${sc.isRun ? "the run's stock" : 'the Armory'}.">${ch.map(c => `<option value="${c.env}" ${c.cur ? 'selected' : ''}>${esc(c.name)}${c.env && !c.cur ? ` (${c.n})` : ''}${c.here ? ' · this world' : ''}</option>`).join('')}</select>`;
   };
 
   // Holding back: a unit can sit out the early stages and first fight in a later one that its arm fights in.
@@ -138,7 +148,7 @@ export function renderPlanner(panel, outer) {
       ${token(d.short, d.arm)}<div class="grow"><b>${esc(u.name)}</b> <span class="small dim">${esc(d.name)}</span>
       <div class="small">${s.fit}/${d.size} fit · <b class="${s.eff < 100 ? 'warn' : ''}">${s.eff}%</b> efficacy · ${vetTag(s.vet)}${off ? ` · <span class="bad">nobody fit, ${returnText(s.soonest, sc)}</span>` : ''}</div>
       ${leadTxt ? `<div class="small">${leadTxt}</div>` : ''}${envNote(u)}</div>
-      <span class="pick">${sel ? '✓' : '+'}</span></div>`;
+      ${kitSel(u)}<span class="pick">${sel ? '✓' : '+'}</span></div>`;
   };
   const pool = ARM_ORDER.map(a => {
     const list = save.units.filter(u => UNIT_BY_ID[u.type].arm === a);
@@ -218,7 +228,25 @@ export function renderPlanner(panel, outer) {
   const toggleHero = (huid) => { const i = plan.solo.indexOf(huid); if (i >= 0) plan.solo.splice(i, 1); else plan.solo.push(huid); redraw(); };
   wrap.querySelectorAll('.urow:not(.off)').forEach(r => {
     const act = () => (r.dataset.u ? toggleUnit(r.dataset.u) : toggleHero(r.dataset.h));
-    r.onclick = act; r.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } };
+    r.onclick = (e) => { if (!e.target.closest('select')) act(); }; r.onkeydown = (e) => { if (e.target.closest('select')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } };
+  });
+  // The kit dropdown: issue the best kit of that environment from the store, or take the kit off (and put
+  // back the armor it replaced, if this screen saw the swap and the item is still in the store).
+  wrap.querySelectorAll('[data-kit]').forEach(sel => {
+    sel.onchange = async (e) => {
+      const uid = sel.dataset.kit, u = unitById(save, uid), want = e.target.value;
+      const pick = kitChoices(save, u, envId).find(c => c.env === want);
+      if (want) {
+        const had = u.gear && u.gear.armor;
+        if (!pick || !pick.item) return redraw();
+        if (had && !kitWorn(u)) armorBefore[uid] = had.uid;
+        await ctx.run(() => G.act(sc.act.equip, { item: pick.item, owner: uid }));
+      } else if (await ctx.run(() => G.act(sc.act.unequip, { owner: uid, slot: 'armor' }))) {
+        const back = armorBefore[uid]; delete armorBefore[uid];
+        if (back && (sc.save().gear || []).some(it => it.uid === back)) await ctx.run(() => G.act(sc.act.equip, { item: back, owner: uid }));
+      }
+      redraw();
+    };
   });
   const swap = (a, b) => { [plan.units[a], plan.units[b]] = [plan.units[b], plan.units[a]]; redraw(); };
   wrap.querySelectorAll('[data-up]').forEach(b => { b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1); });

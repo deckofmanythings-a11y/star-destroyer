@@ -12,7 +12,7 @@ import { leaderOf, unitById } from '../game/rules.js';
 import { ARM_ORDER, ARMS, aAn, token, pips, unitStatus, vetTag, xpProgress, countdown, returnText } from './parts.js';
 import { scopeOf } from './scope.js';
 import { slotsHtml, kitSummary, bindSlots } from './gear-ui.js';
-import { unitArt, heroArt } from './art.js';
+import { unitArt, unitArtOf, heroArt } from './art.js';
 
 let tab = 'infantry';
 const TABS = [...ARM_ORDER, 'hero'];
@@ -36,7 +36,7 @@ export function unitCard(u, ctx) {
   const st = unitStatus(u, sc), d = st.def, lead = leaderOf(s, u.uid), xp = xpProgress(u.xp);
   const canLead = s.heroes.some(h => HERO_BY_ID[h.id].leads.includes(arm));
   const store = sc.isRun ? "the run's stock" : 'the Armory';
-  return `<div class="card unit" data-u="${esc(u.uid)}">${unitArt(u.type)}
+  return `<div class="card unit" data-u="${esc(u.uid)}">${unitArtOf(u)}
     <div class="uhead">${token(d.short, d.arm, 'lg')}<div class="grow">${sc.isRun ? `<b class="uname">${esc(u.name)}</b>` : `<a href="#" class="uname" data-rename="${esc(u.uid)}" title="Rename">${esc(u.name)}</a>`}
       <div class="small dim">${esc(d.name)}</div></div>${vetTag(st.vet)}</div>
     <div class="bar xp" title="${xp.text}"><i style="width:${xp.pct}%"></i></div><div class="small dim">${xp.text}</div>

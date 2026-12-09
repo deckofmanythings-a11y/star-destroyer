@@ -91,7 +91,7 @@ photos = {}
 # Any image in art-ref named after an id (tie_ln.png, at_at.jpg ...) is traced as one view without an entry.
 for fn in sorted(os.listdir(REF)):
     key, ext = os.path.splitext(fn)
-    if ext.lower() in ('.png', '.jpg', '.jpeg', '.webp', '.avif') and key not in refs and not any(isinstance(r, dict) and r.get('file') == fn for r in refs.values()):
+    if ext.lower() in ('.png', '.jpg', '.jpeg', '.webp', '.avif') and key not in refs and not any(isinstance(r, dict) and os.path.splitext(r.get('file', ''))[0].lower() == key.lower() for r in refs.values()):
         refs[key] = {'file': fn}
 out = {}
 only = set(sys.argv[1:])                                 # trace only these ids; keep the rest as they are
@@ -100,6 +100,10 @@ if only:
     t = open(os.path.join(ROOT, 'js', 'app', 'art-data.js')).read().split(chr(10))[1]; old = json.loads(t[t.index('{'):t.rindex('}') + 1])
 for key, r in refs.items():
     if key.startswith('_') or not isinstance(r, dict) or r.get('skip'): continue
+    if not os.path.exists(os.path.join(REF, r['file'])):   # same name, another image format
+        stem = os.path.splitext(r['file'])[0].lower()
+        alt = [fn for fn in os.listdir(REF) if os.path.splitext(fn)[0].lower() == stem and os.path.splitext(fn)[1].lower() in ('.png', '.jpg', '.jpeg', '.webp', '.avif')]
+        if alt: r['file'] = alt[0]
     img = cv2.imread(os.path.join(REF, r['file']), cv2.IMREAD_UNCHANGED)
     if img is None:                                         # formats OpenCV cannot read (AVIF): go through Pillow
         try:

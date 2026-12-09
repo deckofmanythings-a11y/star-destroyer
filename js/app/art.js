@@ -5,6 +5,7 @@
 // photograph reduced to black and blue instead of a drawing.
 import { TRACED, PHOTOS } from './art-data.js';
 import { ITEM_BY_ID } from '../data/gear.js';
+import { kitWorn, takesKits } from '../game/kits.js';
 
 const stroke = (w, o = 1) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-opacity="${o}" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
 // One view: tone fills, panel lines, dark structures, then the outline on top.
@@ -23,6 +24,10 @@ export function artFor(id, cls = '', view = null) {
   return `<svg class="art ${cls}" viewBox="0 0 ${v.w} ${v.h}" preserveAspectRatio="xMaxYMid meet" aria-hidden="true">${draw(v)}</svg>`;
 }
 export const unitArt = (type) => artFor(type, 'a-unit');
+// A unit in the force: infantry wearing an environment kit show that kit's trooper (art id = the kit's
+// item id, e.g. kit_arctic) when there is art for it; everyone else shows their own type.
+export const unitArtId = (u) => { const k = takesKits(u) && kitWorn(u); return k && hasArt(k.base) ? k.base : u.type; };
+export const unitArtOf = (u) => artFor(unitArtId(u), 'a-unit');
 export const hullArt = (id) => artFor(id, 'a-hull', 'top');
 export const heroArt = (id) => artFor(id, 'a-hero');
 export const itemArt = (it) => { const base = ITEM_BY_ID[it && it.base]; return base ? artFor(base.id, 'a-item') : ''; };

@@ -1,5 +1,5 @@
 {
-  "_help": "One entry per drawing. Key = unit, hull or item id. file = an image in this folder on a white or plain light background. views = { name: [x0, y0, x1, y1] } crop boxes in pixels; leave views out to trace the whole image as one view called 'main'. Hulls use views named top, side, front. erase = [[x0, y0, x1, y1], ...] boxes painted out before tracing (label lines). skip = true leaves an entry out. tol = how far from the background tone counts as the subject (default 16; raise it for gradient backgrounds). rotate = degrees to turn the image before tracing (counterclockwise positive), applied after erase. ink = how far from the background tone counts as a drawn line in line drawings (default 90; lower it for faint lines). Light lines on a dark page (blueprints) and renders on black work the same way. Pass ids to the tool to retrace only those. cut = { view: [x0, y0, x1, y1] } marks a photograph: the box (in the crop's own pixels) loosely surrounds the subject, which is separated from the background automatically. photo = true marks a character: it is not traced, the crop (views.main, or the whole image) is reduced to black and blue and saved under img/art. chan = 'r', 'g' or 'b' judges tones by that color channel alone (white lines on a blue, gridded blueprint: 'r'). fill = true treats everything inside the outermost outline as the subject (a hull drawn as a thin outline). turn = { view: 90 } turns that view's crop in quarter turns, counterclockwise positive (a plan view drawn bow-down).",
+  "_help": "One entry per drawing. Key = unit, hull or item id. file = an image in this folder on a white or plain light background. views = { name: [x0, y0, x1, y1] } crop boxes in pixels; leave views out to trace the whole image as one view called 'main'. Hulls use views named top, side, front. erase = [[x0, y0, x1, y1], ...] boxes painted out before tracing (label lines). skip = true leaves an entry out. tol = how far from the background tone counts as the subject (default 16; raise it for gradient backgrounds). rotate = degrees to turn the image before tracing (counterclockwise positive), applied after erase. ink = how far from the background tone counts as a drawn line in line drawings (default 90; lower it for faint lines). Light lines on a dark page (blueprints) and renders on black work the same way. Pass ids to the tool to retrace only those. cut = { view: [x0, y0, x1, y1] } marks a photograph: the box (in the crop's own pixels) loosely surrounds the subject, which is separated from the background automatically. photo = true marks a character: it is not traced, the crop (views.main, or the whole image) is reduced to black and blue and saved under img/art. chan = 'r', 'g' or 'b' judges tones by that color channel alone (white lines on a blue, gridded blueprint: 'r'). fill = true treats everything inside the outermost outline as the subject (a hull drawn as a thin outline). turn = { view: 90 } turns that view's crop in quarter turns, counterclockwise positive (a plan view drawn bow-down). Environment kits: an entry keyed by the kit's item id (kit_arctic, kit_desert, kit_tropical, kit_volcanic, kit_swamp, kit_vacuum) with photo = true gives infantry wearing that kit its trooper portrait; until its file is in this folder the entry is skipped and the unit keeps its own portrait. A file may have any image extension.",
   "raider": {
     "file": "raider-ref.jpg",
     "views": {
@@ -1089,5 +1089,29 @@
         591
       ]
     ]
+  },
+  "kit_arctic": {
+    "file": "snowtrooper.jpg",
+    "photo": true
+  },
+  "kit_desert": {
+    "file": "sandtrooper.jpg",
+    "photo": true
+  },
+  "kit_tropical": {
+    "file": "shoretrooper.jpg",
+    "photo": true
+  },
+  "kit_volcanic": {
+    "file": "magma_trooper.jpg",
+    "photo": true
+  },
+  "kit_swamp": {
+    "file": "swamp_trooper.jpg",
+    "photo": true
+  },
+  "kit_vacuum": {
+    "file": "spacetrooper.jpg",
+    "photo": true
   }
 }

@@ -453,6 +453,7 @@ label.check { flex-direction: row; align-items: center; gap: 8px; text-transform
 /* Battle orders */
 .ordh { margin: 18px 0 0; } .retreat.ord { margin-top: 10px; } .ordnote { margin-top: 10px; }
 .frow select.hold { width: auto; max-width: 150px; font-size: 11px; padding: 2px 4px; }
+.urow select.kitsel { width: auto; max-width: 170px; font-size: 11px; padding: 2px 4px; flex: none; }
 .ordline { margin: 0 0 10px; }
 
 /* Map combat (offline dev build): stage maps in the planner and the tactical battle view */
