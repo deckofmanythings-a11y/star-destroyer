@@ -13,3 +13,4 @@ art-ref/_preview/
 art-ref/*.avif
 backups/
 art-ref/*.stl
+art-ref/*.glb
