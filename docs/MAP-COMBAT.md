@@ -572,3 +572,18 @@ covers every web screen except the Codex.
 - **Squadrons.** Fighter lengths in `ArtMap.json` are about 0.11 to 0.15 of a tile, and
   `UnitActor.LayoutShips()` lays each squadron out from the models' measured footprints so ships
   never intersect and the formation stays inside its tile.
+
+## 8l. Unity client: Codex (2026-12-08)
+
+- **No second copy.** `Tools/sync-engine.mjs` copies `js/app/codex.js` as-is and generates stand-ins
+  for its four app imports from this repo's own source (`ui.js` esc and credits, `parts.js`
+  ARM_WORD and token, `strike.js` rulesHtml; `el()` returns the HTML string, `MAPMODE` is true).
+  The sync fails loudly if one of those pieces changes shape. `engine/codexview.js` turns the HTML
+  into heading, paragraph, list and table blocks and throws on markup it does not know, so a new
+  tag or style in the Codex shows up in the checks. `Codex.cs` draws the blocks.
+- **Reach.** Last nav button, and from the sign-in screen without an account, with a way back.
+- **Checks.** `EngineCheck` compares the Jint HTML and blocks with Node's; `-sdcodex` checks the
+  screen at 1600x900 and 1920x1080. Jint's culture is pinned to en-US so `credits()` formats as an
+  en-US browser does.
+- **Known web bug carried over.** `codex.js` inserts `enemyBlocks` without `.join('')`, so a stray
+  comma shows between the faction tables, here and in the Unity client.
