@@ -12,3 +12,4 @@ art-ref/*.webp
 art-ref/_preview/
 art-ref/*.avif
 backups/
+art-ref/*.stl

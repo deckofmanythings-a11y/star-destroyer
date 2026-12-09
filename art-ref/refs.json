@@ -1091,16 +1091,24 @@
     ]
   },
   "kit_arctic": {
-    "file": "snowtrooper.jpg",
+    "file": "snowstrooper.jpg",
     "photo": true
   },
   "kit_desert": {
-    "file": "sandtrooper.jpg",
+    "file": "sandtrooper.png",
     "photo": true
   },
   "kit_tropical": {
     "file": "shoretrooper.jpg",
-    "photo": true
+    "photo": true,
+    "views": {
+      "main": [
+        0,
+        0,
+        692,
+        855
+      ]
+    }
   },
   "kit_volcanic": {
     "file": "magma_trooper.jpg",
@@ -1111,7 +1119,7 @@
     "photo": true
   },
   "kit_vacuum": {
-    "file": "spacetrooper.jpg",
+    "file": "spacetrooper.png",
     "photo": true
   }
 }
