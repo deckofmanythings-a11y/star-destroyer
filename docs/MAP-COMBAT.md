@@ -602,3 +602,14 @@ covers every web screen except the Codex.
   in the battle HUD, M mutes in a battle.
 - **Check.** `-sdaudio` measures real output (audible, no clipping, silent on pause and mute, voice
   cap) and that every unit id resolves to a sound. Nobody has judged it by ear yet.
+
+## 8n. Imperial and Executor blueprint art (0.8.1, 2026-12-08)
+
+- `art-ref/Imperial.jpg` and `art-ref/executor.jpg` are traced as `imperial` and `executor` (top,
+  side, front), so both hulls now have card art and a full blueprint sheet on the web and, after
+  a sync, in the Unity client. All five hulls have drawings.
+- `tools/trace-art.py` gained three options (documented in `refs.json` `_help`): `chan` (judge by
+  one color channel, for white lines on a blue gridded page), `fill` (everything inside the
+  outermost outline is the subject, for a hull drawn as a thin outline) and `turn` (quarter-turn
+  one view's crop, for a plan view drawn bow-down).
+- `art-data.js` grew from 2.0 MB to 2.9 MB; the Imperial plan view alone is about 370 KB.
