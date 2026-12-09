@@ -613,3 +613,18 @@ covers every web screen except the Codex.
   outermost outline is the subject, for a hull drawn as a thin outline) and `turn` (quarter-turn
   one view's crop, for a plan view drawn bow-down).
 - `art-data.js` grew from 2.0 MB to 2.9 MB; the Imperial plan view alone is about 370 KB.
+
+## 8o. Environment kits as a special case (0.8.2, 2026-12-08)
+
+- `js/game/kits.js` (shared, no DOM): `kitChoices(save, unit, envId)`, `kitWorn`, `takesKits`.
+  Kits are still ordinary armor items; this only adds a quicker way to issue them.
+- **Planner.** Each infantry row has a kit dropdown ("No kit" plus every kit the unit wears or the
+  store holds). A kit is issued with the normal equip action; "No kit" unequips the armor slot and
+  re-issues the armor the kit replaced, if the swap was made on this screen and the item is still
+  in the store. Works in a Deep Strike run from the run's stock.
+- **Portraits.** `art.js` `unitArtId(u)`: infantry wearing a kit show the art whose id is the kit's
+  item id (`kit_arctic` ...) when it exists. `art-ref/refs.json` has `photo` entries for the six
+  kits (snowtrooper, sandtrooper, shoretrooper, magma_trooper, swamp_trooper, spacetrooper); they
+  are skipped until the image is in `art-ref/`.
+- **Unity client.** Same dropdown (under the kit note, since its left column is narrow) and the
+  same portrait rule through the synced modules; `-sdmanage <dir> <name> kits` checks it.
