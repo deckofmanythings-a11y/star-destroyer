@@ -12,6 +12,13 @@ for (const u of [...UNITS, ...ENEMIES]) { ints(u, ['size', 'slack', 'mhp', 'atk'
 for (const u of UNITS) { ok(['infantry', 'fighter', 'armor'].includes(u.arm), u.id + ' arm'); ok(u.tier < HULLS.length, u.id + ' tier'); ok(u.cost > 0, u.id + ' cost'); }
 for (const e of ENEMIES) { ok(FACTIONS[e.faction], e.id + ' faction'); ok(e.pts > 0, e.id + ' pts'); e.theaters.forEach(t => ok(THEATERS[t], e.id + ' theater ' + t)); }
 for (const f of Object.keys(FACTIONS)) for (const t of Object.keys(THEATERS)) ok(ENEMIES.some(e => e.faction === f && e.theaters.includes(t)), `${f} has enemies for ${t}`);
+import { MAP_STATS } from '../js/data/mapstats.js';
+ok(new Set(ENEMIES.map(e => e.id)).size === ENEMIES.length, 'enemy ids unique');
+for (const e of ENEMIES) { ok(MAP_STATS[e.id], e.id + ' has map stats'); ok(['infantry', 'fighter', 'armor', 'capital', 'structure'].includes(e.arm), e.id + ' arm'); ok(e.short && e.short.length <= 5, e.id + ' short'); Object.keys(e.vs || {}).forEach(a => ok(['infantry', 'fighter', 'armor', 'hero'].includes(a), `${e.id} vs ${a} is an arm the Captain fields`)); }
+for (const f of Object.values(FACTIONS)) { ok(/^#[0-9a-f]{6}$/.test(f.color) && f.desc, f.id + ' color and Codex line'); ok(TEMPLATES.some(t => t.factions.includes(f.id)), f.id + ' is dealt on some mission'); }
+ok(new Set(Object.values(FACTIONS).map(f => f.color)).size === Object.keys(FACTIONS).length, 'faction colors distinct');
+for (const t of TEMPLATES) t.factions.forEach(fid => { ok(FACTIONS[fid], t.id + ' faction ' + fid); t.stages.forEach(s => ok(ENEMIES.some(e => e.faction === fid && e.theaters.includes(s)), `${t.id}: ${fid} has enemies for ${s}`)); });
+ok(FACTIONS.droids && ['sweep', 'intercept', 'hideout', 'garrison', 'assault', 'covert'].every(id => TEMPLATE_BY_ID[id].factions.includes('droids')), 'the Droid Army is dealt on its mission types');
 for (const h of HEROES) { ok(h.solo && h.solo.hp > 0, h.id + ' solo'); h.leads.forEach(a => ok(['infantry', 'fighter', 'armor'].includes(a), h.id + ' leads')); }
 ok(new Set(HEROES.map(h => h.id)).size === HEROES.length, 'hero ids unique');
 for (const t of TEMPLATES) t.stages.forEach(s => ok(THEATERS[s], t.id + ' stage ' + s));

@@ -129,6 +129,16 @@ export const MAP_STATS = {
   pla_guard:      { move: 3, range: 3, stance: 'hold' },
   pla_tank:       { move: 3, range: 4 },
   pla_turret:     { move: 0, range: 5 },
+  // Droid Army
+  dro_b1:         { move: 3, range: 3, stance: 'assault' },
+  dro_b2:         { move: 2, range: 3 },
+  dro_destroyer:  { move: 4, range: 2, stance: 'assault' },
+  dro_vulture:    { move: 6, range: 2 },
+  dro_hyena:      { move: 3, range: 2 },
+  dro_aat:        { move: 3, range: 5 },
+  dro_munificent: { move: 1, range: 4 },
+  dro_tactical:   { move: 3, range: 4, stance: 'hold' },
+  dro_emplacement: { move: 0, range: 5 },
 };
 // Officers going alone. Force users fight hand to hand.
 const HERO_STATS = { move: 4, range: 3, stance: 'advance' };

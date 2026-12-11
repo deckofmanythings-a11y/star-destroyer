@@ -2,10 +2,16 @@
 //   pts       threat points: what it costs out of a stage's enemy budget
 //   theaters  where it can appear
 //   arm       also includes capital (ships) and structure (emplacements), which only enemies field
+//   desc      one line for the Codex
 export const FACTIONS = {
-  rebels:    { id: 'rebels',    name: 'Rebel Alliance',        short: 'Rebels',  color: '#e0523a' },
-  pirates:   { id: 'pirates',   name: 'Pirates',               short: 'Pirates', color: '#d9a13a' },
-  planetary: { id: 'planetary', name: 'Planetary Government',  short: 'Locals',  color: '#4aa3d8' },
+  rebels:    { id: 'rebels',    name: 'Rebel Alliance',        short: 'Rebels',  color: '#e0523a',
+    desc: 'Traitors and terrorists. Few in number, well led, and they fight for every meter.' },
+  pirates:   { id: 'pirates',   name: 'Pirates',               short: 'Pirates', color: '#d9a13a',
+    desc: 'Syndicate crews and freebooters who prey on Imperial shipping. Many guns, little discipline.' },
+  planetary: { id: 'planetary', name: 'Planetary Government',  short: 'Locals',  color: '#4aa3d8',
+    desc: 'Worlds that forget whom they answer to. Militia by the thousand, a few good tanks and turrets.' },
+  droids:    { id: 'droids',    name: 'Droid Army',            short: 'Droids',  color: '#2bbfa4',
+    desc: 'Separatist holdouts: foundries the Clone Wars never shut down, still turning out battle droids. Flimsy in the line, endless in number, with a few hard machines behind them.' },
 };
 
 export const ENEMIES = [
@@ -37,5 +43,16 @@ export const ENEMIES = [
   { id: 'pla_guard', faction: 'planetary', name: 'Palace Guard', short: 'GRD', arm: 'infantry', size: 8, slack: 1, mhp: 12, atk: 34, armor: 20, spd: 6, pts: 60, theaters: ['objective', 'covert'] },
   { id: 'pla_tank', faction: 'planetary', name: 'Repulsor Tanks', short: 'TNK', arm: 'armor', size: 3, slack: 0, mhp: 35, atk: 36, armor: 35, spd: 5, pts: 65, theaters: ['ground'] },
   { id: 'pla_turret', faction: 'planetary', name: 'Defense Turrets', short: 'TUR', arm: 'structure', size: 2, slack: 0, mhp: 45, atk: 34, armor: 45, spd: 3, pts: 55, theaters: ['ground', 'objective'] },
+
+  // Droid Army (Separatist holdouts): cheap, fragile swarms and a few hard elites.
+  { id: 'dro_b1', faction: 'droids', name: 'B1 Battle Droids', short: 'B1', arm: 'infantry', size: 12, slack: 3, mhp: 5, atk: 18, armor: 0, spd: 5, pts: 20, theaters: ['ground', 'objective', 'covert'] },
+  { id: 'dro_b2', faction: 'droids', name: 'B2 Super Battle Droids', short: 'B2', arm: 'infantry', size: 6, slack: 1, mhp: 14, atk: 34, armor: 25, spd: 4, pts: 50, theaters: ['ground', 'objective', 'covert'] },
+  { id: 'dro_destroyer', faction: 'droids', name: 'Destroyer Droids', short: 'DKA', arm: 'infantry', size: 3, slack: 0, mhp: 30, atk: 40, armor: 35, spd: 6, pts: 70, theaters: ['ground', 'objective'] },
+  { id: 'dro_vulture', faction: 'droids', name: 'Vulture Droid Fighters', short: 'VUL', arm: 'fighter', size: 6, slack: 1, mhp: 7, atk: 22, armor: 0, spd: 9, pts: 30, theaters: ['space'] },
+  { id: 'dro_hyena', faction: 'droids', name: 'Hyena Bombers', short: 'HYN', arm: 'fighter', size: 4, slack: 1, mhp: 12, atk: 40, armor: 5, spd: 6, pts: 45, theaters: ['space'] },
+  { id: 'dro_aat', faction: 'droids', name: 'AAT Battle Tanks', short: 'AAT', arm: 'armor', size: 2, slack: 0, mhp: 48, atk: 44, armor: 45, spd: 4, vs: { armor: 140 }, pts: 95, theaters: ['ground'] },
+  { id: 'dro_munificent', faction: 'droids', name: 'Munificent Frigate', short: 'MUN', arm: 'capital', size: 1, slack: 0, mhp: 240, atk: 55, armor: 55, spd: 3, pts: 90, theaters: ['space'] },
+  { id: 'dro_tactical', faction: 'droids', name: 'Tactical Droid', short: 'TAC', arm: 'infantry', size: 1, slack: 0, mhp: 100, atk: 40, armor: 30, spd: 5, pts: 70, theaters: ['objective', 'covert'] },
+  { id: 'dro_emplacement', faction: 'droids', name: 'Droid Gun Emplacements', short: 'EMP', arm: 'structure', size: 2, slack: 0, mhp: 42, atk: 34, armor: 40, spd: 3, pts: 55, theaters: ['ground', 'objective'] },
 ];
 export const ENEMY_BY_ID = Object.fromEntries(ENEMIES.map(e => [e.id, e]));

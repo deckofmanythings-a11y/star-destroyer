@@ -3,23 +3,23 @@
 //            the mission: you land under fire and without air or orbital support instead.
 //   w        weight on the board; minTier = smallest flagship that is offered it
 export const TEMPLATES = [
-  { id: 'sweep', name: 'Security Sweep', stages: ['objective'], w: 26, minTier: 0, factions: ['rebels', 'pirates', 'planetary'],
+  { id: 'sweep', name: 'Security Sweep', stages: ['objective'], w: 26, minTier: 0, factions: ['rebels', 'pirates', 'planetary', 'droids'],
     text: 'Squads go door to door and clear the target.' },
-  { id: 'intercept', name: 'Convoy Interdiction', stages: ['space'], w: 24, minTier: 0, factions: ['rebels', 'pirates'],
+  { id: 'intercept', name: 'Convoy Interdiction', stages: ['space'], w: 24, minTier: 0, factions: ['rebels', 'pirates', 'droids'],
     text: 'Launch fighters and stop the convoy before it jumps.' },
   { id: 'blockade', name: 'Break the Blockade', stages: ['space'], w: 8, minTier: 0, factions: ['planetary'],
     text: 'The system defense force refuses inspection. Remove it.' },
-  { id: 'hideout', name: 'Raid on a Hideout', stages: ['space', 'objective'], w: 18, minTier: 0, factions: ['rebels', 'pirates'],
+  { id: 'hideout', name: 'Raid on a Hideout', stages: ['space', 'objective'], w: 18, minTier: 0, factions: ['rebels', 'pirates', 'droids'],
     text: 'Clear the pickets, then board and sweep the base.' },
   { id: 'uprising', name: 'Suppress an Uprising', stages: ['ground'], w: 16, minTier: 0, factions: ['rebels', 'planetary'],
     text: 'Open battle in the streets. Armor helps.' },
-  { id: 'garrison', name: 'Seize the Garrison', stages: ['ground', 'objective'], w: 12, minTier: 0, factions: ['pirates', 'planetary', 'rebels'],
+  { id: 'garrison', name: 'Seize the Garrison', stages: ['ground', 'objective'], w: 12, minTier: 0, factions: ['pirates', 'planetary', 'rebels', 'droids'],
     text: 'Break the outer defenses, then take the command center.' },
-  { id: 'assault', name: 'Base Assault', stages: ['space', 'ground', 'objective'], w: 10, minTier: 1, factions: ['rebels', 'pirates'],
+  { id: 'assault', name: 'Base Assault', stages: ['space', 'ground', 'objective'], w: 10, minTier: 1, factions: ['rebels', 'pirates', 'droids'],
     text: 'A full multi-theater assault: sky, surface, then the base itself.' },
   { id: 'subjugate', name: 'Planetary Subjugation', stages: ['space', 'ground', 'ground', 'objective'], w: 6, minTier: 2, factions: ['planetary', 'rebels'],
     text: 'Bring a world under Imperial control. Everything you have.' },
-  { id: 'covert', name: 'Covert Operation', stages: ['covert'], w: 8, minTier: 0, factions: ['rebels', 'pirates', 'planetary'], heroOnly: true,
+  { id: 'covert', name: 'Covert Operation', stages: ['covert'], w: 8, minTier: 0, factions: ['rebels', 'pirates', 'planetary', 'droids'], heroOnly: true,
     text: 'No troops. One or two named operatives go in alone.' },
 ];
 export const TEMPLATE_BY_ID = Object.fromEntries(TEMPLATES.map(t => [t.id, t]));

@@ -121,6 +121,40 @@ ok(results.win > 20, 'the Captain wins some: ' + JSON.stringify(results));
   ok(lost > 30, 'two weak units lose most Victory-class missions: ' + lost + '/60');
 }
 ok(sum.flank > 50 && sum.cover > 50, 'flanks and cover both occur');
+{ // the Droid Army (0.10.0): every template it is dealt on, both engines, a clean log, and through the rules as the server runs it
+  const { TEMPLATES } = await import('../js/data/missions.js');
+  const { simulate } = await import('../js/engine/battle.js');
+  const R = await import('../js/game/rules.js');
+  const { stock } = await import('./fixtures.mjs');
+  const { HULLS } = await import('../js/data/hulls.js');
+  const tpls = TEMPLATES.filter(t => t.factions.includes('droids')).map(t => t.id);
+  ok(tpls.length >= 5, 'the Droid Army is dealt on several mission types: ' + tpls.join(','));
+  const seen = new Set(), res = { win: 0, loss: 0, withdrawn: 0 };
+  for (let s = 1; s <= 90; s++) {
+    const tier = s % 3, tpl = tpls[s % tpls.length], m = genMission(s * 4241, { tier: tier + (tpl === 'assault' ? 1 : 0), heroes: true, tpl, faction: 'droids' });
+    ok(m.faction === 'droids' && m.stages.every(st => st.enemies.length && st.enemies.every(e => ENEMY_BY_ID[e.type] && ENEMY_BY_ID[e.type].faction === 'droids')), 'droid mission holds only droids ' + s);
+    m.stages.forEach(st => st.enemies.forEach(e => seen.add(e.type)));
+    const force = FORCES[tier].map((t, i) => f(t, i));
+    force.push({ uid: 'h1', solo: s % 2 ? 'boba' : 'vader', name: 'Officer', alive: 1, vet: 0 });
+    const inp = input(s, m.stages, force, { ship: { turbo: tier + 1 } });
+    const a = simulateMap(inp), b = simulateMap(JSON.parse(JSON.stringify(inp))), l = simulate({ ...inp, engineVersion: input(0, [], []).engineVersion });
+    ok(a.hash === b.hash && ['win', 'loss', 'withdrawn'].includes(a.result) && ['win', 'loss', 'withdrawn'].includes(l.result), 'droid battle stable ' + s);
+    aftermath(inp, a); replay(inp, a, 'droids#' + s); res[a.result]++;
+  }
+  ok(['dro_b1', 'dro_b2', 'dro_vulture', 'dro_munificent', 'dro_tactical'].every(id => seen.has(id)), 'droid missions field their swarms and elites: ' + [...seen].join(','));
+  ok(res.win > 20, 'the Captain beats some droid missions: ' + JSON.stringify(res));
+  let ran = 0;
+  for (let t = 0; t < HULLS.length; t++) for (const tpl of tpls) {
+    if (tpl === 'covert') continue;
+    const now = 1_800_000_000_000, g = R.newGame(now, 'Droids'); g.ship.hull = HULLS[t].id; stock(g, { seed: t + 1 });
+    const m = genMission(900 + t * 31 + tpl.length, { tier: t, heroes: false, tpl, faction: 'droids', diff: 3, scale: R.foeScale(g.ship) });
+    g.board.offers.push({ id: 'dx', ...m });
+    const r = R.runMission(g, { mission: 'dx', units: R.autoPick(g, g.board.offers.find(o => o.id === 'dx'), now), solo: [], retreat: 'never' }, now, { map: true });
+    ok(r.report.input.mission.faction === 'droids' && simulateMap(r.report.input).hash === r.report.hash, `the client replays a droid mission (${HULLS[t].id} ${tpl})`);
+    ran++;
+  }
+  console.log(`droid army: 90 battles ${JSON.stringify(res)}, ${ran} missions through the rules`);
+}
 
 // ---- specific rules
 const one = (stages, force, o = {}) => { const inp = input(o.seed || 7, stages, force, o); const out = simulateMap(inp); replay(inp, out, o.tag || 'case'); return out; };

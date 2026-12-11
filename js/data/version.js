@@ -1,6 +1,10 @@
 // Bump ENGINE_VERSION on ANY change that alters a battle's outcome, and gate the new behavior on
 // input.engineVersion so older recorded missions still hash the same.
 // 6 (0.9.0, the scale redesign): saves and battles from before it are not migrated or replayed.
+// 0.10.0 (the Droid Army) changes no version: a new faction only adds rows to data/enemies.js and names in mission
+// factions lists. Missions are stored whole when dealt (board.offers, cards, run.board.offers), never rebuilt from a seed,
+// and a battle input carries its enemy types, so no saved mission or recorded battle changes. One ordering rule: a client
+// without a faction cannot draw or replay its missions, so publish the client BEFORE deploying fleet-api when adding one.
 export const ENGINE_VERSION = 6;
 export const COMPAT_VERSIONS = [6];
 export const SAVE_VERSION = 6;
