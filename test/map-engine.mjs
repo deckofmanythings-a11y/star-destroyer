@@ -1,6 +1,6 @@
 // The map engine (engine/battle-map.js): deterministic, and its event log alone is enough to replay
 // the battle. The replayer below is what a client does; every rule it checks is a rule the engine must keep.
-import { simulateMap } from '../js/engine/battle-map.js';
+import { simulateMap, MAP_ENGINE_VERSION } from '../js/engine/battle-map.js';
 import { aftermath } from '../js/engine/aftermath.js';
 import { genMission } from '../js/game/missiongen.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
@@ -179,10 +179,10 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
   if (units.length) {
     const g2 = JSON.parse(JSON.stringify(g));
     const lane = R.runMission(g2, { mission: offer.id, units: units.map(u => u.uid), solo: [] }, now);
-    ok(lane.report.input.engineVersion !== 6 && !lane.report.input.place, 'without the flag a mission is a lane battle');
+    ok(lane.report.input.engineVersion !== MAP_ENGINE_VERSION && !lane.report.input.place, 'without the flag a mission is a lane battle');
     const m = R.runMission(g, { mission: offer.id, units: units.map(u => u.uid), solo: [], stance: { [units[0].uid]: 'hold', bogus: 'hold' }, place: { 0: { [units[0].uid]: [0, 0] } } }, now, { map: true });
     const inp = m.report.input;
-    ok(inp.engineVersion === 6 && inp.stages.every(st => st.map && MAP_BY_ID[st.map.id].theater === st.theater), 'with the flag the mission is fought on maps');
+    ok(inp.engineVersion === MAP_ENGINE_VERSION && inp.stages.every(st => st.map && MAP_BY_ID[st.map.id].theater === st.theater), 'with the flag the mission is fought on maps');
     ok(inp.force[0].stance === 'hold' && inp.place[0][units[0].uid][0] === 0, 'stance and placement are carried into the battle input');
     ok(simulateMap(inp).hash === m.report.hash, 'the client can replay a map mission from its input');
   } else ok(false, 'no usable offer for the rules test');

@@ -13,6 +13,9 @@
 //   retreat: 'never' | 'heavy' | 'cautious',
 //   orders: { doctrine, fire, orbital, support }   optional battle orders (data/orders.js); absent = the defaults
 //   force[i].from   optional: the unit is held back and first fights in this stage (index)
+//   force[i].size   optional (0.9.0): seats in the unit's berth on this hull; absent = the type's own size
+//   force[i].lead   optional (0.9.0): rank (1 or 2) of a named unit's ranking member, for the leader bonus
+//   force[i].members optional (0.9.0): designations of a named unit's members who went (aftermath only)
 // }
 // The force order is the lane order: the first units that fit a theater take the lanes, the rest
 // are reserves that step in when a lane empties.
@@ -30,7 +33,7 @@ import { createRng, fnv1a } from './rng.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
-import { THEATERS, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS } from '../data/combat.js';
+import { THEATERS, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS, LEAD_ATK, LEAD_ARMOR } from '../data/combat.js';
 import { gearMods } from '../data/gear.js';
 import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, DANGER_CLOSE_ATK } from '../data/orders.js';
 
@@ -41,8 +44,11 @@ export function playerUnit(f, idx) {
     atkPct = 100 + HERO_SOLO_PER_LVL * (f.vet || 0);
   } else {
     def = UNIT_BY_ID[f.type];
-    atkPct = 100 + VET_ATK * (f.vet || 0);
-    armorAdd = VET_ARMOR * (f.vet || 0);
+    // A berth's size is set by the hull (0.9.0); the slack scales with it. Absent, the type's own size.
+    if (f.size > 0 && f.size !== def.size) def = { ...def, size: f.size | 0, slack: Math.floor((def.slack * f.size) / def.size) };
+    const lead = Math.max(0, Math.min(LEAD_ATK.length - 1, f.lead | 0));    // a named unit's ranking member
+    atkPct = 100 + VET_ATK * (f.vet || 0) + LEAD_ATK[lead];
+    armorAdd = VET_ARMOR * (f.vet || 0) + LEAD_ARMOR[lead];
     if (f.hero) {
       const h = HERO_BY_ID[f.hero.id];
       atkPct = Math.floor((atkPct * (100 + h.aura.atk + HERO_AURA_PER_LVL * (f.hero.lvl || 0))) / 100);

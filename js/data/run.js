@@ -24,12 +24,12 @@ export const RUN_OFFERS = 3;                       // missions to choose from ea
 export const RUN_SPOILS = 3;                       // spoils to choose from after each win
 
 // What a run starts with, by the retired hull's place on the ladder (0 Raider .. 3 Imperial).
-// Each list fits the hull's berths with nothing upgraded.
+// Each list fits the hull's berths with nothing upgraded (0.9.0 berths); every unit starts at full strength.
 export const RUN_START = [
-  { units: ['stormtrooper', 'stormtrooper', 'tie_ln'], heroes: 0 },
-  { units: ['stormtrooper', 'stormtrooper', 'scout', 'tie_ln'], heroes: 1 },
-  { units: ['stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout', 'tie_ln', 'tie_interceptor', 'tie_bomber', 'at_st', 'occupier'], heroes: 1 },
-  { units: ['stormtrooper', 'stormtrooper', 'shock_trooper', 'heavy_weapons', 'scout', 'tie_ln', 'tie_ln', 'tie_interceptor', 'tie_bomber', 'tie_bomber', 'at_st', 'at_st', 'at_at'], heroes: 2 },
+  { units: ['stormtrooper', 'tie_ln'], heroes: 0 },
+  { units: ['stormtrooper', 'tie_ln', 'occupier'], heroes: 1 },
+  { units: ['stormtrooper', 'scout', 'tie_ln', 'tie_interceptor', 'tie_bomber', 'at_st'], heroes: 1 },
+  { units: ['stormtrooper', 'stormtrooper', 'shock_trooper', 'heavy_weapons', 'scout', 'tie_ln', 'tie_interceptor', 'tie_bomber', 'tie_bomber', 'at_st', 'at_st', 'at_at', 'occupier'], heroes: 2 },
 ];
 // The Final Objective, by hull.
 export const RUN_FINAL_TPL = ['hideout', 'assault', 'subjugate', 'subjugate'];

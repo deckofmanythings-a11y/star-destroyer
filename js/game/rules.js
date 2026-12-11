@@ -6,7 +6,13 @@
 //   v, credits, materiel (spent only on flagship systems),
 //   ship: { hull, name, tracks: { barracks, hangar, bay, bridge, turbo, medbay }, at }, pastShips: [{ hull, name, from, to }],
 //   needShipName,                  true after a promotion until the new flagship is named
-//   units:  [{ uid, type, name, xp, str, out: [ms...], gear }]   str = members on the roll; out = return times of those recovering / in transit
+//   units:  [unit]                 one per berth. Which shape depends on the arm's loop level on this hull (data/units.js, isNamed):
+//     whole: { uid, type, name, xp, str, out: [ms...], gear, roster: [{ id, name }] }   str = members on the roll; out = return times of
+//            those recovering; roster = their designations (flavor only: losses strike names, reinforcements add them)
+//     named: { uid, type, name, gear, members: [{ id, name, rank, xp, woundedUntil }] }   id = designation (TK-4821), name = the
+//            Captain's name for them or null, rank 0..2 (data/units.js RANKS). The unit's XP is its fit members' average.
+//   recruit: null | { type, member }   a named pack's recruit waiting for the Captain to choose a seat (seatRecruit)
+//   tags: { seed, n: { [prefix]: issued } }   designation numbers (newTag); taskForces: [{ id, name, units: [uid] }]
 //   heroes: [{ uid, id, xp, woundedUntil, unit, gear }]          unit = uid of the unit they lead, or null
 //   gear:   [item]                 the Armory: equipment not issued to anyone. item = { uid, base, rarity, affixes } (data/gear.js)
 //                                  unit.gear / hero.gear = { weapon?, armor?, device? }, each an item. It is lost with them.
@@ -17,7 +23,7 @@
 //                 from (index into pastShips), step, length, wins, phase: 'mission' | 'spoils', spoils: [option] }
 //   lastRun: the report of the last finished run; schematics; rooms: { [roomId]: level }; pastShips[i].sortieAt = when it last went out
 // }
-import { createRng, randomSeed } from '../engine/rng.js';
+import { createRng, randomSeed, hashString } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
 import { stageMap } from '../data/maps.js';
@@ -27,10 +33,10 @@ import { judge, repair, gambitForMap } from './gambits.js';
 import * as OR from '../data/orders.js';
 import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
-import { UNITS, UNIT_BY_ID, NAMES } from '../data/units.js';
+import { UNITS, UNIT_BY_ID, NAMES, BERTH_SEATS, berthSize, canCarry, isNamed, RANK_WEIGHTS, MEMBER_NAME_MAX } from '../data/units.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
-import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed } from '../data/hulls.js';
-import { THEATERS, RETREAT, VET_XP, vetOf } from '../data/combat.js';
+import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed, deployCap } from '../data/hulls.js';
+import { THEATERS, RETREAT, VET_XP, VET_ATK, vetOf } from '../data/combat.js';
 import { ARCS, ARC_BY_ID, envOf } from '../data/missions.js';
 import { GEAR_SLOTS, RARITIES, RARITY_BY_ID, RARITY_ORDER, ITEMS, ITEM_BY_ID, AFFIXES, gearMods, itemName, itemScore } from '../data/gear.js';
 import * as E from '../data/economy.js';
@@ -43,24 +49,69 @@ const NAME_RE = /^[\p{L}\p{N} _.'-]+$/u;
 // ---------- Read-only helpers (also used by the browser) ----------
 export const unitById = (g, uid) => g.units.find(u => u.uid === uid);
 export const heroByUid = (g, uid) => g.heroes.find(h => h.uid === uid);
-export const active = (u, now) => Math.max(0, u.str - u.out.filter(t => t > now).length);
 export const leaderOf = (g, uid) => g.heroes.find(h => h.unit === uid) || null;
 export const tier = (g) => hullIndex(g.ship.hull);
+export const armOf = (type) => UNIT_BY_ID[type].arm;
+// Size, strength and XP. A unit's size is its berth on the current hull; strength = members on the roll.
+export const sizeOf = (g, u) => berthSize(g.ship.hull, u.type);
+export const strOf = (u) => (u.members ? u.members.length : u.str);
+export const fitMembers = (u, now) => u.members.filter(m => m.woundedUntil <= now);
+export const active = (u, now) => (u.members ? fitMembers(u, now).length : Math.max(0, u.str - u.out.filter(t => t > now).length));
+const avgXp = (list) => (list.length ? Math.floor(list.reduce((n, m) => n + m.xp, 0) / list.length) : 0);
+// A named unit's XP is the average of its fit members (of everyone, while nobody is fit).
+export const unitXp = (u, now) => { if (!u.members) return u.xp; const fit = fitMembers(u, now); return avgXp(fit.length ? fit : u.members); };
+const byRank = (a, b) => b.rank - a.rank || b.xp - a.xp;
+// The member who leads a named unit: the highest-ranked fit member, XP then roll order breaking ties. null for whole units.
+export const unitLeader = (u, now) => (u.members ? fitMembers(u, now).sort(byRank)[0] || null : null);
+export const leadRank = (u, now) => { const l = unitLeader(u, now); return l ? l.rank : 0; };
+export const memberOf = (u, id) => (u.members || u.roster || []).find(m => m.id === id) || null;
 export function berthsUsed(g) {
   const n = { infantry: 0, fighter: 0, armor: 0, hero: g.heroes.length };
   for (const u of g.units) n[UNIT_BY_ID[u.type].arm]++;
   return n;
 }
 export const freeBerth = (g, arm) => berthsUsed(g)[arm] < berths(g.ship)[arm];
-export const reinforceCost = (u) => {
+// Whole units only: a named unit's empty seats are filled by requisition, and its members go for nothing.
+export const reinforceCost = (g, u) => {
   const d = UNIT_BY_ID[u.type];
-  return (d.size - u.str) * Math.ceil((d.cost * E.REINFORCE_COST_PCT) / 100 / d.size);
+  return u.members ? 0 : Math.max(0, sizeOf(g, u) - u.str) * Math.ceil((d.cost * E.REINFORCE_COST_PCT) / 100 / d.size);
 };
 export const dismissRefund = (u) => {
   const d = UNIT_BY_ID[u.type];
-  return Math.floor((d.cost * E.DISMISS_REFUND_PCT * u.str) / 100 / d.size);
+  return u.members ? 0 : Math.floor((d.cost * E.DISMISS_REFUND_PCT * u.str) / 100 / d.size);
 };
-export const canRecruit = (g, type) => { const d = UNIT_BY_ID[type]; return !!d && !!d.buy && d.tier <= tier(g); };
+// Direct recruiting buys a whole unit sized for the hull, at the type's price per head.
+export const recruitCost = (g, type) => { const d = UNIT_BY_ID[type]; return Math.ceil((d.cost * berthSize(g.ship.hull, type)) / d.size); };
+export const canRecruit = (g, type) => { const d = UNIT_BY_ID[type]; return !!d && !!d.buy && !isNamed(g.ship.hull, d.arm) && canCarry(g.ship.hull, type); };
+// ---- Seats (named arms) and requisition by stage ----
+// Types a new berth of this arm can take: whatever the hull carries, but a Raider's one squad is always Stormtroopers.
+export function newBerthTypes(g, arm) {
+  if (arm === 'infantry' && tier(g) === 0) return ['stormtrooper'];
+  return UNITS.filter(d => d.arm === arm && canCarry(g.ship.hull, d.id)).map(d => d.id);
+}
+const openSeat = (g, u) => !!u.members && u.members.length < sizeOf(g, u);
+// Where a member of this type could sit: named units of that type with an empty seat, and 'new' if a berth is free.
+export function seatsFor(g, type) {
+  const out = g.units.filter(u => u.type === type && openSeat(g, u)).map(u => u.uid);
+  if (freeBerth(g, armOf(type)) && newBerthTypes(g, armOf(type)).includes(type)) out.push('new');
+  return out;
+}
+// Types a named pack of this arm can roll right now. Empty = the pack cannot be opened.
+export function seatableTypes(g, arm) {
+  const set = new Set(g.units.filter(u => armOf(u.type) === arm && openSeat(g, u)).map(u => u.type));
+  if (freeBerth(g, arm)) for (const t of newBerthTypes(g, arm)) set.add(t);
+  return [...set];
+}
+// Recruit XP rule: never below the lowest-XP member of the same rank in that arm.
+export function xpFloor(g, arm, rank) {
+  let min = -1;
+  for (const u of g.units) if (u.members && armOf(u.type) === arm) for (const m of u.members) if (m.rank === rank && (min < 0 || m.xp < min)) min = m.xp;
+  return Math.max(0, min);
+}
+// The packs issued on this hull: named packs for arms at the named level, whole-unit packs for the rest.
+export const packsFor = (g) => E.PACKS.filter(p => !p.level || (p.level === 'named') === isNamed(g.ship.hull, p.arm));
+export const packHeads = (hull, arm) => BERTH_SEATS[E.PACK_HEADS[arm]][hullIndex(hull)];
+export const packPrice = (g, p) => (p.price !== undefined ? p.price : p.level === 'named' ? p.head : p.head * packHeads(g.ship.hull, p.arm));
 export const nextHull = (g) => HULLS[tier(g) + 1] || null;
 // Gear. An owner is a unit or a hero; its arm decides what it can be issued.
 export const kitOf = (owner) => GEAR_SLOTS.map(s => owner.gear && owner.gear[s]).filter(Boolean);
@@ -89,9 +140,9 @@ function cleanName(raw, what, max) {
 }
 const newShip = (hull, name, now) => ({ hull, name, tracks: Object.fromEntries(TRACKS.map(t => [t.id, 0])), at: now });
 
-function unitName(g, def) {
+function unitName(g, def, size) {
   const rng = createRng(randomSeed());
-  const suffix = def.arm === 'infantry' ? (def.size < 10 ? 'Squad' : 'Platoon') : def.arm === 'fighter' ? (def.size < 6 ? 'Flight' : 'Squadron') : def.size === 1 ? 'One' : 'Group';
+  const suffix = def.arm === 'infantry' ? (size < 10 ? 'Squad' : 'Platoon') : def.arm === 'fighter' ? (size <= 3 ? 'Element' : size < 6 ? 'Flight' : size < 12 ? 'Squadron' : 'Wing') : size === 1 ? 'One' : 'Group';
   const words = NAMES[def.arm];
   for (let n = 0; n < 40; n++) {
     const name = `${words[rng.int(words.length)]} ${suffix}`;
@@ -99,11 +150,37 @@ function unitName(g, def) {
   }
   return `${words[rng.int(words.length)]} ${suffix} ${g.nextId}`;
 }
-function addUnit(g, type, vet = 0) {
-  const def = UNIT_BY_ID[type];
-  const u = { uid: 'u' + g.nextId++, type, name: unitName(g, def), xp: VET_XP[vet] || 0, str: def.size, out: [], gear: {} };
+// Designations: a prefix by type (data/units.js tag) and four digits, unique within a save. The digits
+// are the prefix's issue count shuffled by four Feistel rounds over its two-digit halves, keyed by the
+// save's seed: a fixed shuffle of 0000..9999, so no number comes up twice before ten thousand are issued.
+function newTag(g, type) {
+  const pre = UNIT_BY_ID[type].tag;
+  if (!g.tags) g.tags = { seed: randomSeed(), n: {} };
+  const n = g.tags.n[pre] | 0;
+  g.tags.n[pre] = n + 1;
+  let l = Math.floor(n / 100) % 100, r = n % 100;
+  for (let k = 0; k < 4; k++) [l, r] = [r, (l + hashString(`${pre}${g.tags.seed}:${k}:${r}`)) % 100];
+  return `${pre}-${String(l * 100 + r).padStart(4, '0')}`;
+}
+const rollRank = (rng) => weighted(rng, RANK_WEIGHTS.map((w, i) => [i, w]));
+const newMember = (g, type, rank, xp) => ({ id: newTag(g, type), name: null, rank, xp, woundedUntil: 0 });
+// o: n = members (default: a full berth), vet = starting veterancy, ranks = the first members' ranks
+// (the rest roll with o.rng, or are rank 0 without one). Named or whole by the arm's level on this hull.
+function addUnit(g, type, o = {}) {
+  const def = UNIT_BY_ID[type], size = berthSize(g.ship.hull, type), n = o.n === undefined ? size : o.n, xp = VET_XP[o.vet | 0] || 0;
+  const u = { uid: 'u' + g.nextId++, type, name: unitName(g, def, size), gear: {} };
+  if (isNamed(g.ship.hull, def.arm)) {
+    u.members = [];
+    for (let i = 0; i < n; i++) u.members.push(newMember(g, type, o.ranks && i < o.ranks.length ? o.ranks[i] : o.rng ? rollRank(o.rng) : 0, xp));
+  } else Object.assign(u, { xp, str: n, out: [], roster: Array.from({ length: n }, () => ({ id: newTag(g, type), name: null })) });
   g.units.push(u);
   return u;
+}
+// Take a unit off the ship: its kit goes back to the Armory and its leader is relieved.
+function removeUnit(g, u) {
+  g.gear.push(...kitOf(u));
+  for (const h of g.heroes) if (h.unit === u.uid) h.unit = null;
+  g.units = g.units.filter(x => x !== u);
 }
 function addMission(g, list, m, extra = {}) {
   const o = { id: 'm' + g.nextId++, ...m, ...extra };
@@ -121,32 +198,25 @@ export function newGame(now, shipName) {
     v: SAVE_VERSION, credits: E.START_CREDITS, materiel: E.START_MATERIEL, ship: newShip('raider', cleanName(shipName, 'Ship name', 28), now), pastShips: [], needShipName: false,
     units: [], heroes: [], gear: [], run: null, lastRun: null, schematics: 0, rooms: {}, nextId: 1, board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
     stats: { missions: 0, wins: 0, losses: 0, withdrawn: 0, membersLost: 0, unitsLost: 0, heroesLost: 0, earned: 0 },
+    tags: { seed: randomSeed(), n: {} }, recruit: null, taskForces: [],
   };
-  for (const t of E.START_UNITS) addUnit(g, t);
+  for (const s of E.START_FORCE) addUnit(g, s.type, { n: s.n, ranks: s.ranks || [] });
   dealBoard(g, now);
   return g;
 }
 
-export function migrate(g) {
-  if (!g.gear) g.gear = [];
-  for (const o of [...g.units, ...g.heroes]) if (!o.gear) o.gear = {};
-  if (g.run === undefined) g.run = null;
-  if (g.lastRun === undefined) g.lastRun = null;
-  if (!g.schematics) g.schematics = 0;
-  if (!g.rooms) g.rooms = {};
-  if (g.materiel === undefined) g.materiel = 0;
-  // 0.7.0: hulls have fewer upgrade levels. Levels above the new limit are simply lost.
-  for (const t of TRACKS) g.ship.tracks[t.id] = Math.min(g.ship.tracks[t.id] | 0, trackMaxOf(g.ship.hull, t.id));
-  // Gambits dealt under older rules could ask for things the mission cannot give (0.6.3).
-  for (const o of [...((g.board && g.board.offers) || []), ...(g.cards || [])]) if (o.gambit) { const gb = repair(o.gambit, o); if (gb) o.gambit = gb; else delete o.gambit; }
-  g.v = SAVE_VERSION;
-  return g;
+// 0.9.0 (save version 6): nothing from an older save is carried over. The Captain starts again in a
+// Raider; only the flagship's name is kept (newGame needs one).
+export function migrate(g, now = Date.now()) {
+  if (g && g.v === SAVE_VERSION) return g;
+  try { return newGame(now, g && g.ship && g.ship.name); } catch (e) { if (e instanceof GameError) return newGame(now, 'Raider'); throw e; }
 }
 
 // Runs on every load: timers, the board, the Proving mission, and a safety net.
 export function upkeep(g, now) {
   const notes = [];
-  for (const u of g.units) u.out = u.out.filter(t => t > now);
+  for (const u of g.units) if (u.out) u.out = u.out.filter(t => t > now);
+  for (const t of g.taskForces) t.units = t.units.filter(uid => unitById(g, uid));     // the lost and the merged drop out
   if (now >= g.board.until) { dealBoard(g, now); }
   if (!g.needShipName && allTracksMaxed(g.ship) && nextHull(g) && !g.cards.some(c => c.kind === 'proving')) {
     const next = nextHull(g), t = tier(g);
@@ -157,8 +227,8 @@ export function upkeep(g, now) {
     notes.push(`Every system aboard is at its limit. A Proving Action for a ${next.name} is in your orders.`);
   }
   if (!g.units.length && g.credits < E.RESCUE_BELOW && freeBerth(g, 'infantry')) {
-    const u = addUnit(g, 'stormtrooper');
-    notes.push(`Sector Command has sent replacements: ${u.name} reports aboard.`);
+    const u = addUnit(g, 'stormtrooper', { n: 1 });
+    notes.push(`Sector Command has sent a replacement: ${u.members ? u.members[0].id : u.roster[0].id} reports aboard, the first of ${u.name}.`);
   }
   return notes;
 }
@@ -166,37 +236,59 @@ export function upkeep(g, now) {
 // ---------- Forces ----------
 function pay(g, cost) { if (g.credits < cost) fail(`Not enough credits (need ${cost}).`); g.credits -= cost; }
 
+// Whole-unit arms only: at the named level new people come one at a time, by requisition.
 export function recruit(g, type) {
   const def = UNIT_BY_ID[type];
   if (!def || !def.buy) fail('That unit cannot be recruited directly.');
-  if (def.tier > tier(g)) fail(`A ${def.name} needs a ${HULLS[def.tier].name} or larger.`);
+  if (isNamed(g.ship.hull, def.arm)) fail(`On a ${HULL_BY_ID[g.ship.hull].short} new ${ARM_WORD[def.arm]} come one at a time, by requisition.`);
+  if (!canCarry(g.ship.hull, type)) fail(`A ${def.name} needs a ${HULLS[def.tier].name} or larger.`);
   if (!freeBerth(g, def.arm)) fail('No free berth. Upgrade the flagship or dismiss a unit.');
-  pay(g, def.cost);
+  pay(g, recruitCost(g, type));
   return { unit: addUnit(g, type) };
 }
+const ARM_WORD = { infantry: 'soldiers', fighter: 'pilots', armor: 'vehicle crews' };
 
 export function reinforce(g, uid, now) {
   const u = unitById(g, uid); if (!u) fail('No such unit.');
-  const def = UNIT_BY_ID[u.type], missing = def.size - u.str;
+  if (u.members) fail('An empty seat in a named unit is filled only by requisition.');
+  const size = sizeOf(g, u), missing = size - u.str;
   if (missing <= 0) fail('That unit is already at full strength.');
-  pay(g, reinforceCost(u));
-  u.xp = Math.floor((u.xp * u.str) / def.size);          // green replacements dilute the unit's experience
-  u.str = def.size;                                      // replacements are new and fit for duty at once
+  pay(g, reinforceCost(g, u));
+  u.xp = Math.floor((u.xp * u.str) / size);               // green replacements dilute the unit's experience
+  for (let n = 0; n < missing; n++) u.roster.push({ id: newTag(g, u.type), name: null });
+  u.str = size;                                           // replacements are new and fit for duty at once
   return {};
 }
 
+// The whole unit. A named unit's members go for nothing.
 export function dismiss(g, uid) {
   const u = unitById(g, uid); if (!u) fail('No such unit.');
   g.credits += dismissRefund(u);
-  g.gear.push(...kitOf(u));                                // a dismissed unit hands its kit back
-  for (const h of g.heroes) if (h.unit === uid) h.unit = null;
-  g.units = g.units.filter(x => x !== u);
+  removeUnit(g, u);                                        // a dismissed unit hands its kit back
   return {};
+}
+
+// One named member, to free the seat. No refund; the last one out takes the unit (and its berth) with them.
+export function dismissMember(g, uid, memberId) {
+  const u = unitById(g, uid); if (!u) fail('No such unit.');
+  if (!u.members) fail('Only a named unit has members to dismiss one at a time.');
+  const i = u.members.findIndex(m => m.id === memberId); if (i < 0) fail('No such member in that unit.');
+  const m = u.members.splice(i, 1)[0];
+  if (!u.members.length) removeUnit(g, u);
+  return { dismissed: m.id, unitGone: !u.members.length };
 }
 
 export function rename(g, uid, name) {
   const u = unitById(g, uid); if (!u) fail('No such unit.');
   u.name = cleanName(name, 'Unit name', 28);
+  return {};
+}
+
+// Name a member (or a name on a whole unit's roster). The designation stays; an empty name clears it.
+export function renameMember(g, uid, memberId, name) {
+  const u = unitById(g, uid); if (!u) fail('No such unit.');
+  const m = memberOf(u, memberId); if (!m) fail('No such member in that unit.');
+  m.name = String(name || '').trim() ? cleanName(name, 'Name', MEMBER_NAME_MAX) : null;
   return {};
 }
 
@@ -329,8 +421,12 @@ function weighted(rng, rows) {
   return rows[rows.length - 1][0];
 }
 
-export function openPack(g, packId) {
+// seat (named packs only): where the recruit should go, a unit uid or 'new' (an empty berth). Used when
+// it fits the type that is rolled; otherwise, with more than one place to go, the recruit waits in
+// save.recruit until seatRecruit.
+export function openPack(g, packId, seat = null) {
   const p = E.PACK_BY_ID[packId]; if (!p) fail('No such requisition.');
+  if (!packsFor(g).includes(p)) fail(`${p.name} is not issued to a ${HULL_BY_ID[g.ship.hull].short}.`);
   const rng = createRng(randomSeed());
   if (p.arm === 'gear') {
     if (g.gear.length + p.items > E.GEAR_MAX) fail('The Armory is full. Scrap or issue some equipment first.');
@@ -339,6 +435,11 @@ export function openPack(g, packId) {
     for (let n = 0; n < p.items; n++) items.push(rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: n === 0 ? p.floor : 'standard', boost: p.boost }));
     g.gear.push(...items);
     const out = { pulled: { kind: 'gear', items } };
+    if (rng.roll(E.PACK_CARD_PCT)) out.card = (rng.roll(35) && startArc(g, rng)) || specialCard(g);
+    return out;
+  }
+  if (p.level === 'named') {
+    const out = openRecruit(g, p, rng, seat);
     if (rng.roll(E.PACK_CARD_PCT)) out.card = (rng.roll(35) && startArc(g, rng)) || specialCard(g);
     return out;
   }
@@ -356,13 +457,45 @@ export function openPack(g, packId) {
     g.heroes.push(h);
     out.pulled = { kind: 'hero', hero: h };
   } else {
-    const table = p.table.filter(([id]) => UNIT_BY_ID[id].tier <= tier(g));
-    pay(g, p.price);
-    const u = addUnit(g, weighted(rng, table), weighted(rng, p.vet));
+    const table = p.table.filter(([id]) => canCarry(g.ship.hull, id));
+    pay(g, packPrice(g, p));
+    const u = addUnit(g, weighted(rng, table), { vet: weighted(rng, p.vet) });
     out.pulled = { kind: 'unit', unit: u };
   }
   if (rng.roll(E.PACK_CARD_PCT)) out.card = (rng.roll(35) && startArc(g, rng)) || specialCard(g);
   return out;
+}
+
+// One named member: a type you can seat, a rank, XP raised to the floor rule, sometimes an item for the Armory.
+function openRecruit(g, p, rng, seat) {
+  if (g.recruit) fail('Your last recruit is still waiting for a seat.');
+  const types = seatableTypes(g, p.arm), table = p.table.filter(([id]) => types.includes(id));
+  if (!table.length) fail('Nowhere to seat a recruit. Dismiss someone, or upgrade the flagship for another berth.');
+  pay(g, packPrice(g, p));
+  const type = weighted(rng, table), rank = rollRank(rng);
+  const member = newMember(g, type, rank, Math.max(VET_XP[weighted(rng, p.vet)] || 0, xpFloor(g, p.arm, rank)));
+  let item = null;
+  if (rng.roll(E.PACK_GEAR_PCT)) { item = rollItem(g, rng, { arm: p.arm }); g.gear.push(item); }
+  const seats = seatsFor(g, type), want = seat === null || seat === undefined ? '' : String(seat);
+  const at = seats.includes(want) ? want : seats.length === 1 ? seats[0] : null;
+  const pulled = { kind: 'recruit', type, member, item, seats, unit: null };
+  if (at) pulled.unit = seatMember(g, type, member, at); else g.recruit = { type, member };
+  return { pulled };
+}
+function seatMember(g, type, member, at) {
+  const u = at === 'new' ? addUnit(g, type, { n: 0 }) : unitById(g, at);
+  u.members.push(member);
+  return u;
+}
+
+// Seat the waiting recruit: seat = a unit uid or 'new' (one of seatsFor), or 'none' to send them home.
+export function seatRecruit(g, seat) {
+  const r = g.recruit; if (!r) fail('No recruit is waiting for a seat.');
+  if (seat === 'none') { g.recruit = null; return { discharged: r.member.id }; }
+  const seats = seatsFor(g, r.type), at = String(seat || '');
+  if (!seats.includes(at)) fail(seats.length ? 'Pick one of the open seats.' : 'There is no open seat for them. Dismiss someone, or send them home.');
+  g.recruit = null;
+  return { unit: seatMember(g, r.type, r.member, at) };
 }
 
 // ---------- Missions ----------
@@ -375,6 +508,7 @@ export const SIM = { map: false };
 export function runMission(g, plan, now, opts = {}) {
   const isRun = !!opts.run;
   if (g.needShipName) fail('Name your new flagship first.');
+  if (g.recruit) fail('Seat your new recruit first.');
   const id = String(plan.mission || '');
   let offer = g.board.offers.find(o => o.id === id), fromCards = false;
   if (!offer) { offer = g.cards.find(o => o.id === id); fromCards = !!offer; }
@@ -382,6 +516,9 @@ export function runMission(g, plan, now, opts = {}) {
   const retreat = RETREAT[plan.retreat] ? plan.retreat : 'never';
   const uids = uniqIds(plan.units), solo = uniqIds(plan.solo);
   const arms = new Set(offer.stages.flatMap(s => THEATERS[s.theater].arms));
+  // The task force: only the units named here go, fight, take losses and learn. The rest stay aboard.
+  const cap = deployCap(g.ship);
+  if (uids.length > cap) fail(`A ${HULL_BY_ID[g.ship.hull].short} deploys at most ${cap} units at once (officers going alone are extra).`);
 
   // Battle orders, and units held back for a later stage (plan.from = { uid: stage index }).
   const orders = OR.cleanOrders(plan.orders);
@@ -397,7 +534,7 @@ export function runMission(g, plan, now, opts = {}) {
     let lastFit = 0; offer.stages.forEach((s, i) => { if (THEATERS[s.theater].arms.includes(arm)) lastFit = i; });
     return Math.min(want, lastFit);
   };
-  const force = [];
+  const force = [], leaders = new Map();
   for (const uid of uids) {
     const u = unitById(g, uid); if (!u) fail('One of those units no longer exists.');
     const def = UNIT_BY_ID[u.type];
@@ -405,7 +542,14 @@ export function runMission(g, plan, now, opts = {}) {
     const alive = active(u, now);
     if (alive < 1) fail(`${u.name} has nobody fit for duty.`);
     const h = leaderOf(g, uid);
-    force.push({ uid, type: u.type, name: u.name, alive, vet: vetOf(u.xp), gear: kitOf(u), from: fromOf(uid, def.arm), hero: h && h.woundedUntil <= now ? { id: h.id, lvl: vetOf(h.xp), gear: kitOf(h) } : null });
+    const e = { uid, type: u.type, name: u.name, alive, vet: vetOf(unitXp(u, now)), size: sizeOf(g, u), gear: kitOf(u), from: fromOf(uid, def.arm), hero: h && h.woundedUntil <= now ? { id: h.id, lvl: vetOf(h.xp), gear: kitOf(h) } : null };
+    if (u.members) {
+      // Everyone fit goes; the aftermath picks among them. The ranking member's bonus rides with the unit.
+      e.members = fitMembers(u, now).map(m => m.id);
+      const l = unitLeader(u, now); leaders.set(uid, l);
+      if (l && l.rank) e.lead = l.rank;
+    }
+    force.push(e);
   }
   for (const huid of solo) {
     const h = heroByUid(g, huid); if (!h) fail('One of those officers is no longer aboard.');
@@ -467,21 +611,45 @@ export function runMission(g, plan, now, opts = {}) {
   const mem = (e) => { g.memorial.unshift({ at: now, mission: offer.name, planet: offer.planet, ...e }); if (g.memorial.length > E.MEMORIAL_MAX) g.memorial.length = E.MEMORIAL_MAX; };
 
   let dead = 0;
+  const rosterRng = createRng((input.seed ^ 0x2057e2) >>> 0);   // which names a whole unit's dead strike from its roster
   after.units.forEach((a, i) => {
     const f = force[i]; if (f.solo) return;
-    const u = unitById(g, f.uid), def = UNIT_BY_ID[u.type];
-    u.str -= a.dead; dead += a.dead;
+    const u = unitById(g, f.uid), def = UNIT_BY_ID[u.type], vet0 = vetOf(unitXp(u, now));
     const back = backAt(def.arm);
-    for (let n = 0; n < a.out; n++) u.out.push(back);
-    const destroyed = u.str <= 0;
+    let promoted = null;
+    if (u.members) {
+      // The aftermath named who was hit: the dead are gone for good (leader included), the rest go to the medbay.
+      for (const h of a.hit) {
+        const k = u.members.findIndex(m => m.id === h.id); if (k < 0) continue;
+        if (!h.dead) { u.members[k].woundedUntil = back; continue; }
+        const m = u.members.splice(k, 1)[0];
+        mem({ kind: 'member', id: m.id, name: m.name, type: u.type, rank: m.rank, vet: vetOf(m.xp), unit: u.name });
+      }
+      // Field promotion: the leader killed, the highest-ranked survivor (XP breaks ties) goes up one step, never above the dead leader.
+      const ldr = leaders.get(u.uid);
+      if (ldr && ldr.rank > 0 && u.members.length && a.hit.some(h => h.dead && h.id === ldr.id)) {
+        const best = u.members.slice().sort(byRank)[0], to = Math.min(best.rank + 1, ldr.rank);
+        if (to > best.rank) { best.rank = to; promoted = { id: best.id, name: best.name, rank: to }; }
+      }
+    } else {
+      u.str -= a.dead;
+      for (let n = 0; n < a.out; n++) u.out.push(back);
+      for (let n = 0; n < a.dead && u.roster.length; n++) u.roster.splice(rosterRng.int(u.roster.length), 1);
+    }
+    dead += a.dead;
+    const destroyed = strOf(u) <= 0;
     if (destroyed) {
       g.units = g.units.filter(x => x !== u);
       for (const h of g.heroes) if (h.unit === u.uid) h.unit = null;
       g.stats.unitsLost++;
-      mem({ kind: 'unit', name: u.name, type: u.type, vet: vetOf(u.xp) });
+      mem({ kind: 'unit', name: u.name, type: u.type, vet: vet0 });
       loseKit(u);
+    } else if (u.members) {
+      // Every survivor who went learns the mission's lesson; those left aboard do not.
+      const went = new Set(f.members), gain = withXp(u);
+      for (const m of u.members) if (went.has(m.id)) m.xp += gain;
     } else u.xp += withXp(u);
-    if (a.dead || a.out) report.losses.push({ uid: u.uid, name: u.name, type: u.type, dead: a.dead, out: a.out, destroyed });
+    if (a.dead || a.out || promoted) report.losses.push({ uid: u.uid, name: u.name, type: u.type, dead: a.dead, out: a.out, destroyed, ...(a.hit ? { hit: a.hit } : {}), ...(promoted ? { promoted } : {}) });
   });
   for (const hf of after.heroes) {
     const h = g.heroes.find(x => x.id === hf.id); if (!h) continue;
@@ -530,9 +698,11 @@ export function runMission(g, plan, now, opts = {}) {
       else { g.arcs[arc.id] = { step: offer.step, done: true }; report.drops.push({ kind: 'arcDone', arc: arc.name }); }
     } else if (offer.kind === 'proving') {
       const next = nextHull(g);
+      const was = g.ship.hull;
       g.pastShips.push({ hull: g.ship.hull, name: g.ship.name, from: g.ship.at, to: now });
       g.ship = newShip(next.id, '', now); g.needShipName = true;
       report.promoted = next.id;
+      report.merged = mergeForHull(g, was);
     } else {
       if (rng.roll(E.CARD_DROP_PCT[offer.diff] + RN.roomBonus(g, 'isb_office'))) { const c = specialCard(g); report.drops.push({ kind: 'special', id: c.id, name: c.name }); }
       if (rng.roll(E.ARC_DROP_PCT)) { const c = startArc(g, rng); if (c) report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: ARC_BY_ID[c.arc].name }); }
@@ -542,6 +712,90 @@ export function runMission(g, plan, now, opts = {}) {
   g.log.unshift({ at: now, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, result: battle.result, credits: report.credits, dead, kind: offer.kind || null });
   if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
   return { input, battle, after, report };
+}
+
+// ---------- Promotion: what you have merges into the new hull's formations (docs/SCALE-PLAN.md section 6) ----------
+// Named to named, bigger berth: units of one type combine, member by member, until berths are full.
+// Named to whole: each unit becomes a whole unit, same head count, average XP, its names kept as the roster.
+// Whole to whole, bigger berth: units of one type merge whole (pairs, for squadrons of 6 into wings of 12), XP averaged by head count.
+// When two units merge, the higher-XP unit's gear stays on and the other's goes back to the Armory.
+// Returns { combined: [{ into, from: [uid...] }], converted: [uid...] } for the promotion summary. Exported for the tests.
+export function mergeForHull(g, was) {
+  const to = g.ship.hull, out = { combined: [], converted: [] };
+  const xp0 = new Map(g.units.map(u => [u, u.members ? avgXp(u.members) : u.xp]));   // XP before anything moved
+  const kitXp = new Map(xp0);                                                         // XP of the unit whose gear each one carries
+  const absorb = (a, b) => {
+    if (xp0.get(b) > kitXp.get(a)) { g.gear.push(...kitOf(a)); a.gear = b.gear; kitXp.set(a, xp0.get(b)); } else g.gear.push(...kitOf(b));
+    for (const h of g.heroes) if (h.unit === b.uid) h.unit = g.heroes.some(o => o.unit === a.uid) ? null : a.uid;
+    g.units = g.units.filter(x => x !== b);
+  };
+  for (const arm of ['infantry', 'fighter', 'armor']) {
+    const list = g.units.filter(u => armOf(u.type) === arm);
+    if (isNamed(was, arm) && !isNamed(to, arm)) {
+      for (const u of list) {
+        Object.assign(u, { xp: avgXp(u.members), str: u.members.length, out: u.members.filter(m => m.woundedUntil > 0).map(m => m.woundedUntil), roster: u.members.map(m => ({ id: m.id, name: m.name })) });
+        delete u.members;
+        out.converted.push(u.uid);
+      }
+      continue;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i], size = berthSize(to, a.type), gone = [];
+      if (!g.units.includes(a) || size <= berthSize(was, a.type)) continue;
+      for (let j = i + 1; j < list.length && strOf(a) < size; j++) {
+        const b = list[j]; if (b.type !== a.type || !g.units.includes(b)) continue;
+        if (a.members) {
+          while (b.members.length && a.members.length < size) a.members.push(b.members.shift());
+          if (b.members.length) continue;                    // b keeps the rest, and its gear
+        } else {
+          if (a.str + b.str > size) continue;
+          a.xp = Math.floor((a.xp * a.str + b.xp * b.str) / (a.str + b.str));
+          a.str += b.str; a.out.push(...b.out); a.roster.push(...b.roster);
+        }
+        absorb(a, b); gone.push(b.uid);
+      }
+      if (gone.length) out.combined.push({ into: a.uid, from: gone });
+    }
+  }
+  return out;
+}
+
+// ---------- Task forces ----------
+// The Quartermaster's pick for a mission (read-only): first the strongest fit unit for every theater, so no stage
+// goes unmanned, then the strongest of the rest, up to the hull's deployment cap. Strength = fit members x attack x veterancy.
+export function autoPick(g, offer, now) {
+  const cap = deployCap(g.ship), theaters = offer.stages.map(s => THEATERS[s.theater].arms), arms = new Set(theaters.flat());
+  const score = (u) => active(u, now) * UNIT_BY_ID[u.type].atk * (100 + VET_ATK * vetOf(unitXp(u, now)));
+  const pool = g.units.filter(u => arms.has(armOf(u.type)) && active(u, now) > 0).sort((a, b) => score(b) - score(a));
+  const pick = [];
+  for (const th of theaters) {
+    if (pick.length >= cap || pick.some(u => th.includes(armOf(u.type)))) continue;
+    const u = pool.find(x => !pick.includes(x) && th.includes(armOf(x.type)));
+    if (u) pick.push(u);
+  }
+  for (const u of pool) if (pick.length < cap && !pick.includes(u)) pick.push(u);
+  return pick.map(u => u.uid);
+}
+
+// Save a task force under a name (the same name again replaces it).
+export function saveTaskForce(g, name, uids) {
+  const units = uniqIds(uids).filter(uid => unitById(g, uid));
+  if (!units.length) fail('A task force needs at least one unit.');
+  const cap = deployCap(g.ship);
+  if (units.length > cap) fail(`A ${HULL_BY_ID[g.ship.hull].short} deploys at most ${cap} units at once.`);
+  const n = cleanName(name, 'Task force name', 28);
+  const same = g.taskForces.find(t => t.name.toLowerCase() === n.toLowerCase());
+  if (same) { same.units = units; return { id: same.id }; }
+  if (g.taskForces.length >= E.TASK_FORCE_MAX) fail(`At most ${E.TASK_FORCE_MAX} saved task forces. Delete one first.`);
+  const t = { id: 't' + g.nextId++, name: n, units };
+  g.taskForces.push(t);
+  return { id: t.id };
+}
+
+export function deleteTaskForce(g, id) {
+  const i = g.taskForces.findIndex(t => t.id === id); if (i < 0) fail('No such task force.');
+  g.taskForces.splice(i, 1);
+  return {};
 }
 
 // ---------- Deep Strike (roguelite) ----------
@@ -566,14 +820,14 @@ const runFree = (r, arm) => berthsUsed(r)[arm] < berths(r.ship)[arm];
 
 function rollSpoils(r, rng) {
   const t = runTier(r), out = [], kinds = new Set();
-  const hurt = r.units.some(u => u.str < UNIT_BY_ID[u.type].size || u.out.length) || r.heroes.some(h => h.woundedUntil > r.step);
+  const hurt = r.units.some(u => strOf(u) < sizeOf(r, u) || (u.out ? u.out.length : u.members.some(m => m.woundedUntil > r.step))) || r.heroes.some(h => h.woundedUntil > r.step);
   for (let tries = 0; tries < 80 && out.length < RN.RUN_SPOILS; tries++) {
     const kind = weighted(rng, RN.SPOILS.map(s => [s.id, s.w]));
     if (kinds.has(kind)) continue;
     let o = null;
     if (kind === 'unit') {
       const arms = ['infantry', 'fighter', 'armor'].filter(a => runFree(r, a)); if (!arms.length) continue;
-      const pool = UNITS.filter(u => arms.includes(u.arm) && u.tier <= Math.max(t, 1));
+      const pool = UNITS.filter(u => arms.includes(u.arm) && u.tier <= Math.max(t, 1) && berthSize(r.ship.hull, u.id) > 0);
       const d = pool[rng.int(pool.length)];
       o = { kind, type: d.id, vet: weighted(rng, [[0, 40], [1, 35], [2, 20], [3, 5]]) };
     } else if (kind === 'gear') {
@@ -605,9 +859,10 @@ export function runStart(g, shipIndex, now) {
     credits: 0, ship: newShip(past.hull, past.name, now), pastShips: [], needShipName: false, units: [], heroes: [], gear: [], rooms: {}, nextId: 1,
     board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
     stats: { missions: 0, wins: 0, losses: 0, withdrawn: 0, membersLost: 0, unitsLost: 0, heroesLost: 0, earned: 0 },
+    tags: { seed: randomSeed(), n: {} },             // a run numbers its own people
   };
-  for (const type of start.units) addUnit(r, type);
   const rng = createRng(randomSeed());
+  for (const type of start.units) addUnit(r, type, { rng });
   const pool = HEROES.filter(h => h.rar === 'common');
   for (let n = 0; n < start.heroes; n++) { const d = pool.splice(rng.int(pool.length), 1)[0]; r.heroes.push({ uid: 'h' + r.nextId++, id: d.id, xp: 0, woundedUntil: 0, unit: null, gear: {} }); }
   runOffers(r);
@@ -647,7 +902,7 @@ export function runDeploy(g, plan, now, opts = {}) {
   const out = { report: m.report, input: m.input, battle: m.battle };
   if (m.battle.result !== 'win') { out.ended = runFinish(g, 'lost', now); return out; }
   r.wins++; r.step++;
-  for (const u of r.units) u.out = u.out.filter(x => x > r.step);
+  for (const u of r.units) if (u.out) u.out = u.out.filter(x => x > r.step);
   if (r.step >= r.length) { out.ended = runFinish(g, 'complete', now); return out; }
   r.spoils = rollSpoils(r, createRng(randomSeed())); r.phase = 'spoils'; r.board.offers = [];
   return out;
@@ -657,11 +912,21 @@ export function runPick(g, index) {
   const r = g.run; if (!r) fail('No Deep Strike is under way.');
   if (r.phase !== 'spoils') fail('There are no spoils to choose.');
   const o = r.spoils[index | 0]; if (!o) fail('Pick one of the spoils on offer.');
-  if (o.kind === 'unit') addUnit(r, o.type, o.vet);
+  const rng = createRng(randomSeed());
+  const drill = (o) => { o.xp = VET_XP[Math.min(VET_XP.length - 1, vetOf(o.xp) + 1)]; };
+  if (o.kind === 'unit') addUnit(r, o.type, { vet: o.vet, rng });
   else if (o.kind === 'gear') r.gear.push(...o.items);
-  else if (o.kind === 'refit') { for (const u of r.units) { u.str = UNIT_BY_ID[u.type].size; u.out = []; } for (const h of r.heroes) h.woundedUntil = 0; }
+  else if (o.kind === 'refit') {
+    // Everyone back on duty and every seat filled: green replacements, ranks rolled.
+    for (const u of r.units) {
+      const size = sizeOf(r, u);
+      if (u.members) { for (const m of u.members) m.woundedUntil = 0; while (u.members.length < size) u.members.push(newMember(r, u.type, rollRank(rng), 0)); }
+      else { while (u.roster.length < size) u.roster.push({ id: newTag(r, u.type), name: null }); u.str = size; u.out = []; }
+    }
+    for (const h of r.heroes) h.woundedUntil = 0;
+  }
   else if (o.kind === 'hero') r.heroes.push({ uid: 'h' + r.nextId++, id: o.hero, xp: 0, woundedUntil: 0, unit: null, gear: {} });
-  else if (o.kind === 'drill') { for (const u of r.units) u.xp = VET_XP[Math.min(VET_XP.length - 1, vetOf(u.xp) + 1)]; }
+  else if (o.kind === 'drill') { for (const u of r.units) if (u.members) u.members.forEach(drill); else drill(u); }
   else if (o.kind === 'berth') { r.ship.extra = (r.ship.extra | 0) + 1; r.ship.tracks.turbo++; }
   r.spoils = null; r.phase = 'mission';
   runOffers(r);

@@ -5,13 +5,15 @@ export const START_CREDITS = 400;
 export const START_MATERIEL = 200;
 export const MATERIEL_PCT = 80;               // materiel a won mission pays, as % of its credits
 export const materielFor = (credits) => Math.floor((credits * MATERIEL_PCT) / 100);
-export const START_UNITS = ['stormtrooper', 'stormtrooper', 'tie_ln'];
+// A new Captain's forces (0.9.0): six Stormtroopers (one a Corporal) and an element of two TIE fighters.
+//   n = members, ranks = rank of each (the rest are rank 0); all start Green.
+export const START_FORCE = [{ type: 'stormtrooper', n: 6, ranks: [1] }, { type: 'tie_ln', n: 2 }];
 
 const MIN = 60000;
 // How long a member put out of action (but not lost) takes to return, by arm.
 export const RECOVER_MS = { infantry: 8 * MIN, fighter: 10 * MIN, armor: 20 * MIN, hero: 30 * MIN };
 export const REINFORCE_COST_PCT = 60;         // replacing a member costs this % of (unit cost / size)
-export const DISMISS_REFUND_PCT = 25;         // of unit cost, scaled by remaining strength
+export const DISMISS_REFUND_PCT = 25;         // of unit cost, scaled by remaining strength (whole units; a named member goes for nothing)
 
 export const BOARD_MS = 60 * MIN;             // the mission board is redealt this often
 export const NEW_ORDERS_COST = [40, 90, 200, 450, 1000];   // by flagship: redeal the board now
@@ -37,27 +39,37 @@ export const ARC_DROP_PCT = 3;                                // the opening cha
 export const CARD_REWARD_PCT = 180;                           // Special Operations pay this % of a normal mission
 export const PROVING_DIFF = 4;
 
-// Requisition: server-rolled boosters. Each needs a free berth of its arm.
-//   table: weighted unit pulls (only types your flagship can carry are eligible)
+// Requisition: server-rolled boosters. Which are offered depends on each arm's loop level on the
+// current hull (data/units.js, isNamed): level 'named' packs bring one member, 'whole' packs one full unit.
+//   head:  price per member. A named pack costs one head; a whole pack costs head x packHeads(hull, arm).
+//   price: a fixed price (officers, equipment)
+//   table: weighted unit pulls (only types the flagship can carry, and can seat, are eligible)
 //   vet:   weighted starting veterancy
+const INF_TABLE = [['stormtrooper', 40], ['scout', 18], ['heavy_weapons', 16], ['navy_trooper', 6], ['shock_trooper', 12], ['death_trooper', 6], ['dark_trooper', 2]];
+const FTR_TABLE = [['tie_ln', 40], ['tie_bomber', 22], ['tie_interceptor', 22], ['gunboat', 11], ['tie_defender', 5]];
+const ARM_TABLE = [['occupier', 26], ['at_st', 40], ['at_dp', 22], ['at_at', 12]];
+const VET = [[0, 60], [1, 28], [2, 10], [3, 2]], VET_ARMOR = [[0, 65], [1, 26], [2, 9]];
 export const PACKS = [
-  { id: 'infantry', name: 'Infantry Requisition', arm: 'infantry', price: 240,
-    desc: 'One platoon. Usually Stormtroopers, sometimes specialists or elites.',
-    table: [['stormtrooper', 40], ['scout', 18], ['heavy_weapons', 16], ['navy_trooper', 6], ['shock_trooper', 12], ['death_trooper', 6], ['dark_trooper', 2]],
-    vet: [[0, 60], [1, 28], [2, 10], [3, 2]] },
-  { id: 'fighter', name: 'Starfighter Requisition', arm: 'fighter', price: 320,
-    desc: 'One squadron. Usually TIE/ln, sometimes Interceptors, Gunboats or Defenders.',
-    table: [['tie_ln', 40], ['tie_bomber', 22], ['tie_interceptor', 22], ['gunboat', 11], ['tie_defender', 5]],
-    vet: [[0, 60], [1, 28], [2, 10], [3, 2]] },
-  { id: 'armor', name: 'Armor Requisition', arm: 'armor', price: 520,
-    desc: 'One walker or tank group.',
-    table: [['occupier', 26], ['at_st', 40], ['at_dp', 22], ['at_at', 12]],
-    vet: [[0, 65], [1, 26], [2, 9]] },
+  { id: 'recruit', name: 'Recruit Call-up', arm: 'infantry', level: 'named', head: 25, table: INF_TABLE, vet: VET,
+    desc: 'One soldier: random type, random rank, sometimes with a piece of equipment.' },
+  { id: 'pilot', name: 'Pilot Posting', arm: 'fighter', level: 'named', head: 55, table: FTR_TABLE, vet: VET,
+    desc: 'One fighter and its pilot: random type, random rank, sometimes with a piece of equipment.' },
+  { id: 'vehicle', name: 'Vehicle Allocation', arm: 'armor', level: 'named', head: 175, table: ARM_TABLE, vet: VET_ARMOR,
+    desc: 'One vehicle and its commander: random type, random rank, sometimes with a piece of equipment.' },
+  { id: 'infantry', name: 'Infantry Requisition', arm: 'infantry', level: 'whole', head: 25, table: INF_TABLE, vet: VET,
+    desc: 'One platoon. Usually Stormtroopers, sometimes specialists or elites.' },
+  { id: 'fighter', name: 'Starfighter Requisition', arm: 'fighter', level: 'whole', head: 55, table: FTR_TABLE, vet: VET,
+    desc: 'One squadron. Usually TIE/ln, sometimes Interceptors, Gunboats or Defenders.' },
+  { id: 'armor', name: 'Armor Requisition', arm: 'armor', level: 'whole', head: 175, table: ARM_TABLE, vet: VET_ARMOR,
+    desc: 'One walker or tank group.' },
   { id: 'command', name: 'Imperial Command Dispatch', arm: 'hero', price: 900,
     desc: 'One named character joins your crew. You never get one you already have.' },
   { id: 'armory', name: 'Armory Crate', arm: 'gear', price: 380, items: 3, floor: 'milspec', boost: 125,
     desc: 'Three pieces of equipment for the forces you carry. At least one is Mil-Spec or better.' },
 ];
+// Heads a whole-unit pack is priced for: a full soldier berth, a full TIE berth, a full tank berth.
+export const PACK_HEADS = { infantry: 'soldier', fighter: 'tie', armor: 'tank' };
+export const PACK_GEAR_PCT = 25;              // a named pack's recruit brings one item for the Armory this often
 export const PACK_BY_ID = Object.fromEntries(PACKS.map(p => [p.id, p]));
 export const PACK_CARD_PCT = 8;               // any Requisition can also contain a Special Operation card
 
@@ -68,7 +80,8 @@ export const GAMBIT_ITEM_FLOOR = ['', 'milspec', 'prototype', 'relic'];   // and
 
 export const LOG_MAX = 40;
 export const MEMORIAL_MAX = 150;
-export const RESCUE_BELOW = 160;              // with no units and fewer credits than this, Sector Command sends a platoon
+export const RESCUE_BELOW = 160;              // with no units and fewer credits than this, Sector Command sends one free recruit
+export const TASK_FORCE_MAX = 10;             // saved task forces
 
 // Equipment.
 export const GEAR_DROP_PCT = [0, 22, 30, 40, 55, 70];         // a won mission drops one item, by difficulty

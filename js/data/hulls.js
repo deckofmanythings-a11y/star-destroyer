@@ -2,26 +2,33 @@
 // mission, and winning it gives you the next hull (which you name).
 //   cap     berths by upgrade level: cap.infantry[Barracks level], cap.fighter[Hangar Bays level],
 //           cap.armor[Vehicle Bay level], cap.hero[Bridge level]. A list with one entry means that
-//           system does not exist on this hull (a Raider has no Vehicle Bay and one fixed hangar).
+//           system cannot be upgraded on this hull (a Raider has one fixed soldier and one fixed TIE berth).
 //           Each hull starts at or above the previous hull's fully upgraded berths, so a promotion
-//           never leaves units without a berth.
+//           never leaves units without a berth. The one exception is the Executor's TIE berths: they
+//           seat twice as many, so its 12 take an Imperial's 24 squadrons once pairs merge (rules.js).
 //   levels  levels of the Bridge, Turbolaser Batteries and Medbay on this hull
 //   costMul scales upgrade prices
-// The Raider is a short first command: three platoons, one squadron, no armor, one level per system.
+// Berths (0.9.0, docs/SCALE-PLAN.md section 2): a new hull starts with the previous hull's maximum
+// and upgrades to its own; the big ranges add several berths per level. How many members a berth
+// seats is set by the hull and the type (data/units.js, berthSize).
+// The Raider is a short first command: one squad, one TIE element, one tank once the Vehicle Bay is built.
 export const HULLS = [
-  { id: 'raider', name: 'Raider-class Corvette', short: 'Raider', cap: { infantry: [2, 3], fighter: [1], armor: [0], hero: [1, 2] }, levels: 1, costMul: 1, len: '150 m' },
-  { id: 'arquitens', name: 'Arquitens-class Light Cruiser', short: 'Arquitens', cap: { infantry: [3, 4], fighter: [1, 2, 3], armor: [0, 1, 2], hero: [2, 2, 3] }, levels: 2, costMul: 3, len: '325 m' },
-  { id: 'victory', name: 'Victory-class Star Destroyer', short: 'Victory', cap: { infantry: [4, 5], fighter: [3, 4, 5], armor: [2, 3], hero: [3, 3, 3, 4] }, levels: 3, costMul: 8, len: '900 m' },
-  { id: 'imperial', name: 'Imperial-class Star Destroyer', short: 'Imperial', cap: { infantry: [5, 6, 7, 8], fighter: [5, 6, 7, 8], armor: [3, 4, 5, 6], hero: [4, 4, 5, 5, 6] }, levels: 4, costMul: 20, len: '1,600 m' },
-  { id: 'executor', name: 'Executor-class Super Star Destroyer', short: 'Executor', cap: { infantry: [8, 9, 10, 11, 12, 13], fighter: [8, 9, 10, 11, 12, 13], armor: [6, 7, 8, 9, 10, 11], hero: [6, 6, 7, 7, 8, 9] }, levels: 5, costMul: 60, len: '19,000 m' },
+  { id: 'raider', name: 'Raider-class Corvette', short: 'Raider', cap: { infantry: [1], fighter: [1], armor: [0, 1], hero: [1, 2] }, levels: 1, costMul: 1, len: '150 m' },
+  { id: 'arquitens', name: 'Arquitens-class Light Cruiser', short: 'Arquitens', cap: { infantry: [1, 2], fighter: [1, 2, 3], armor: [1], hero: [2, 2, 3] }, levels: 2, costMul: 3, len: '325 m' },
+  { id: 'victory', name: 'Victory-class Star Destroyer', short: 'Victory', cap: { infantry: [2, 3, 4, 5], fighter: [3, 4], armor: [1, 2, 3, 4], hero: [3, 3, 3, 4] }, levels: 3, costMul: 8, len: '900 m' },
+  { id: 'imperial', name: 'Imperial-class Star Destroyer', short: 'Imperial', cap: { infantry: [5, 9, 13, 17, 20], fighter: [4, 9, 14, 19, 24], armor: [4, 7, 10, 13, 15], hero: [4, 4, 5, 5, 6] }, levels: 4, costMul: 20, len: '1,600 m' },
+  { id: 'executor', name: 'Executor-class Super Star Destroyer', short: 'Executor', cap: { infantry: [20, 28, 36, 44, 52, 60], fighter: [12, 17, 22, 27, 32, 36], armor: [15, 17, 19, 21, 23, 24], hero: [6, 6, 7, 7, 8, 9] }, levels: 5, costMul: 60, len: '19,000 m' },
 ];
+// Units on the map at once (task force), by hull; officers going alone are extra. Deep Strike's
+// Expanded bays add one per arm, like the berths.
+export const DEPLOY_CAP = [3, 6, 13, 24, 36];
 export const HULL_BY_ID = Object.fromEntries(HULLS.map(h => [h.id, h]));
 export const hullIndex = (id) => Math.max(0, HULLS.findIndex(h => h.id === id));
 
 export const TRACKS = [
-  { id: 'barracks', name: 'Barracks', cap: 'infantry', desc: '+1 platoon berth per level.' },
-  { id: 'hangar', name: 'Hangar Bays', cap: 'fighter', desc: '+1 squadron berth per level.' },
-  { id: 'bay', name: 'Vehicle Bay', cap: 'armor', desc: '+1 armor berth per level.' },
+  { id: 'barracks', name: 'Barracks', cap: 'infantry', desc: 'More soldier berths per level.' },
+  { id: 'hangar', name: 'Hangar Bays', cap: 'fighter', desc: 'More starfighter berths per level.' },
+  { id: 'bay', name: 'Vehicle Bay', cap: 'armor', desc: 'More ground vehicle berths per level.' },
   { id: 'bridge', name: 'Bridge', desc: '+1 mission on the board per level, and more hero berths.' },
   { id: 'turbo', name: 'Turbolaser Batteries', desc: 'One orbital strike per level at the start of every Ground Assault (unless you lost the space battle).' },
   { id: 'medbay', name: 'Medbay & Repair Bays', desc: 'Wounded and repairs return 8% faster per level.' },
@@ -49,6 +56,7 @@ export function berths(ship) {
 // Berths with nothing upgraded, and with everything upgraded.
 export const baseBerths = (hullId) => { const c = HULL_BY_ID[hullId].cap; return { infantry: c.infantry[0], fighter: c.fighter[0], armor: c.armor[0], hero: c.hero[0] }; };
 export const maxBerths = (hullId) => { const c = HULL_BY_ID[hullId].cap, last = (l) => l[l.length - 1]; return { infantry: last(c.infantry), fighter: last(c.fighter), armor: last(c.armor), hero: last(c.hero) }; };
+export const deployCap = (ship) => DEPLOY_CAP[hullIndex(ship.hull)] + 3 * (ship.extra | 0);
 export const BOARD_BASE = 3;
 export const boardSize = (ship) => Math.min(9, BOARD_BASE + ship.tracks.bridge);
 export const MEDBAY_PCT = 8;

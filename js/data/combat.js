@@ -18,6 +18,9 @@ export const VET_XP = [0, 100, 300, 700, 1500];
 export const VET_NAMES = ['Green', 'Regular', 'Veteran', 'Elite', 'Legendary'];
 export const VET_ATK = 8;                // +8% attack per rank
 export const VET_ARMOR = 4;              // +4 armor per rank
+// Leader bonus of a named unit (0.9.0), by the rank of its highest-ranked fit member: none / second / third rank.
+export const LEAD_ATK = [0, 4, 8];       // +% attack
+export const LEAD_ARMOR = [0, 0, 2];     // +armor
 export const vetOf = (xp) => { let v = 0; for (let i = 1; i < VET_XP.length; i++) if (xp >= VET_XP[i]) v = i; return v; };
 
 // Withdrawal orders: pull out when the committed force's remaining strength falls below this % .

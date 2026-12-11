@@ -3,7 +3,8 @@ import { simulate } from '../js/engine/battle.js';
 import { aftermath } from '../js/engine/aftermath.js';
 import { genMission } from '../js/game/missiongen.js';
 import { efficacy } from '../js/data/combat.js';
-import { f, input, FORCES } from './fixtures.mjs';
+import { f, input, FORCES, FORCES_V6 } from './fixtures.mjs';
+import { fnv1a } from '../js/engine/rng.js';
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; console.log('FAIL', m); } };
 ok(efficacy(10, 10, 2) === 100 && efficacy(9, 10, 2) === 100 && efficacy(8, 10, 2) === 100, '10-man rule: 8+ of 10 is 100%');
 ok(efficacy(7, 10, 2) === 87 && efficacy(4, 10, 2) === 50 && efficacy(0, 10, 2) === 0, '10-man rule: degrades below 8');
@@ -25,6 +26,29 @@ for (let s = 1; s <= 300; s++) {
   hashes.add(a.hash); all += a.hash;
 }
 ok(hashes.size > 290, 'seeds give different battles');
-import { fnv1a } from '../js/engine/rng.js';
+// 0.9.0: berth sizes, leader bonus and named members. Deterministic on both engines; the aftermath names who was hit.
+import { simulateMap, MAP_ENGINE_VERSION } from '../js/engine/battle-map.js';
+import { mapEnemies } from '../js/data/mapstats.js';
+let v6 = '', hits = 0;
+for (let s = 1; s <= 150; s++) {
+  const tier = s % 5, m = genMission(s * 6007, { tier, heroes: false }), force = FORCES_V6[tier];
+  const lane = input(s, m.stages, force), map = { ...lane, engineVersion: MAP_ENGINE_VERSION, stages: m.stages.map(st => ({ ...st, enemies: mapEnemies(st.enemies, tier, st.theater) })) };
+  for (const inp of [lane, map]) {
+    const run = inp === lane ? simulate : simulateMap, a = run(inp), b = run(JSON.parse(JSON.stringify(inp)));
+    ok(a.hash === b.hash, 'v6 hash stable ' + s);
+    const af = aftermath(inp, a);
+    ok(JSON.stringify(af) === JSON.stringify(aftermath(inp, b)), 'v6 aftermath stable ' + s);
+    af.units.forEach((x, i) => {
+      const fi = force[i];
+      ok(a.units[i].start === fi.alive && a.units[i].alive <= fi.size, 'v6 size respected ' + s);
+      if (!fi.members) return ok(!x.hit, 'whole units name nobody ' + s);
+      hits += x.hit.length;
+      ok(x.hit.length === x.dead + x.out && new Set(x.hit.map(h => h.id)).size === x.hit.length && x.hit.every(h => fi.members.includes(h.id)), 'v6 hits name distinct members who went ' + s);
+    });
+    v6 += a.hash;
+  }
+}
+ok(hits > 100, 'named members get hit: ' + hits);
+console.log('v6 regression hash (300 cases):', fnv1a(v6));
 console.log('regression hash (300 cases):', fnv1a(all));
 console.log(bad ? `determinism: ${bad} failures` : 'determinism ok'); process.exit(bad ? 1 : 0);

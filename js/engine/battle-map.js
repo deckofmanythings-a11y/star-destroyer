@@ -39,7 +39,8 @@ import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, DANGER_CLOSE_
 import { MAPS_BY_THEATER, MAP_BY_ID, deployCols, CAPTURE_THEATERS } from '../data/maps.js';
 import * as MS from '../data/mapstats.js';
 
-export const MAP_ENGINE_VERSION = 6;
+// 7 (0.9.0): berth size and leader bonus reach the fight. Lane battles are ENGINE_VERSION 6 now, so the map engine moved up too.
+export const MAP_ENGINE_VERSION = 7;
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
 const mul = (pct, by) => Math.floor((pct * by) / 100);

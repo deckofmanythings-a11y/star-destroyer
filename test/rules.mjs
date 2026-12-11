@@ -5,35 +5,46 @@ import * as R from '../js/game/rules.js';
 import * as OR from '../js/data/orders.js';
 import { genMission } from '../js/game/missiongen.js';
 import { OBJECTIVES, repair } from '../js/game/gambits.js';
-import { simulate } from '../js/engine/battle.js';
-import { UNIT_BY_ID } from '../js/data/units.js';
-import { HULL_BY_ID, TRACKS, berths, allTracksMaxed, trackCost, trackMaxOf } from '../js/data/hulls.js';
+import { simulate, playerUnit } from '../js/engine/battle.js';
+import { UNITS, UNIT_BY_ID, berthSize, canCarry, isNamed, RANK_WEIGHTS } from '../js/data/units.js';
+import { HULLS, HULL_BY_ID, TRACKS, berths, allTracksMaxed, trackCost, trackMaxOf, deployCap, baseBerths } from '../js/data/hulls.js';
 import { PACKS, START_CREDITS, BOARD_MS } from '../js/data/economy.js';
-import { THEATERS, ENV_PENALTY_PCT } from '../js/data/combat.js';
+import { THEATERS, ENV_PENALTY_PCT, VET_XP } from '../js/data/combat.js';
 import { ITEM_BY_ID, RARITY_ORDER, RARITY_BY_ID, gearMods, itemMods } from '../js/data/gear.js';
 import { aftermath } from '../js/engine/aftermath.js';
 import { createRng } from '../js/engine/rng.js';
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; console.log('FAIL', m); } };
 const throws = (fn, m) => { try { fn(); ok(false, m + ' should fail'); } catch (e) { ok(e instanceof R.GameError, m + ' -> GameError, got ' + e); } };
 let now = 1_800_000_000_000;
+// A named unit built by hand for a test (the rules never seat more than a pack brings). o: xp, ranks, gear, wounded (members out until).
+let made = 0;
+const squad = (g, type, n, o = {}) => {
+  const u = { uid: 'q' + ++made, type, name: 'Test ' + made, gear: o.gear || {}, members: Array.from({ length: n }, (_, i) => ({ id: `${UNIT_BY_ID[type].tag}-T${String(made).padStart(2, '0')}${i}`, name: null, rank: (o.ranks && o.ranks[i]) || 0, xp: o.xps ? o.xps[i] : o.xp || 0, woundedUntil: (o.wounded && o.wounded[i]) || 0 })) };
+  g.units.push(u);
+  return u;
+};
+// A whole unit built by hand. o: xp, gear, out.
+const platoon = (g, type, str, o = {}) => {
+  const u = { uid: 'q' + ++made, type, name: 'Test ' + made, gear: o.gear || {}, xp: o.xp || 0, str, out: o.out || [], roster: Array.from({ length: str }, (_, i) => ({ id: `${UNIT_BY_ID[type].tag}-W${String(made).padStart(2, '0')}${i}`, name: null })) };
+  g.units.push(u);
+  return u;
+};
 
 throws(() => R.newGame(now, 'x'), 'short ship name');
 const g = R.newGame(now, 'Relentless');
-ok(g.credits === START_CREDITS && g.units.length === 3 && g.ship.hull === 'raider' && g.ship.name === 'Relentless', 'new game');
+ok(g.credits === START_CREDITS && g.units.length === 2 && g.ship.hull === 'raider' && g.ship.name === 'Relentless', 'new game');
 ok(g.board.offers.length === 3, 'board dealt');
-ok(JSON.parse(JSON.stringify(g)).units.length === 3, 'save is plain JSON');
+ok(JSON.parse(JSON.stringify(g)).units.length === 2, 'save is plain JSON');
 
-// recruit / berths
-throws(() => R.recruit(g, 'tie_ln'), 'a Raider has one hangar berth');
-throws(() => R.recruit(g, 'stormtrooper'), 'barracks full');
+// recruit / berths: on a Raider every arm is at the named level, so people come by pack, one at a time
+throws(() => R.recruit(g, 'tie_ln'), 'no direct recruiting at the named level');
+throws(() => R.recruit(g, 'stormtrooper'), 'no direct recruiting at the named level (soldiers)');
 throws(() => R.upgrade(g, 'hangar'), 'a Raider has no Hangar Bays to upgrade');
-throws(() => R.upgrade(g, 'bay'), 'a Raider has no Vehicle Bay');
-R.upgrade(g, 'barracks'); throws(() => R.upgrade(g, 'barracks'), 'one level per system on a Raider');
-{ const c = g.credits; R.recruit(g, 'stormtrooper'); ok(g.units.length === 4 && g.credits < c, 'recruit'); }
-ok(berths(g.ship).infantry === 3 && berths(g.ship).fighter === 1 && berths(g.ship).armor === 0, 'Raider berths');
-throws(() => R.recruit(g, 'at_at'), 'AT-AT needs a bigger hull');
-throws(() => R.recruit(g, 'death_trooper'), 'requisition-only unit');
-throws(() => R.recruit(g, 'at_st'), 'no vehicle bay yet');
+throws(() => R.upgrade(g, 'barracks'), 'a Raider has no Barracks to upgrade');
+ok(berths(g.ship).infantry === 1 && berths(g.ship).fighter === 1 && berths(g.ship).armor === 0, 'Raider berths, nothing upgraded');
+R.upgrade(g, 'bay'); throws(() => R.upgrade(g, 'bay'), 'one level per system on a Raider');
+ok(berths(g.ship).armor === 1, 'the Vehicle Bay adds the ground berth');
+throws(() => R.openPack(g, 'infantry'), 'no whole-unit packs at the named level');
 
 // rename / dismiss
 const u0 = g.units[0];
@@ -41,49 +52,76 @@ R.rename(g, u0.uid, "Vader's Fist"); ok(u0.name === "Vader's Fist", 'rename');
 throws(() => R.rename(g, u0.uid, '<b>'), 'bad name');
 
 // mission validation
-const sweep = () => g.board.offers.find(o => o.stages.every(s => THEATERS[s.theater].arms.includes('infantry')));
 throws(() => R.runMission(g, { mission: 'nope', units: [u0.uid] }, now), 'unknown mission');
 throws(() => R.runMission(g, { mission: g.board.offers[0].id, units: [] }, now), 'empty force');
+
+// Every unit and member is well formed; designations are unique within the save.
+const validSave = (x, tag) => {
+  const seen = new Set();
+  for (const u of x.units) {
+    const size = R.sizeOf(x, u);
+    if (u.members) {
+      ok(u.members.length >= 1 && u.members.length <= size && isNamed(x.ship.hull, UNIT_BY_ID[u.type].arm), `${tag}: named unit valid ${JSON.stringify(u)}`);
+      for (const m of u.members) { ok(Number.isInteger(m.xp) && m.xp >= 0 && [0, 1, 2].includes(m.rank) && m.id.startsWith(UNIT_BY_ID[u.type].tag + '-'), `${tag}: member valid ${JSON.stringify(m)}`); ok(!seen.has(m.id), `${tag}: designation unique ${m.id}`); seen.add(m.id); }
+    } else {
+      ok(u.str >= 1 && u.str <= size && u.out.length <= u.str && u.roster.length === u.str && !isNamed(x.ship.hull, UNIT_BY_ID[u.type].arm), `${tag}: whole unit valid ${JSON.stringify({ ...u, roster: u.roster.length })}`);
+      for (const m of u.roster) { ok(!seen.has(m.id), `${tag}: roster designation unique ${m.id}`); seen.add(m.id); }
+    }
+  }
+};
+validSave(g, 'new game');
+
+// Fill every berth the way a player would: named packs (choosing a seat when asked) or whole units.
+const fill = (x) => {
+  for (const p of R.packsFor(x)) {
+    if (p.level === 'named') {
+      for (let n = 0; n < 40 && R.seatableTypes(x, p.arm).length; n++) { const r = R.openPack(x, p.id); if (x.recruit) R.seatRecruit(x, r.pulled.seats[n % r.pulled.seats.length]); }
+    } else if (p.level === 'whole') {
+      const cheap = ['stormtrooper', 'tie_ln', 'at_st', 'occupier'].map(id => UNIT_BY_ID[id]).filter(d => d.arm === p.arm && R.canRecruit(x, d.id))[0];
+      while (cheap && R.freeBerth(x, p.arm)) R.recruit(x, cheap.id);
+    }
+  }
+};
 
 // Play a long campaign with free money: every rule must hold and the save must stay valid.
 g.credits = 10_000_000; g.materiel = 10_000_000;
 let wins = 0, promos = 0, missions = 0;
 const inf = () => g.units.filter(u => UNIT_BY_ID[u.type].arm === 'infantry');
-for (let step = 0; step < 900 && promos < 2; step++) {
+for (let step = 0; step < 900 && promos < 3; step++) {
   now += 20 * 60000;
   R.upkeep(g, now);
-  if (g.needShipName) { throws(() => R.nameShip(g, g.pastShips[0].name), 'reused ship name'); R.nameShip(g, 'Ship ' + (promos + 1)); promos++; continue; }
+  if (g.needShipName) { throws(() => R.nameShip(g, g.pastShips[0].name), 'reused ship name'); R.nameShip(g, 'Ship ' + (promos + 1)); promos++; validSave(g, 'after promotion'); continue; }
   for (const t of TRACKS) if (g.ship.tracks[t.id] < trackMaxOf(g.ship.hull, t.id)) R.upgrade(g, t.id);
-  const cap = berths(g.ship), used = R.berthsUsed(g);
-  for (const [arm, type] of [['infantry', 'stormtrooper'], ['fighter', 'tie_ln'], ['armor', 'at_st']]) for (let n = used[arm]; n < cap[arm]; n++) R.recruit(g, type);
+  fill(g);
   if (R.freeBerth(g, 'hero') && step % 5 === 0) { try { R.openPack(g, 'command'); } catch (e) { ok(e instanceof R.GameError, 'pack error type'); } }
-  for (const u of g.units) if (u.str < UNIT_BY_ID[u.type].size) R.reinforce(g, u.uid, now);
+  for (const u of g.units) if (!u.members && u.str < R.sizeOf(g, u)) R.reinforce(g, u.uid, now);
   for (const h of g.heroes) if (!h.unit) { const host = inf().find(u => !R.leaderOf(g, u.uid)); try { if (host && step % 2) R.assignHero(g, h.uid, host.uid); } catch (e) { ok(e instanceof R.GameError, 'assign error type'); } }
   now += 60 * 60000; R.upkeep(g, now);
   const offer = g.cards.find(c => c.kind === 'proving') || g.cards[0] || g.board.offers[0];
   if (!offer) { R.newOrders(g, now); continue; }
   const arms = new Set(offer.stages.flatMap(s => THEATERS[s.theater].arms));
-  const units = g.units.filter(u => arms.has(UNIT_BY_ID[u.type].arm) && R.active(u, now) > 0).map(u => u.uid);
+  const units = R.autoPick(g, offer, now);
+  ok(units.length <= deployCap(g.ship), 'the Quartermaster respects the deployment cap');
   const solo = arms.has('hero') ? g.heroes.filter(h => h.woundedUntil <= now && !(h.unit && units.includes(h.unit))).map(h => h.uid) : [];
   let m;
   try { m = R.runMission(g, { mission: offer.id, units, solo, retreat: step % 3 ? 'never' : 'heavy' }, now); }
   catch (e) { ok(e instanceof R.GameError, 'runMission threw ' + e.stack); if (offer.kind) g.cards = g.cards.filter(c => c !== offer); else g.board.offers = g.board.offers.filter(o => o !== offer); continue; }
   missions++; wins += m.report.result === 'win';
   ok(simulate(m.input).hash === m.report.hash, 'client re-sim matches the server hash');
-  for (const u of g.units) { const d = UNIT_BY_ID[u.type]; ok(u.str >= 1 && u.str <= d.size && u.out.length <= u.str, 'unit valid after mission: ' + JSON.stringify(u)); }
+  validSave(g, 'after mission');
   for (const h of g.heroes) ok(!h.unit || R.unitById(g, h.unit), 'leader points at a living unit');
   ok(new Set(g.heroes.map(h => h.id)).size === g.heroes.length, 'no duplicate heroes');
   const c = berths(g.ship), n = R.berthsUsed(g);
   ok(n.infantry <= c.infantry && n.fighter <= c.fighter && n.armor <= c.armor && n.hero <= c.hero, 'within berths');
 }
-ok(promos === 2, `climbed two hulls (got ${promos})`);
-ok(g.ship.hull === 'victory' && g.pastShips.length === 2, 'now commanding a Victory');
+ok(promos === 3, `climbed three hulls (got ${promos})`);
+ok(g.ship.hull === 'imperial' && g.pastShips.length === 3, 'now commanding an Imperial');
 ok(g.stats.missions === missions && g.stats.wins === wins, 'stats count');
 ok(g.log.length <= 40 && g.memorial.length <= 150, 'log caps');
 console.log(`campaign: ${missions} missions, ${wins} wins, ${g.stats.membersLost} members lost, ${g.stats.unitsLost} units lost, ${g.stats.heroesLost} heroes lost, cards in hand ${g.cards.length}, arcs ${JSON.stringify(g.arcs)}`);
 
-// packs: every requisition works on a fresh big ship
-for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock = g.gear.length; try { const r = R.openPack(g, p.id); ok(r.pulled && (p.arm === 'gear' ? g.gear.length === stock + p.items && RARITY_ORDER.indexOf(r.pulled.items[0].rarity) >= 1 : g.units.length + g.heroes.length === before + 1), 'pack ' + p.id); } catch (e) { ok(e instanceof R.GameError, 'pack ' + p.id + ' ' + e); } }
+// packs: every requisition issued on this hull works (or refuses with a GameError)
+for (const p of R.packsFor(g)) { const before = g.units.length + g.heroes.length, stock = g.gear.length; try { const r = R.openPack(g, p.id); if (g.recruit) R.seatRecruit(g, 'none'); ok(r.pulled && (p.arm === 'gear' ? g.gear.length === stock + p.items && RARITY_ORDER.indexOf(r.pulled.items[0].rarity) >= 1 : p.level === 'named' ? r.pulled.member : g.units.length + g.heroes.length === before + 1), 'pack ' + p.id); } catch (e) { ok(e instanceof R.GameError, 'pack ' + p.id + ' ' + e); } }
 // ---- Equipment ----
 {
   ok(g.gear.length > 0, 'the campaign dropped or bought gear');
@@ -138,12 +176,12 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
   let lost = 0, saved = 0, lostOnLoss = 0, savedOnLoss = 0;
   for (let n = 0; n < 250; n++) {
     const h = R.newGame(now, 'Salvage');
-    const u = h.units[0]; u.str = 1; u.gear = { weapon: { uid: 'x1', base: 'e11', rarity: 'standard', affixes: [] }, armor: { uid: 'x2', base: 'plastoid', rarity: 'standard', affixes: [] } };
+    const u = h.units[0]; u.members.length = 1; u.gear = { weapon: { uid: 'x1', base: 'e11', rarity: 'standard', affixes: [] }, armor: { uid: 'x2', base: 'plastoid', rarity: 'standard', affixes: [] } };
     const strong = n % 2 === 0;
-    if (strong) { h.units[1].xp = 1500; h.units[1].gear = { weapon: { uid: 'x3', base: 't21', rarity: 'relic', affixes: [] } }; }
+    const help = strong ? squad(h, 'stormtrooper', 10, { xp: 1500, gear: { weapon: { uid: 'x3', base: 't21', rarity: 'relic', affixes: [] } } }) : null;
     h.board.offers = [{ id: 'mm', tpl: 'sweep', name: 'T', text: '', planet: 'Lothal', faction: 'rebels', diff: 3, credits: 10, xp: 10, threat: 100,
       stages: [{ theater: 'objective', enemies: strong ? [{ type: 'reb_troopers', vet: 0 }] : [{ type: 'reb_commandos', vet: 4 }, { type: 'reb_commandos', vet: 4 }, { type: 'reb_commandos', vet: 4 }] }] }];
-    const m = R.runMission(h, { mission: 'mm', units: strong ? [u.uid, h.units[1].uid] : [u.uid], retreat: 'never' }, now);
+    const m = R.runMission(h, { mission: 'mm', units: strong ? [u.uid, help.uid] : [u.uid], retreat: 'never' }, now);
     if (R.unitById(h, u.uid)) continue;                      // the lone trooper survived this one
     const back = h.gear.filter(i => i.uid === 'x1' || i.uid === 'x2').length;
     ok(m.report.salvaged.length === back && m.report.gearLost.filter(l => l.from === u.name).length === 2 - back, 'report matches the Armory');
@@ -153,9 +191,6 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
   ok(saved > 0 && lost > saved, `some gear salvaged on wins (${saved} of ${saved + lost})`);
   // dismissing a unit returns its kit
   const stock = g.gear.length, kit = R.kitOf(st).length; R.dismiss(g, st.uid); ok(g.gear.length === stock + kit, 'dismiss returns the kit');
-  // old saves gain the new fields
-  const old = JSON.parse(JSON.stringify(R.newGame(now, 'Oldsave'))); delete old.gear; old.units.forEach(u => delete u.gear);
-  R.migrate(old); ok(Array.isArray(old.gear) && old.units.every(u => u.gear), 'migrate adds gear');
 }
 // ---- Deep Strike (roguelite) and special rooms ----
 {
@@ -172,7 +207,7 @@ for (const p of PACKS) { const before = g.units.length + g.heroes.length, stock 
       const r = x.run; if (!r) return;
       ok(r.step < r.length && r.wins === r.step, 'run counters');
       ok(r.phase === 'spoils' ? r.spoils.length >= 1 && new Set(r.spoils.map(o => o.kind)).size === r.spoils.length : r.board.offers.length >= 1, 'run always has a next choice');
-      for (const u of r.units) { const d = UNIT_BY_ID[u.type]; ok(u.str >= 1 && u.str <= d.size && u.out.length <= u.str, 'run unit valid'); }
+      validSave(r, 'run');
       const cap = berths(r.ship), used = R.berthsUsed(r);
       ok(used.infantry <= cap.infantry && used.fighter <= cap.fighter && used.armor <= cap.armor && used.hero <= cap.hero, 'run within berths');
       ok(JSON.parse(JSON.stringify(x)).run.step === r.step, 'run is plain JSON');
@@ -213,16 +248,17 @@ const until = g.board.until; R.upkeep(g, until + 1); ok(g.board.until === until 
 {
   const now = 1_800_000_000_000, g = R.newGame(now, 'Materiel');
   assert.equal(g.materiel, E.START_MATERIEL);
-  const u = g.units[0]; u.str = 3; u.out = [];
+  g.ship.hull = 'imperial';                                // whole units: Reinforce exists at this level
+  const u = platoon(g, 'stormtrooper', 3), c1 = g.credits;
   R.reinforce(g, u.uid, now);
-  assert.equal(R.active(u, now), UNIT_BY_ID[u.type].size, 'replacements are fit for duty at once');
-  assert.equal(u.out.length, 0);
-  const c0 = g.credits; g.credits = 10_000_000; g.materiel = 0;
+  assert.equal(R.active(u, now), 10, 'replacements are fit for duty at once');
+  assert.equal(u.out.length, 0); assert.equal(u.roster.length, 10, 'replacements join the roster');
+  assert.equal(c1 - g.credits, 7 * Math.ceil((UNIT_BY_ID.stormtrooper.cost * E.REINFORCE_COST_PCT) / 100 / 10));
+  g.credits = 10_000_000; g.materiel = 0;
   assert.throws(() => R.upgrade(g, 'barracks'), /materiel/);
   g.materiel = trackCost(g.ship.hull, 0);
   R.upgrade(g, 'barracks');
   assert.equal(g.materiel, 0); assert.equal(g.credits, 10_000_000, 'upgrades never touch credits');
-  assert.equal(R.migrate({ ...JSON.parse(JSON.stringify(g)), materiel: undefined }).materiel, 0);
   assert.equal(E.materielFor(100), E.MATERIEL_PCT);
 }
 console.log('materiel ok');
@@ -292,6 +328,7 @@ console.log('gambits ok');
     const g = R.newGame(now, 'Orders'); g.credits = 5000;
     const offer = g.board.offers[0];
     Object.assign(offer, { stages: [{ theater: 'ground', enemies: [{ type: 'pla_militia', vet: 0 }] }, { theater: 'objective', enemies: [{ type: 'pla_militia', vet: 0 }] }], credits: 200, gambit: undefined });
+    squad(g, 'stormtrooper', 10);                          // a second soldier unit, to hold one back
     return { g, offer, inf: g.units.filter(u => UNIT_BY_ID[u.type].arm === 'infantry').map(u => u.uid) };
   };
   // defaults: the input carries neutral orders and no support is charged
@@ -338,4 +375,266 @@ console.log('gambits ok');
   assert.ok(simulate({ ...base, orders: { orbital: 'danger' } }).events.some(e => e.t === 'sup' && e.k === 'close'));
 }
 console.log('orders ok');
+// ---- 0.9.0: the scale redesign (docs/SCALE-PLAN.md) ----
+{
+  const now = 1_800_000_000_000;
+  const at = (hull, o = {}) => { const g = R.newGame(now, 'Scale'); g.ship.hull = hull; Object.assign(g.ship.tracks, o); g.credits = 1e7; return g; };
+  // Berth table and size by hull
+  assert.deepEqual(HULLS.map(h => baseBerths(h.id).infantry), [1, 1, 2, 5, 20]);
+  assert.deepEqual(HULLS.map(h => baseBerths(h.id).fighter), [1, 1, 3, 4, 12]);
+  assert.deepEqual(HULLS.map(h => baseBerths(h.id).armor), [0, 1, 1, 4, 15]);
+  const sizes = (type) => HULLS.map(h => berthSize(h.id, type));
+  assert.deepEqual(sizes('stormtrooper'), [10, 10, 10, 10, 10]);
+  assert.deepEqual(sizes('tie_ln'), [2, 3, 6, 6, 12]);
+  assert.deepEqual(sizes('gunboat'), [2, 2, 4, 4, 8]);
+  assert.deepEqual(sizes('tie_defender'), [2, 2, 4, 4, 8]);
+  assert.deepEqual(sizes('death_trooper'), [8, 8, 8, 8, 8]);
+  assert.deepEqual(sizes('dark_trooper'), [6, 6, 6, 6, 6]);
+  assert.deepEqual(sizes('occupier'), [1, 3, 3, 3, 3]);
+  assert.deepEqual(sizes('at_st'), [0, 1, 2, 2, 2]);
+  assert.deepEqual(sizes('at_dp'), [0, 1, 2, 2, 2]);
+  assert.deepEqual(sizes('at_at'), [0, 0, 1, 1, 1]);
+  assert.ok(canCarry('raider', 'occupier') && !canCarry('raider', 'at_st') && canCarry('arquitens', 'at_dp') && !canCarry('arquitens', 'at_at') && canCarry('victory', 'at_at'), 'ground unlocks');
+  assert.deepEqual(HULLS.map(h => ['infantry', 'fighter', 'armor'].map(a => isNamed(h.id, a) ? 'n' : 'w').join('')), ['nnn', 'nnn', 'wnn', 'www', 'www'], 'loop level per arm per hull');
+  assert.deepEqual(HULLS.map(h => deployCap({ hull: h.id })), [3, 6, 13, 24, 36]);
+  assert.equal(deployCap({ hull: 'raider', extra: 1 }), 6, 'Expanded bays raise the cap with the berths');
+  { const s = { hull: 'imperial', tracks: { barracks: 4, hangar: 4, bay: 4, bridge: 0 } }; assert.deepEqual(berths(s), { infantry: 20, fighter: 24, armor: 15, hero: 4 }); assert.equal(berths({ ...s, extra: 1 }).fighter, 25, 'Expanded bays still +1'); }
+
+  // Fresh start: six Stormtroopers (one a Corporal), two TIEs, named; the rescue is one free recruit
+  { const g = R.newGame(now, 'Fresh');
+    assert.equal(g.v, E.SAVE_VERSION ?? g.v);
+    const [sq, el] = g.units;
+    assert.equal(sq.type, 'stormtrooper'); assert.equal(sq.members.length, 6); assert.deepEqual(sq.members.map(m => m.rank).sort(), [0, 0, 0, 0, 0, 1]);
+    assert.equal(el.type, 'tie_ln'); assert.equal(el.members.length, 2); assert.ok(g.units.every(u => u.members.every(m => m.xp === 0 && m.woundedUntil === 0 && m.name === null)));
+    assert.ok(/^TK-\d{4}$/.test(sq.members[0].id) && /^DS-\d{4}$/.test(el.members[0].id), 'designations');
+    assert.equal(g.recruit, null); assert.deepEqual(g.taskForces, []);
+    g.units = []; g.credits = 10; const notes = R.upkeep(g, now);
+    assert.equal(g.units.length, 1); assert.equal(g.units[0].members.length, 1); assert.equal(g.units[0].type, 'stormtrooper'); assert.ok(notes.some(n => /replacement/.test(n)));
+    const big = at('imperial'); big.units = []; big.credits = 10; R.upkeep(big, now);
+    assert.equal(big.units[0].str, 1, 'at the whole level the rescue is a one-man unit'); assert.equal(big.units[0].roster.length, 1);
+    // designations stay unique over thousands
+    g.credits = 1e7; const ids = new Set(g.units[0].members.map(m => m.id));
+    for (let n = 0; n < 3000; n++) { const r = R.openPack(g, 'recruit'); ids.add(r.pulled.member.id); R.dismissMember(g, r.pulled.unit.uid, r.pulled.member.id); }
+    assert.equal(ids.size, 3001, 'no designation issued twice');
+  }
+
+  // migrate: anything older is replaced by a fresh save (the ship's name kept); a current save passes through
+  { const old = { v: 5, credits: 99999, materiel: 5, ship: { hull: 'victory', name: 'Old Faithful', tracks: { barracks: 1 } }, units: [{ uid: 'u1', type: 'stormtrooper', name: 'A', xp: 900, str: 10, out: [], gear: {} }], heroes: [{ uid: 'h1', id: 'vader' }], gear: [{ uid: 'g1' }], schematics: 9, rooms: { bacta_ward: 3 } };
+    const m = R.migrate(old, now);
+    assert.equal(m.v, 6); assert.equal(m.ship.hull, 'raider'); assert.equal(m.ship.name, 'Old Faithful'); assert.equal(m.credits, START_CREDITS);
+    assert.deepEqual([m.heroes.length, m.gear.length, m.schematics, Object.keys(m.rooms).length], [0, 0, 0, 0], 'nothing carried over');
+    assert.ok(m.units.every(u => u.members), 'the fresh force');
+    assert.equal(R.migrate({ v: 4, ship: { name: '' } }, now).ship.name, 'Raider', 'an unnamed old save still gets a ship');
+    assert.equal(R.migrate(m), m, 'a current save is left alone');
+  }
+
+  // Recruit Call-up: type, rank and XP rolls, the floor rule, gear for the Armory, seating
+  { const g = R.newGame(now, 'Packs'); g.credits = 1e7;
+    const sq = g.units[0]; sq.members[0].rank = 2; sq.members[0].xp = 700;              // the worst (only) Sergeant is a Veteran+
+    sq.members[1].rank = 1; sq.members[1].xp = 100;
+    const ranks = [0, 0, 0]; let items = 0, n = 0;
+    for (; n < 3000; n++) {
+      const c = g.credits, armory = g.gear.length;
+      const r = R.openPack(g, 'recruit'), m = r.pulled.member;
+      assert.equal(c - g.credits, 25, 'Recruit Call-up costs 25');
+      assert.equal(r.pulled.type, 'stormtrooper', "the Raider's squad is always Stormtroopers");
+      assert.ok(r.pulled.unit === sq && sq.members.includes(m), 'seated in the only squad with room');
+      ranks[m.rank]++;
+      if (m.rank === 2) assert.ok(m.xp >= 700, 'a new Sergeant is never worse than the worst Sergeant');
+      if (m.rank === 1) assert.ok(m.xp >= 100, 'nor a new Corporal');
+      assert.ok(VET_XP.includes(m.xp) || m.xp === 700 || m.xp === 100, 'XP is a rolled threshold or the floor');
+      if (r.pulled.item) { items++; assert.equal(g.gear.length, armory + 1); assert.equal(ITEM_BY_ID[r.pulled.item.base].arm, 'infantry', 'the item is for the recruit\'s arm'); }
+      R.dismissMember(g, sq.uid, m.id);
+    }
+    const pct = ranks.map(x => Math.round((x * 100) / n));
+    assert.ok(Math.abs(pct[0] - RANK_WEIGHTS[0]) <= 4 && Math.abs(pct[1] - RANK_WEIGHTS[1]) <= 4 && Math.abs(pct[2] - RANK_WEIGHTS[2]) <= 3, 'rank weights 70/22/8: ' + pct);
+    assert.ok(items > n * 0.2 && items < n * 0.3, 'about a quarter bring an item: ' + items);
+    // seating limits: a full squad and no free berth refuses, and charges nothing
+    while (sq.members.length < 10) { const r = R.openPack(g, 'recruit'); assert.ok(r.pulled.unit); }
+    const c = g.credits; assert.throws(() => R.openPack(g, 'recruit'), /Nowhere to seat/); assert.equal(g.credits, c);
+    assert.throws(() => R.openPack(g, 'pilot'), /Nowhere to seat/, 'the TIE element is full');
+    assert.throws(() => R.openPack(g, 'vehicle'), /Nowhere to seat/, 'no ground berth before the Vehicle Bay');
+    g.ship.tracks.bay = 1;
+    const v = R.openPack(g, 'vehicle'); assert.equal(v.pulled.type, 'occupier', 'a Raider carries only tanks'); assert.equal(g.credits, c - 175); assert.equal(v.pulled.unit.members.length, 1);
+    assert.throws(() => R.openPack(g, 'vehicle'), /Nowhere to seat/, 'a Raider tank berth holds one');
+    assert.throws(() => R.reinforce(g, sq.uid, now), /requisition/, 'no Reinforce at the named level');
+    // dismissing: one member, no refund; the last one out takes the unit and returns its kit
+    const cr = g.credits, tank = v.pulled.unit; tank.gear = { weapon: { uid: 'kx', base: 'heavy_lasers', rarity: 'standard', affixes: [] } };
+    R.dismissMember(g, sq.uid, sq.members[3].id); assert.equal(sq.members.length, 9); assert.equal(g.credits, cr, 'no refund');
+    const stock = g.gear.length; R.dismissMember(g, tank.uid, tank.members[0].id);
+    assert.ok(!R.unitById(g, tank.uid) && g.gear.length === stock + 1, 'the last member out takes the berth; the kit goes to the Armory');
+    assert.throws(() => R.dismissMember(g, sq.uid, 'TK-nope'), /No such member/);
+    R.renameMember(g, sq.uid, sq.members[0].id, 'Tup'); assert.equal(sq.members[0].name, 'Tup'); R.renameMember(g, sq.uid, sq.members[0].id, ''); assert.equal(sq.members[0].name, null);
+    assert.throws(() => R.renameMember(g, sq.uid, sq.members[0].id, '<x>'), /Name/);
+  }
+
+  // Choosing a seat: with two places a rolled type could go, the recruit waits for the Captain
+  { const g = at('arquitens', { barracks: 1 }); g.units[0].members.length = 3;
+    let waited = 0, direct = 0;
+    for (let n = 0; n < 200 && (waited < 3 || !direct); n++) {
+      if (g.units.filter(u => UNIT_BY_ID[u.type].arm === 'infantry').length > 1) { const extra = g.units.find((u, i) => i > 0 && UNIT_BY_ID[u.type].arm === 'infantry'); R.dismiss(g, extra.uid); }
+      const r = R.openPack(g, 'recruit');
+      assert.ok(R.newBerthTypes(g, 'infantry').includes(r.pulled.type), 'only types that can be seated');
+      if (!g.recruit) { direct++; R.dismissMember(g, r.pulled.unit.uid, r.pulled.member.id); if (!g.units.some(u => u.type === 'stormtrooper')) squad(g, 'stormtrooper', 3); continue; }
+      waited++;
+      assert.deepEqual(r.pulled.seats.sort(), [g.units[0].uid, 'new'].sort());
+      assert.throws(() => R.openPack(g, 'recruit'), /waiting/); assert.throws(() => R.runMission(g, { mission: g.board.offers[0].id, units: [g.units[0].uid] }, now), /recruit/);
+      assert.throws(() => R.seatRecruit(g, 'bogus'), /seat/);
+      const before = g.units.length; R.seatRecruit(g, waited === 1 ? 'new' : g.units[0].uid);
+      assert.equal(g.units.length, before + (waited === 1 ? 1 : 0)); assert.equal(g.recruit, null);
+      R.dismissMember(g, g.units[0].uid, g.units[0].members[g.units[0].members.length - 1].id);
+    }
+    assert.ok(waited >= 3 && direct > 0, `recruits wait for a seat only when there is a choice (${waited} waited, ${direct} seated at once)`);
+    // the seat given at opening is used when it fits
+    const r = R.openPack(g, 'recruit', 'new'); assert.ok(!g.recruit && r.pulled.unit.members.length === 1 && r.pulled.unit !== g.units[0], 'seat chosen up front');
+    R.seatRecruit !== undefined && assert.throws(() => R.seatRecruit(g, 'new'), /No recruit/);
+  }
+
+  // Packs by stage: whole-unit packs sized and priced for the hull
+  { const g = at('victory', { barracks: 2 });
+    assert.deepEqual(R.packsFor(g).map(p => p.id), ['pilot', 'vehicle', 'infantry', 'command', 'armory']);
+    assert.throws(() => R.openPack(g, 'recruit'), /not issued/);
+    const c = g.credits, r = R.openPack(g, 'infantry'), u = r.pulled.unit;
+    assert.equal(c - g.credits, 250, 'priced per head: 25 x 10'); assert.ok(!u.members && u.str === R.sizeOf(g, u) && u.roster.length === u.str);
+    const ex = at('executor'); assert.equal(R.packPrice(ex, E.PACK_BY_ID.fighter), 55 * 12); assert.equal(R.packPrice(ex, E.PACK_BY_ID.armor), 175 * 3);
+    const f = R.openPack(ex, 'fighter').pulled.unit; assert.equal(f.str, berthSize('executor', f.type), 'a full wing (or flight)');
+    assert.throws(() => R.recruit(g, 'tie_ln'), /one at a time/);
+    const cr = g.credits; R.recruit(g, 'stormtrooper'); assert.equal(cr - g.credits, UNIT_BY_ID.stormtrooper.cost, 'direct recruiting at the whole level');
+  }
+
+  // Leader bonus: the highest-ranked fit member; the engine adds +4% / +8% and +2 armor
+  { const pu = (lead) => playerUnit({ uid: 'a', type: 'stormtrooper', alive: 10, vet: 0, gear: [], lead }, 0);
+    assert.deepEqual([0, 1, 2].map(l => [pu(l).atkPct, pu(l).armorAdd]), [[100, 0], [104, 0], [108, 2]]);
+    assert.equal(playerUnit({ uid: 'a', type: 'tie_ln', alive: 2, size: 2, vet: 0, gear: [] }, 0).def.size, 2, 'the berth size reaches the engine');
+    assert.equal(playerUnit({ uid: 'a', type: 'tie_ln', alive: 2, size: 2, vet: 0, gear: [] }, 0).def.slack, 0, 'and the slack scales with it');
+    const g = R.newGame(now, 'Lead'), sq = g.units[0];
+    sq.members.forEach((m, i) => { m.rank = [2, 1, 0, 0, 0, 0][i]; m.xp = [700, 300, 0, 0, 100, 100][i]; });
+    assert.equal(R.unitLeader(sq, now), sq.members[0]); assert.equal(R.unitXp(sq, now), Math.floor(1200 / 6));
+    sq.members[0].woundedUntil = now + 1000;
+    assert.equal(R.unitLeader(sq, now), sq.members[1], 'the Sergeant wounded, the Corporal leads'); assert.equal(R.unitXp(sq, now), Math.floor(500 / 5), 'XP of the fit members');
+    const offer = g.board.offers[0]; Object.assign(offer, { stages: [{ theater: 'objective', enemies: [{ type: 'pla_militia', vet: 0 }] }], gambit: undefined });
+    const xp0 = { [sq.members[1].id]: 300, [sq.members[4].id]: 100 };
+    const m = R.runMission(g, { mission: offer.id, units: [sq.uid] }, now), f = m.input.force[0];
+    assert.equal(f.lead, 1); assert.equal(f.alive, 5); assert.equal(f.size, 10); assert.equal(f.members.length, 5); assert.ok(!f.members.includes(sq.members[0].id), 'the wounded stay aboard');
+    assert.equal(sq.members[0].xp, 700, 'and learn nothing');
+    for (const x of (R.unitById(g, sq.uid) || { members: [] }).members) if (x.id in xp0) assert.equal(x.xp, xp0[x.id] + m.report.xp, 'survivors who went gained XP');
+  }
+
+  // Per-member losses: seeded, deterministic, and the save follows the aftermath exactly
+  { let promotions = 0, leaderDeaths = 0, checked = 0;
+    for (let n = 0; n < 300 && (promotions < 3 || checked < 40); n++) {
+      const g = R.newGame(now, 'Losses'), sq = g.units[0];
+      sq.members.forEach((m, i) => { m.rank = [2, 1, 1, 0, 0, 0][i]; m.xp = [900, 300, 100, 0, 0, 0][i]; });
+      const offer = g.board.offers[0]; Object.assign(offer, { stages: [{ theater: 'objective', enemies: [{ type: 'reb_commandos', vet: 2 }, { type: 'reb_troopers', vet: 1 }] }], gambit: undefined });
+      const before = sq.members.map(m => ({ ...m }));
+      const m = R.runMission(g, { mission: offer.id, units: [sq.uid] }, now), a = m.after.units[0];
+      assert.deepEqual(aftermath(m.input, simulate(m.input)), m.after, 'the client recomputes the same aftermath');
+      assert.equal(a.dead + a.out, a.hit.length); assert.equal(new Set(a.hit.map(h => h.id)).size, a.hit.length, 'nobody hit twice');
+      assert.ok(a.hit.every(h => m.input.force[0].members.includes(h.id)), 'only those who went are hit');
+      checked++;
+      const left = R.unitById(g, sq.uid);
+      for (const b of before) {
+        const h = a.hit.find(x => x.id === b.id), now2 = left && left.members.find(x => x.id === b.id);
+        if (h && h.dead) assert.ok(!now2 && g.memorial.some(e => e.kind === 'member' && e.id === b.id), 'the dead are gone and remembered');
+        else if (h) assert.equal(now2.woundedUntil, now + Math.floor((E.RECOVER_MS.infantry * 100) / 100), 'the wounded go to the medbay');
+        else assert.equal(now2.woundedUntil, 0);
+        if (now2) assert.equal(now2.xp, b.xp + m.report.xp, 'every survivor who went gains the mission XP');
+      }
+      // Field promotion: the Sergeant killed, the highest-ranked survivor (XP breaks ties) steps up, never above Sergeant.
+      const ldDead = a.hit.some(h => h.dead && h.id === before[0].id);
+      if (ldDead && left) {
+        leaderDeaths++;
+        const best = before.filter(b => left.members.some(x => x.id === b.id)).sort((x, y) => y.rank - x.rank || y.xp - x.xp)[0];
+        const got = left.members.find(x => x.id === best.id);
+        assert.equal(got.rank, Math.min(best.rank + 1, 2), 'field promotion');
+        assert.ok(left.members.every(x => x.id === best.id || x.rank === before.find(b => b.id === x.id).rank), 'one promotion only');
+        const loss = m.report.losses.find(l => l.uid === sq.uid); assert.equal(loss.promoted.id, best.id);
+        promotions++;
+      } else if (left) assert.ok(!m.report.losses.some(l => l.promoted), 'no promotion while the leader lives');
+    }
+    assert.ok(promotions >= 3 && leaderDeaths === promotions, `field promotions seen (${promotions})`);
+    // a rank-and-file leader dying promotes nobody
+    for (let n = 0; n < 200; n++) {
+      const g = R.newGame(now, 'Ranks'), sq = g.units[0]; sq.members.forEach(m => { m.rank = 0; });
+      const offer = g.board.offers[0]; Object.assign(offer, { stages: [{ theater: 'objective', enemies: [{ type: 'reb_commandos', vet: 3 }, { type: 'reb_commandos', vet: 3 }] }], gambit: undefined });
+      R.runMission(g, { mission: offer.id, units: [sq.uid] }, now);
+      const left = R.unitById(g, sq.uid); if (left) assert.ok(left.members.every(x => x.rank === 0), 'no rank above the dead leader');
+    }
+    // a whole unit's dead strike names from its roster; reinforcements add new ones
+    const g = at('imperial'), pl = platoon(g, 'stormtrooper', 10); g.units = [pl];
+    const offer = g.board.offers[0]; Object.assign(offer, { stages: [{ theater: 'objective', enemies: [{ type: 'reb_commandos', vet: 3 }, { type: 'reb_troopers', vet: 1 }] }], gambit: undefined });
+    const ids = pl.roster.map(r => r.id), m = R.runMission(g, { mission: offer.id, units: [pl.uid] }, now);
+    if (R.unitById(g, pl.uid)) { assert.equal(pl.roster.length, pl.str); assert.equal(ids.length - pl.roster.length, m.after.units[0].dead); assert.ok(!m.after.units[0].hit && !m.input.force[0].members, 'no named members at the whole level'); }
+  }
+
+  // Promotion merges (section 6)
+  { // still named, bigger berth: TIEs Arquitens (3) to Victory (6); gear of the higher-XP unit stays on
+    const g = R.newGame(now, 'Merge'); g.units = []; g.ship.hull = 'victory';
+    const a = squad(g, 'tie_ln', 3, { xp: 100, gear: { weapon: { uid: 'ga', base: 'linked_cannons', rarity: 'standard', affixes: [] } } });
+    const b = squad(g, 'tie_ln', 3, { xp: 300, ranks: [1, 0, 0], gear: { weapon: { uid: 'gb', base: 'linked_cannons', rarity: 'relic', affixes: [] } } });
+    const c = squad(g, 'tie_ln', 2, { xp: 50 }), d = squad(g, 'tie_bomber', 2);
+    const ids = [...a.members, ...b.members].map(m => m.id), bm = b.members.map(m => ({ ...m }));
+    const lead = { uid: 'h1', id: 'fel', xp: 0, woundedUntil: 0, unit: b.uid, gear: {} }; g.heroes.push(lead);
+    const out = R.mergeForHull(g, 'arquitens');
+    assert.deepEqual(a.members.map(m => m.id), ids, 'members combine in order'); assert.ok(!R.unitById(g, b.uid));
+    assert.deepEqual(a.members.slice(3).map(m => ({ ...m })), bm, 'designation, rank and XP kept');
+    assert.equal(a.gear.weapon.uid, 'gb', 'the higher-XP unit\'s gear stays on'); assert.ok(g.gear.some(i => i.uid === 'ga'), 'the other goes to the Armory');
+    assert.equal(lead.unit, a.uid, 'its officer moves with them');
+    assert.equal(c.members.length, 2, 'leftover seats stay empty'); assert.ok(R.unitById(g, d.uid), 'other types untouched');
+    assert.deepEqual(out.combined, [{ into: a.uid, from: [b.uid] }]);
+  }
+  { // AT-STs Arquitens (1) to Victory (2); a unit that is only partly emptied keeps its gear
+    const g = R.newGame(now, 'Walkers'); g.units = []; g.ship.hull = 'victory';
+    const a = squad(g, 'at_st', 1), b = squad(g, 'at_st', 1), c = squad(g, 'at_st', 1, { gear: { weapon: { uid: 'gc', base: 'heavy_lasers', rarity: 'standard', affixes: [] } } });
+    R.mergeForHull(g, 'arquitens');
+    assert.deepEqual([a.members.length, R.unitById(g, b.uid), c.members.length, c.gear.weapon.uid], [2, undefined, 1, 'gc']);
+    const t = R.newGame(now, 'Tanks'); t.units = []; t.ship.hull = 'arquitens';
+    const x = squad(t, 'occupier', 1), y = squad(t, 'occupier', 1); R.mergeForHull(t, 'raider');
+    assert.equal(x.members.length, 2); assert.ok(!R.unitById(t, y.uid), 'tanks Raider (1) to Arquitens (3)');
+  }
+  { // named to whole: soldiers at the Victory; head count, average XP, wounded timers and the names carry over
+    const g = R.newGame(now, 'Whole'); g.units = []; g.ship.hull = 'victory';
+    const s = squad(g, 'stormtrooper', 7, { xps: [0, 100, 300, 0, 0, 0, 0], wounded: [0, now + 5000] }); s.members[2].name = 'Tup';
+    const t = squad(g, 'tie_ln', 3), roster = s.members.map(m => ({ id: m.id, name: m.name }));
+    const out = R.mergeForHull(g, 'arquitens');
+    assert.deepEqual([s.str, s.xp, s.out, s.members], [7, Math.floor(400 / 7), [now + 5000], undefined]);
+    assert.deepEqual(s.roster, roster, 'the names become the flavor roster');
+    assert.ok(t.members, 'TIEs stay named at the Victory'); assert.deepEqual(out.converted, [s.uid]);
+    g.ship.hull = 'imperial'; R.mergeForHull(g, 'victory');
+    assert.ok(!t.members && t.str === 3 && t.roster.length === 3, 'TIEs and vehicles go whole at the Imperial');
+  }
+  { // whole to whole: squadrons of 6 into wings of 12 at the Executor, XP averaged by head count
+    const g = R.newGame(now, 'Wings'); g.units = []; g.ship.hull = 'executor';
+    const a = platoon(g, 'tie_ln', 6, { xp: 100 }), b = platoon(g, 'tie_ln', 4, { xp: 400, out: [now + 9], gear: { device: { uid: 'gd', base: 'targeting', rarity: 'standard', affixes: [] } } });
+    const c = platoon(g, 'tie_ln', 6, { xp: 0 }), d = platoon(g, 'tie_bomber', 6), s1 = platoon(g, 'stormtrooper', 5), s2 = platoon(g, 'stormtrooper', 5);
+    R.mergeForHull(g, 'imperial');
+    assert.deepEqual([a.str, a.xp, a.out, a.roster.length, a.gear.device && a.gear.device.uid], [10, Math.floor((600 + 1600) / 10), [now + 9], 10, 'gd']);
+    assert.ok(!R.unitById(g, b.uid) && R.unitById(g, c.uid) && c.str === 6, 'a pair merges; the third would overflow and stays');
+    assert.ok(R.unitById(g, d.uid) && R.unitById(g, s1.uid) && R.unitById(g, s2.uid), 'other types, and arms whose berths did not grow, are untouched');
+  }
+
+  // Task forces: the cap, only the deployed fight, the Quartermaster's pick, saved task forces
+  { const g = R.newGame(now, 'Task'); g.credits = 1e6;
+    const extra = [squad(g, 'stormtrooper', 10), squad(g, 'stormtrooper', 10)];
+    const offer = g.board.offers[0]; Object.assign(offer, { stages: [{ theater: 'space', enemies: [{ type: 'pir_uglies', vet: 0 }] }, { theater: 'objective', enemies: [{ type: 'pla_militia', vet: 0 }] }], gambit: undefined });
+    const all = g.units.map(u => u.uid);
+    assert.throws(() => R.runMission(g, { mission: offer.id, units: all }, now), /at most 3/);
+    const pick = R.autoPick(g, offer, now);
+    assert.equal(pick.length, 3); assert.ok(pick.includes(g.units[1].uid), 'a fighter for the Space Battle'); assert.ok(!pick.includes(g.units[0].uid), 'the half-empty squad sits it out');
+    const aboard = JSON.stringify(g.units[0]);
+    const m = R.runMission(g, { mission: offer.id, units: [extra[0].uid, g.units[1].uid] }, now);
+    assert.equal(m.input.force.length, 2); assert.equal(JSON.stringify(R.unitById(g, g.units[0].uid)), aboard, 'units left aboard take no losses and learn nothing');
+    const t = R.saveTaskForce(g, 'Strike', pick); assert.deepEqual(g.taskForces, [{ id: t.id, name: 'Strike', units: pick }]);
+    R.saveTaskForce(g, 'strike', pick.slice(0, 1)); assert.equal(g.taskForces.length, 1, 'same name replaces'); assert.equal(g.taskForces[0].units.length, 1);
+    assert.throws(() => R.saveTaskForce(g, 'Too big', all), /at most 3/); assert.throws(() => R.saveTaskForce(g, 'None', ['nope']), /at least one/);
+    for (let n = 0; n < E.TASK_FORCE_MAX - 1; n++) R.saveTaskForce(g, 'TF ' + n, pick);
+    assert.throws(() => R.saveTaskForce(g, 'One more', pick), /At most/);
+    R.deleteTaskForce(g, t.id); assert.equal(g.taskForces.length, E.TASK_FORCE_MAX - 1); assert.throws(() => R.deleteTaskForce(g, t.id), /No such/);
+    R.dismiss(g, pick[0]); R.upkeep(g, now); assert.ok(g.taskForces.every(x => !x.units.includes(pick[0])), 'the gone drop out of saved task forces');
+    const big = at('imperial'); for (let n = 0; n < 30; n++) platoon(big, 'stormtrooper', 10);
+    const o2 = big.board.offers[0]; Object.assign(o2, { stages: [{ theater: 'objective', enemies: [{ type: 'pla_militia', vet: 0 }] }], gambit: undefined });
+    assert.equal(R.autoPick(big, o2, now).length, 24, 'the cap bites from the Imperial');
+  }
+}
+console.log('scale ok');
 console.log(bad ? `rules: ${bad} failures` : 'rules ok'); process.exit(bad ? 1 : 0);

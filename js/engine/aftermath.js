@@ -2,7 +2,8 @@
 // mission seed (its own rng stream), so the browser can show exactly what the server decided.
 //
 // aftermath(input, battle) -> {
-//   units:  [{ uid, dead, out }]              per force entry: members lost for good / returning after a timer
+//   units:  [{ uid, dead, out, hit? }]        per force entry: members lost for good / returning after a timer
+//           hit (named units only, 0.9.0): [{ id, dead }] which members were hit, by designation; dead false = wounded
 //   heroes: [{ id, uid, fate:'ok'|'wounded'|'kia' }]   leaders (uid = the unit they led) and solo heroes (uid = their own)
 // }
 import { createRng } from './rng.js';
@@ -32,8 +33,17 @@ export function aftermath(input, battle) {
     const arm = UNIT_BY_ID[f.type].arm;
     let dead = 0, out = b.hurt;
     const pct = deathPct(DEATH_PCT[arm][col], f.gear, input.ship);
-    for (let n = 0; n < b.lost; n++) { if (rng.roll(pct)) dead++; else out++; }
-    units.push({ uid: f.uid, dead, out });
+    if (Array.isArray(f.members)) {
+      // A unit of named members: pick who was hit among those who went, then roll each as usual.
+      const pool = f.members.map(String), hit = [];
+      out = 0;
+      for (let n = 0; n < b.lost && pool.length; n++) { const id = pool.splice(rng.int(pool.length), 1)[0], d = rng.roll(pct); hit.push({ id, dead: d }); if (d) dead++; else out++; }
+      if (b.hurt && pool.length) { hit.push({ id: pool.splice(rng.int(pool.length), 1)[0], dead: false }); out++; }
+      units.push({ uid: f.uid, dead, out, hit });
+    } else {
+      for (let n = 0; n < b.lost; n++) { if (rng.roll(pct)) dead++; else out++; }
+      units.push({ uid: f.uid, dead, out });
+    }
     if (f.hero) {
       let fate = 'ok';
       const wiped = b.alive <= 0;

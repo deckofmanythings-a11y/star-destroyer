@@ -21,7 +21,7 @@ export function play(g, shipIndex, now, check = () => {}) {
   for (let guard = 0; guard < 40 && g.run; guard++) {
     const r = g.run;
     if (r.phase === 'spoils') {
-      const strength = r.units.reduce((n, u) => n + R.active(u, r.step), 0) * 100 / Math.max(1, r.units.reduce((n, u) => n + UNIT_BY_ID[u.type].size, 0));
+      const strength = r.units.reduce((n, u) => n + R.active(u, r.step), 0) * 100 / Math.max(1, r.units.reduce((n, u) => n + R.sizeOf(r, u), 0));
       const want = strength < 70 ? ['refit', 'unit', 'gear', 'hero', 'drill', 'berth'] : ['unit', 'hero', 'gear', 'drill', 'refit', 'berth'];
       const pick = want.map(k => r.spoils.findIndex(s => s.kind === k)).find(i => i >= 0);
       R.runPick(g, pick); check(g);
@@ -33,7 +33,7 @@ export function play(g, shipIndex, now, check = () => {}) {
       check(g); continue;
     }
     // The captain looks at who is fit: for each offer, the weakest stage's fit strength against the enemy's size.
-    const fit = (o) => Math.min(...o.stages.map((st, i) => { const v = r.units.filter(u => THEATERS[st.theater].arms.includes(UNIT_BY_ID[u.type].arm)).reduce((n, u) => n + R.active(u, r.step) / UNIT_BY_ID[u.type].size, 0); return st.theater === 'space' && i < o.stages.length - 1 ? Math.max(v, 0.5) : v; })) * o.stages.length / Math.max(1, o.threat);
+    const fit = (o) => Math.min(...o.stages.map((st, i) => { const v = r.units.filter(u => THEATERS[st.theater].arms.includes(UNIT_BY_ID[u.type].arm)).reduce((n, u) => n + R.active(u, r.step) / R.sizeOf(r, u), 0); return st.theater === 'space' && i < o.stages.length - 1 ? Math.max(v, 0.5) : v; })) * o.stages.length / Math.max(1, o.threat);
     const choices = r.board.offers.map(o => ({ o, plan: fieldable(r, o) })).filter(c => c.plan).sort((a, b) => fit(b.o) - fit(a.o));
     if (!choices.length) { R.runAbandon(g, now); check(g); break; }
     const c = choices[0];
