@@ -122,8 +122,8 @@ from the list, reinforcements add new ones, and nothing on it affects combat.
   the first is usable. A pack cannot be opened with nowhere to seat its contents.
 - Gear the recruit brings goes to the Armory; gear stays attached to units, three slots each, as
   today.
-- **[proposed]** Prices keep today's per-head cost: Recruit Call-up 25, Pilot Posting 55, Vehicle
-  Allocation 175. Whole-unit packs are priced per head times the hull's unit size.
+- **[proposed]** Prices keep today's per-head cost: Recruit Call-up 35, Pilot Posting 45, Vehicle
+  Allocation 175 (set by the balance pass). Whole-unit packs are priced per head times the hull's unit size.
 - Replacements: at the named stage an empty seat is filled only by a pack. There is no Reinforce.
 - Command Dispatch (officers) and Armory Crate are unchanged.
 

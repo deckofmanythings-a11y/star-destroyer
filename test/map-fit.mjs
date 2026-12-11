@@ -7,16 +7,15 @@ import { MAP_FOE_PCT } from '../js/data/mapstats.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { THEATERS } from '../js/data/combat.js';
 import { genMission } from '../js/game/missiongen.js';
+import { stock } from './fixtures.mjs';
 
 const N = +process.argv[2] || 150, TARGET = +process.argv[3] || 77, WHICH = (process.argv[4] || 'space,ground,objective').split(',');
 const TPL = { space: 'intercept', ground: 'uprising', objective: 'sweep' };
-const MIX = { infantry: ['stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout'], fighter: ['tie_ln', 'tie_interceptor', 'tie_bomber'], armor: ['at_st', 'occupier', 'at_st'] };
 function fresh(t) {
   const now = 1_800_000_000_000, g = R.newGame(now, 'Sim');
-  g.credits = 1e9; g.ship.hull = H.HULLS[t].id;
+  g.ship.hull = H.HULLS[t].id;
   for (const k of H.TRACKS) g.ship.tracks[k.id] = 0;
-  const cap = H.berths(g.ship), used = R.berthsUsed(g);
-  for (const arm of Object.keys(MIX)) for (let n = used[arm], i = 0; n < cap[arm]; n++, i++) { const d = UNIT_BY_ID[MIX[arm][i % MIX[arm].length]]; R.recruit(g, d.tier <= t ? d.id : MIX[arm][0]); }
+  stock(g);
   return { g, now };
 }
 export function winRate(t, theater, diff = 3, n = N) {
@@ -25,8 +24,7 @@ export function winRate(t, theater, diff = 3, n = N) {
     const m = genMission(7000 * (t + 1) + k * 13 + diff, { tier: t, heroes: false, diff, tpl: TPL[theater] });
     const { g, now } = fresh(t);
     g.board.offers.push({ id: 'x', ...m });
-    const arms = new Set(m.stages.flatMap(s => THEATERS[s.theater].arms));
-    won += R.runMission(g, { mission: 'x', units: g.units.filter(u => arms.has(UNIT_BY_ID[u.type].arm)).map(u => u.uid), solo: [], retreat: 'never' }, now, { map: true }).battle.result === 'win';
+    won += R.runMission(g, { mission: 'x', units: R.autoPick(g, g.board.offers.find(o => o.id === 'x'), now), solo: [], retreat: 'never' }, now, { map: true }).battle.result === 'win';
   }
   return Math.round(won * 100 / n);
 }

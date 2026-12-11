@@ -22,7 +22,9 @@ export const NEW_ORDERS_COST = [40, 90, 200, 450, 1000];   // by flagship: redea
 export const TIER_BUDGET = [80, 115, 150, 170, 235];         // fitted with test/tier-sim.mjs: a ship with nothing upgraded wins about 3 in 4 at difficulty 3
 // What a mission pays and teaches is reckoned as if the enemy were this big, so smaller flagships
 // (0.7.0) did not make missions poorer: credits and xp scale by TIER_PAY / TIER_BUDGET.
-export const TIER_PAY = [80, 150, 270, 460, 800];
+// Executor 1400 (0.9.0, was 800): it fields three times the units, so a won mission's losses cost three times as much to
+// reinforce; the Executor has no next hull, so the extra materiel only speeds its own upgrades.
+export const TIER_PAY = [80, 150, 270, 460, 1400];
 // A Space Battle's share of the budget, by flagship: hangars are small next to the barracks on the early hulls.
 export const TIER_SPACE_PCT = [38, 42, 70, 100, 100];
 export const DIFF_PCT = [0, 55, 80, 105, 135, 170];           // difficulty 1..5
@@ -38,10 +40,15 @@ export const CARD_DROP_PCT = [0, 3, 5, 7, 10, 14];            // a Special Opera
 export const ARC_DROP_PCT = 3;                                // the opening chapter of a story arc you haven't started
 export const CARD_REWARD_PCT = 180;                           // Special Operations pay this % of a normal mission
 export const PROVING_DIFF = 4;
+// A Proving Action's enemy, as % of a normal mission's at that difficulty, by flagship (0.9.0, fitted with
+// test/tier-sim.mjs proving rows to the win rates before the scale redesign). Its pay is kept as if it were 100.
+export const PROVING_BUDGET_PCT = [90, 100, 125, 80];
 
 // Requisition: server-rolled boosters. Which are offered depends on each arm's loop level on the
 // current hull (data/units.js, isNamed): level 'named' packs bring one member, 'whole' packs one full unit.
 //   head:  price per member. A named pack costs one head; a whole pack costs head x packHeads(hull, arm).
+//          Named heads (0.9.0 balance pass): Recruit 35 and Pilot 45 make replacing a won mission's dead cost about the
+//          share of its pay that Reinforce did before; whole-unit heads stay at the old per-head price.
 //   price: a fixed price (officers, equipment)
 //   table: weighted unit pulls (only types the flagship can carry, and can seat, are eligible)
 //   vet:   weighted starting veterancy
@@ -50,18 +57,18 @@ const FTR_TABLE = [['tie_ln', 40], ['tie_bomber', 22], ['tie_interceptor', 22], 
 const ARM_TABLE = [['occupier', 26], ['at_st', 40], ['at_dp', 22], ['at_at', 12]];
 const VET = [[0, 60], [1, 28], [2, 10], [3, 2]], VET_ARMOR = [[0, 65], [1, 26], [2, 9]];
 export const PACKS = [
-  { id: 'recruit', name: 'Recruit Call-up', arm: 'infantry', level: 'named', head: 25, table: INF_TABLE, vet: VET,
+  { id: 'recruit', name: 'Recruit Call-up', arm: 'infantry', level: 'named', head: 35, table: INF_TABLE, vet: VET,
     desc: 'One soldier: random type, random rank, sometimes with a piece of equipment.' },
-  { id: 'pilot', name: 'Pilot Posting', arm: 'fighter', level: 'named', head: 55, table: FTR_TABLE, vet: VET,
+  { id: 'pilot', name: 'Pilot Posting', arm: 'fighter', level: 'named', head: 45, table: FTR_TABLE, vet: VET,
     desc: 'One fighter and its pilot: random type, random rank, sometimes with a piece of equipment.' },
   { id: 'vehicle', name: 'Vehicle Allocation', arm: 'armor', level: 'named', head: 175, table: ARM_TABLE, vet: VET_ARMOR,
     desc: 'One vehicle and its commander: random type, random rank, sometimes with a piece of equipment.' },
   { id: 'infantry', name: 'Infantry Requisition', arm: 'infantry', level: 'whole', head: 25, table: INF_TABLE, vet: VET,
-    desc: 'One platoon. Usually Stormtroopers, sometimes specialists or elites.' },
+    desc: 'One full squad. Usually Stormtroopers, sometimes specialists or elites.' },
   { id: 'fighter', name: 'Starfighter Requisition', arm: 'fighter', level: 'whole', head: 55, table: FTR_TABLE, vet: VET,
-    desc: 'One squadron. Usually TIE/ln, sometimes Interceptors, Gunboats or Defenders.' },
+    desc: 'One full squadron or wing. Usually TIE/ln, sometimes Interceptors, Gunboats or Defenders.' },
   { id: 'armor', name: 'Armor Requisition', arm: 'armor', level: 'whole', head: 175, table: ARM_TABLE, vet: VET_ARMOR,
-    desc: 'One walker or tank group.' },
+    desc: 'One full ground berth: an AT-AT, a lance of walkers or a section of tanks.' },
   { id: 'command', name: 'Imperial Command Dispatch', arm: 'hero', price: 900,
     desc: 'One named character joins your crew. You never get one you already have.' },
   { id: 'armory', name: 'Armory Crate', arm: 'gear', price: 380, items: 3, floor: 'milspec', boost: 125,

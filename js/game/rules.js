@@ -140,9 +140,15 @@ function cleanName(raw, what, max) {
 }
 const newShip = (hull, name, now) => ({ hull, name, tracks: Object.fromEntries(TRACKS.map(t => [t.id, 0])), at: now });
 
+// What a unit of this size is called: a squad of soldiers; an element (2 or 3), flight, squadron (6) or wing (12)
+// of fighters; one vehicle, a lance of walkers or a section of tanks.
+const SUFFIXES = ['Squad', 'Platoon', 'Element', 'Flight', 'Squadron', 'Wing', 'One', 'Group', 'Lance', 'Section'];
+const suffixFor = (def, size) => def.arm === 'infantry' ? 'Squad'
+  : def.arm === 'fighter' ? (size <= 3 ? 'Element' : size < 6 ? 'Flight' : size < 12 ? 'Squadron' : 'Wing')
+  : size === 1 ? 'One' : def.berth === 'tank' ? 'Section' : 'Lance';
 function unitName(g, def, size) {
   const rng = createRng(randomSeed());
-  const suffix = def.arm === 'infantry' ? (size < 10 ? 'Squad' : 'Platoon') : def.arm === 'fighter' ? (size <= 3 ? 'Element' : size < 6 ? 'Flight' : size < 12 ? 'Squadron' : 'Wing') : size === 1 ? 'One' : 'Group';
+  const suffix = suffixFor(def, size);
   const words = NAMES[def.arm];
   for (let n = 0; n < 40; n++) {
     const name = `${words[rng.int(words.length)]} ${suffix}`;
@@ -221,7 +227,8 @@ export function upkeep(g, now) {
   if (!g.needShipName && allTracksMaxed(g.ship) && nextHull(g) && !g.cards.some(c => c.kind === 'proving')) {
     const next = nextHull(g), t = tier(g);
     addMission(g, g.cards, genMission(randomSeed(), {
-      tier: t, heroes: true, diff: E.PROVING_DIFF, tpl: t === 0 ? 'hideout' : t === 1 ? 'assault' : 'subjugate', rewardPct: 200,
+      tier: t, heroes: true, diff: E.PROVING_DIFF, tpl: t === 0 ? 'hideout' : t === 1 ? 'assault' : 'subjugate',
+      budgetPct: E.PROVING_BUDGET_PCT[t] || 100, rewardPct: Math.floor(20000 / (E.PROVING_BUDGET_PCT[t] || 100)),
       name: `Proving Action: ${next.short}`, text: `Sector Command is watching. Win this and the ${next.name} is yours.`,
     }), { kind: 'proving' });
     notes.push(`Every system aboard is at its limit. A Proving Action for a ${next.name} is in your orders.`);
@@ -757,15 +764,26 @@ export function mergeForHull(g, was) {
       if (gone.length) out.combined.push({ into: a.uid, from: gone });
     }
   }
+  // A generated name follows the new formation ("Mithel Element" grows into "Mithel Squadron"); a name the
+  // Captain wrote is left alone.
+  for (const u of g.units) {
+    const def = UNIT_BY_ID[u.type], want = suffixFor(def, berthSize(to, u.type));
+    const m = /^(.*) (\S+)$/.exec(u.name || '');
+    if (!m || !SUFFIXES.includes(m[2]) || m[2] === want) continue;
+    const name = `${m[1]} ${want}`;
+    if (!g.units.some(o => o !== u && o.name === name)) u.name = name;
+  }
   return out;
 }
 
 // ---------- Task forces ----------
 // The Quartermaster's pick for a mission (read-only): first the strongest fit unit for every theater, so no stage
-// goes unmanned, then the strongest of the rest, up to the hull's deployment cap. Strength = fit members x attack x veterancy.
+// goes unmanned, then the rest in turn by stage and arm (a Ground Assault asks for armor, then infantry), each turn
+// taking the strongest unit left of that arm, up to the hull's deployment cap, so one arm cannot crowd out the others
+// on a big hull. Strength = fit members x value per head (the type's price) x veterancy.
 export function autoPick(g, offer, now) {
   const cap = deployCap(g.ship), theaters = offer.stages.map(s => THEATERS[s.theater].arms), arms = new Set(theaters.flat());
-  const score = (u) => active(u, now) * UNIT_BY_ID[u.type].atk * (100 + VET_ATK * vetOf(unitXp(u, now)));
+  const score = (u) => { const d = UNIT_BY_ID[u.type]; return (active(u, now) * d.cost * (100 + VET_ATK * vetOf(unitXp(u, now)))) / d.size; };
   const pool = g.units.filter(u => arms.has(armOf(u.type)) && active(u, now) > 0).sort((a, b) => score(b) - score(a));
   const pick = [];
   for (const th of theaters) {
@@ -773,7 +791,15 @@ export function autoPick(g, offer, now) {
     const u = pool.find(x => !pick.includes(x) && th.includes(armOf(x.type)));
     if (u) pick.push(u);
   }
-  for (const u of pool) if (pick.length < cap && !pick.includes(u)) pick.push(u);
+  const turns = theaters.flat().filter(a => a !== 'hero');
+  for (let more = true; more && pick.length < cap;) {
+    more = false;
+    for (const arm of turns) {
+      if (pick.length >= cap) break;
+      const u = pool.find(x => !pick.includes(x) && armOf(x.type) === arm);
+      if (u) { pick.push(u); more = true; }
+    }
+  }
   return pick.map(u => u.uid);
 }
 

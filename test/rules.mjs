@@ -436,7 +436,7 @@ console.log('orders ok');
     for (; n < 3000; n++) {
       const c = g.credits, armory = g.gear.length;
       const r = R.openPack(g, 'recruit'), m = r.pulled.member;
-      assert.equal(c - g.credits, 25, 'Recruit Call-up costs 25');
+      assert.equal(c - g.credits, E.PACK_BY_ID.recruit.head, 'Recruit Call-up costs one head');
       assert.equal(r.pulled.type, 'stormtrooper', "the Raider's squad is always Stormtroopers");
       assert.ok(r.pulled.unit === sq && sq.members.includes(m), 'seated in the only squad with room');
       ranks[m.rank]++;

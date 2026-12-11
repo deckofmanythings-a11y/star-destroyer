@@ -7,7 +7,8 @@
 //           never leaves units without a berth. The one exception is the Executor's TIE berths: they
 //           seat twice as many, so its 12 take an Imperial's 24 squadrons once pairs merge (rules.js).
 //   levels  levels of the Bridge, Turbolaser Batteries and Medbay on this hull
-//   costMul scales upgrade prices
+//   costMul scales upgrade prices. Victory 6 and Imperial 16 (0.9.0, were 8 and 20): they have more levels to buy
+//           now, so the materiel to max every system stays what it was (33,480 and 172,800).
 // Berths (0.9.0, docs/SCALE-PLAN.md section 2): a new hull starts with the previous hull's maximum
 // and upgrades to its own; the big ranges add several berths per level. How many members a berth
 // seats is set by the hull and the type (data/units.js, berthSize).
@@ -15,8 +16,8 @@
 export const HULLS = [
   { id: 'raider', name: 'Raider-class Corvette', short: 'Raider', cap: { infantry: [1], fighter: [1], armor: [0, 1], hero: [1, 2] }, levels: 1, costMul: 1, len: '150 m' },
   { id: 'arquitens', name: 'Arquitens-class Light Cruiser', short: 'Arquitens', cap: { infantry: [1, 2], fighter: [1, 2, 3], armor: [1], hero: [2, 2, 3] }, levels: 2, costMul: 3, len: '325 m' },
-  { id: 'victory', name: 'Victory-class Star Destroyer', short: 'Victory', cap: { infantry: [2, 3, 4, 5], fighter: [3, 4], armor: [1, 2, 3, 4], hero: [3, 3, 3, 4] }, levels: 3, costMul: 8, len: '900 m' },
-  { id: 'imperial', name: 'Imperial-class Star Destroyer', short: 'Imperial', cap: { infantry: [5, 9, 13, 17, 20], fighter: [4, 9, 14, 19, 24], armor: [4, 7, 10, 13, 15], hero: [4, 4, 5, 5, 6] }, levels: 4, costMul: 20, len: '1,600 m' },
+  { id: 'victory', name: 'Victory-class Star Destroyer', short: 'Victory', cap: { infantry: [2, 3, 4, 5], fighter: [3, 4], armor: [1, 2, 3, 4], hero: [3, 3, 3, 4] }, levels: 3, costMul: 6, len: '900 m' },
+  { id: 'imperial', name: 'Imperial-class Star Destroyer', short: 'Imperial', cap: { infantry: [5, 9, 13, 17, 20], fighter: [4, 9, 14, 19, 24], armor: [4, 7, 10, 13, 15], hero: [4, 4, 5, 5, 6] }, levels: 4, costMul: 16, len: '1,600 m' },
   { id: 'executor', name: 'Executor-class Super Star Destroyer', short: 'Executor', cap: { infantry: [20, 28, 36, 44, 52, 60], fighter: [12, 17, 22, 27, 32, 36], armor: [15, 17, 19, 21, 23, 24], hero: [6, 6, 7, 7, 8, 9] }, levels: 5, costMul: 60, len: '19,000 m' },
 ];
 // Units on the map at once (task force), by hull; officers going alone are extra. Deep Strike's

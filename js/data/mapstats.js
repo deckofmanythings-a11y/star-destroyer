@@ -29,13 +29,15 @@ export const MAP_DMG_PCT = 30;
 // armor and orbital fire make open ground kind to the attacker, and a building is not. Fitted with
 // test/map-fit.mjs so that a ship with nothing upgraded, on the default plan, wins about 3 in 4
 // single-stage missions of each kind at difficulty 3.
-export const MAP_FOE_PCT = { space: [100, 88, 103, 106, 122], ground: [99, 109, 120, 123, 124], objective: [82, 95, 97, 102, 112] };
+// Refitted for 0.9.0 (berths and sizes by hull, task forces) with test/tier-sim.mjs, so that win and loss rates per
+// hull and difficulty stay close to 0.8's, weighing a fresh ship early in each hull above a fully upgraded one.
+export const MAP_FOE_PCT = { space: [63, 68, 93, 84, 230], ground: [42, 21, 44, 225, 124], objective: [34, 51, 85, 82, 108] };
 // A Ground Assault against a flagship that carries armor needs more enemy on the field, not just a
 // tougher one: the stage's enemy list is repeated up to this % of its size (extra units that do not
 // fit in the enemy's deploy zone come on as reserves).
 // Deep Strike on the map: enemy strength by the run ship's hull, on top of the table above (fitted with test/run-sim.mjs).
-export const MAP_RUN_PCT = [104, 103, 88, 93];
-export const MAP_FOE_COUNT_PCT = { ground: [100, 100, 150, 200, 250] };
+export const MAP_RUN_PCT = [104, 72, 84, 66];             // refitted for 0.9.0 to the finish rates before it
+export const MAP_FOE_COUNT_PCT = { ground: [100, 100, 150, 224, 450] };
 export function mapEnemies(enemies, tier, theater) {
   const pct = (MAP_FOE_COUNT_PCT[theater] || [])[tier] || 100, want = Math.round((enemies.length * pct) / 100), out = enemies.slice();
   for (let k = 0; out.length < want; k++) out.push({ ...enemies[k % enemies.length] });

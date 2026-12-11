@@ -8,6 +8,7 @@ import { aftermath } from '../js/engine/aftermath.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULLS, TRACKS, berths, trackMaxOf } from '../js/data/hulls.js';
 import { THEATERS } from '../js/data/combat.js';
+import { stock } from './fixtures.mjs';
 
 const N = +process.argv[2] || 300, MIN_DIFF = +process.argv[3] || 1, DMG = +process.argv[4] || undefined;   // 4th: try another damage scale
 let s = 1;
@@ -17,11 +18,9 @@ Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRa
 const armOf = (u) => UNIT_BY_ID[u.type].arm;
 function fresh(t) {
   const now = 1_800_000_000_000, g = R.newGame(now, 'Sim');
-  g.credits = 1e9; g.ship.hull = HULLS[t].id;
+  g.ship.hull = HULLS[t].id;
   for (const k of TRACKS) g.ship.tracks[k.id] = Math.ceil(trackMaxOf(g.ship.hull, k.id) / 2);
-  const cap = berths(g.ship), used = R.berthsUsed(g);
-  const mix = { infantry: ['stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout'], fighter: ['tie_ln', 'tie_interceptor', 'tie_bomber'], armor: ['at_st', 'occupier', 'at_st'] };
-  for (const arm of Object.keys(mix)) for (let n = used[arm], i = 0; n < cap[arm]; n++, i++) { const d = UNIT_BY_ID[mix[arm][i % mix[arm].length]]; R.recruit(g, d.tier <= t ? d.id : mix[arm][0]); }
+  stock(g, { seed: s });
   return { g, now };
 }
 // The lane battle and its input for mission k on hull t, or null.
@@ -31,9 +30,8 @@ function lane(t, k, map = false) {
   let offer = null;
   for (let tries = 0; tries < 30 && !offer; tries++) { R.newOrders(g, now); offer = g.board.offers.find(o => o.diff >= MIN_DIFF && o.stages.every(st => st.theater !== 'covert')); }
   if (!offer) return null;
-  const arms = new Set(offer.stages.flatMap(st => THEATERS[st.theater].arms));
-  const units = g.units.filter(u => arms.has(armOf(u)));
-  let m; try { m = R.runMission(g, { mission: offer.id, units: units.map(u => u.uid), solo: [], retreat: 'never' }, now, { map }); } catch (e) { return null; }
+  const units = R.autoPick(g, offer, now);                 // the Quartermaster's task force
+  let m; try { m = R.runMission(g, { mission: offer.id, units, solo: [], retreat: 'never' }, now, { map }); } catch (e) { return null; }
   return { input: m.report.input, result: m.report.result, diff: offer.diff };
 }
 const dead = (input, battle) => aftermath(input, battle).units.reduce((n, u) => n + u.dead, 0);

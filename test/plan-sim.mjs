@@ -14,17 +14,15 @@ import { genMission } from '../js/game/missiongen.js';
 import { createRng } from '../js/engine/rng.js';
 import { MAP_BY_ID, deployCols } from '../js/data/maps.js';
 import { mapStat } from '../js/data/mapstats.js';
+import { stock } from './fixtures.mjs';
 
 const N = +process.argv[2] || 40, DIFFS = String(process.argv[3] || '3').split('').map(Number), K = +process.argv[4] || 24;
 const TRAIN = 8, TEST = 12;
-const MIX = { infantry: ['stormtrooper', 'stormtrooper', 'heavy_weapons', 'scout'], fighter: ['tie_ln', 'tie_interceptor', 'tie_bomber'], armor: ['at_st', 'occupier', 'at_st'] };
-const armOf = (u) => UNIT_BY_ID[u.type].arm;
 function fresh(t) {
   const now = 1_800_000_000_000, g = R.newGame(now, 'Sim');
-  g.credits = 1e9; g.ship.hull = H.HULLS[t].id;
+  g.ship.hull = H.HULLS[t].id;
   for (const k of H.TRACKS) g.ship.tracks[k.id] = process.env.UP === 'half' ? Math.ceil(H.trackMaxOf(g.ship.hull, k.id) / 2) : 0;   // bare by default: that is where difficulty 3 is contested
-  const cap = H.berths(g.ship), used = R.berthsUsed(g);
-  for (const arm of Object.keys(MIX)) for (let n = used[arm], i = 0; n < cap[arm]; n++, i++) { const d = UNIT_BY_ID[MIX[arm][i % MIX[arm].length]]; R.recruit(g, d.tier <= t ? d.id : MIX[arm][0]); }
+  stock(g);
   return { g, now };
 }
 const STANCES = ['advance', 'assault', 'hold', 'overwatch', 'flank_l', 'flank_r'];
@@ -52,9 +50,8 @@ function cell(t, diff) {
     if (m.stages.some(s => s.theater === 'covert')) continue;
     const { g, now } = fresh(t);
     g.board.offers.push({ id: 'x', ...m });
-    const arms = new Set(m.stages.flatMap(x => THEATERS[x.theater].arms));
     let input;
-    try { input = R.runMission(g, { mission: 'x', units: g.units.filter(u => arms.has(armOf(u))).map(u => u.uid), solo: [], retreat: 'never' }, now, { map: true }).report.input; } catch (e) { continue; }
+    try { input = R.runMission(g, { mission: 'x', units: R.autoPick(g, g.board.offers.find(o => o.id === 'x'), now), solo: [], retreat: 'never' }, now, { map: true }).report.input; } catch (e) { continue; }
     n++;
     const rng = createRng(seed * 31 + 7);
     const train = Array.from({ length: TRAIN }, (_, i) => 1000 + i), test = Array.from({ length: TEST }, (_, i) => 9000 + i);
