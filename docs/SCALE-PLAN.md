@@ -3,8 +3,8 @@
 Status: design for review, 2026-12-10. Nothing here is implemented. Target version 0.9.0.
 Shipping it resets every Captain to a fresh Raider (login and Captain name kept).
 
-Items marked **[proposed]** are my choices, not yours; change any of them. Section 12 lists the
-questions I could not settle on my own.
+Items marked **[proposed]** are my choices, not yours; change any of them. Section 12 records the
+questions you settled on 2026-12-10.
 
 ## 1. The idea
 
@@ -21,7 +21,7 @@ works at on that hull (buying, replacing).
 |---|---|---|---|---|---|
 | Soldier berths | 1 | 2 | **5** | **20** | **60** |
 | Soldiers per berth | **10** | **10** | 10 | 10 | 10 |
-| TIE berths | 1 | 3 | 4 | **24** | **12** |
+| TIE berths | 1 | 3 | 4 | **24** | **36** |
 | TIEs per berth | **2** | **3** | **6** | 6 | 12 |
 | Ground berths | 1 | 1 | 4 | **15** | **24** |
 | AT-AT per berth | 0 | 0 | **1** | 1 | 1 |
@@ -50,7 +50,7 @@ its own, so nothing is lost on promotion:
 | | Raider | Arquitens | Victory | Imperial | Executor |
 |---|---|---|---|---|---|
 | Soldier berths | 1 | 1 to 2 | 2 to 5 | 5 to 20 | 20 to 60 |
-| TIE berths | 1 | 1 to 3 | 3 to 4 | 4 to 24 | 12 |
+| TIE berths | 1 | 1 to 3 | 3 to 4 | 4 to 24 | 12 to 36 |
 | Ground berths | 0 to 1 | 1 | 1 to 4 | 4 to 15 | 15 to 24 |
 
 Big ranges (5 to 20) upgrade several berths per level, not one. Deep Strike "Expanded bays" still
@@ -68,7 +68,8 @@ While an arm is at the one-at-a-time level, each member of a unit is a person:
 - **Designation.** Unique per Captain. **[proposed]** prefixes: Stormtrooper TK, Scout TB,
   Heavy Weapons TH, Shock TS, Navy NT, Death Trooper DT, Dark Trooper DK, pilots DS, vehicle
   commanders AC; four digits (TK-4821).
-- **Rank.** Rolled when recruited, separate from XP, never changes. **[proposed]** three steps per
+- **Name.** The Captain can rename anyone; the designation stays.
+- **Rank.** Rolled when recruited, separate from XP. It changes only by field promotion (below). **[proposed]** three steps per
   arm: Trooper / Corporal / Sergeant; Pilot / Flight Leader / Lieutenant;
   Crewman / Commander / Lieutenant. Roll weights 70 / 22 / 8.
 - **XP level.** Per person, on today's thresholds (Green, Regular, Veteran, Elite, Legendary).
@@ -77,7 +78,11 @@ While an arm is at the one-at-a-time level, each member of a unit is a person:
 
 **Leaders.** The highest-ranked fit member leads the unit and gives it a bonus; only one leader
 counts. **[proposed]** second rank +4% attack, third rank +8% attack and +2 armor. If the leader
-is wounded or dead the next highest rank leads; a unit of rank-and-file has no bonus.
+is wounded the next highest rank leads until they return; a unit of rank-and-file has no bonus.
+
+**Field promotion.** When a unit's leader is killed, a survivor is promoted automatically:
+**[proposed]** the highest-ranked survivor, ties broken by XP, goes up one step, never above the
+dead leader's rank. There is no other way to gain rank.
 
 **In battle.** The engine still fights the unit as one piece. Its XP rank is the average of its fit
 members, its strength is the fit head count. When the unit takes losses, the engine picks which
@@ -85,13 +90,20 @@ members are hit (seeded, so replays match), then rolls each for death or wounds 
 members are gone for good, leader included.
 
 A squad is one type. A recruit can join a squad of their type with an empty seat, or start a new
-squad in an empty berth.
+squad in an empty berth. The Raider's one squad is always Stormtroopers; other trooper types need
+the Arquitens's second berth.
+
+**Dismissing.** The Captain can dismiss any one member to free the seat. No refund.
 
 ## 4. Whole units
 
 Once an arm is past its named stage it works as the game does today: a unit has one XP value and a
 head count, you buy it whole, and Reinforce refills it for credits. Rank and leaders do not exist
 at this level.
+
+The unit still carries its list of names, collapsed by default and expandable. It is flavor only,
+so a Captain can follow a favorite (or renamed) trooper through the game: losses strike names
+from the list, reinforcements add new ones, and nothing on it affects combat.
 
 ## 5. Requisition packs by stage
 
@@ -108,8 +120,8 @@ at this level.
 - **[proposed]** The type roll only offers types you can seat: types of squads with an empty seat,
   plus every unlocked type when a berth is empty. With one squad on a Raider every recruit after
   the first is usable. A pack cannot be opened with nowhere to seat its contents.
-- **[proposed]** Gear the recruit brings goes to the Armory; gear stays attached to units, three
-  slots each, as today.
+- Gear the recruit brings goes to the Armory; gear stays attached to units, three slots each, as
+  today.
 - **[proposed]** Prices keep today's per-head cost: Recruit Call-up 25, Pilot Posting 55, Vehicle
   Allocation 175. Whole-unit packs are priced per head times the hull's unit size.
 - Replacements: at the named stage an empty seat is filled only by a pack. There is no Reinforce.
@@ -123,7 +135,8 @@ Promotion merges what you have into the new hull's formations automatically:
   Victory): units of the same type combine until berths are full; people keep their designation,
   rank and XP. Leftover seats are empty.
 - **Named to whole units** (soldiers at the Victory; TIEs and vehicles at the Imperial): each unit
-  becomes a whole unit with the average XP and the same head count. The roster is retired.
+  becomes a whole unit with the average XP and the same head count. The names carry over as the
+  unit's flavor roster (section 4).
 - **Whole units, bigger berth** (TIE squadrons of 6 into wings of 12 at the Executor): pairs of the
   same type merge, XP averaged by head count.
 - **[proposed]** When two units merge, the higher-XP unit's gear stays on and the other's returns
@@ -176,18 +189,12 @@ free recruit.
    on the map equal to the unit's actual size.
 6. **Release.** Deploy, reset, push, in that order, each on approval.
 
-## 12. Open questions
+## 12. Settled questions (2026-12-10)
 
-1. **Personal gear.** Should a named soldier wear their own gear (the piece they arrived with),
-   or does gear stay on the squad as proposed?
-2. **Promotion of rank.** As designed, rank is fixed at recruitment. Should a long-serving soldier
-   ever be promoted, for example when a squad loses its only leader?
-3. **Losing the names.** At the Victory your named soldiers become an anonymous squad. Do you want
-   anything kept, such as the squad's name or a service record in the Codex?
-4. **Executor TIEs.** The table gives the Executor the same 144 fighters as the Imperial, in 12
-   wings instead of 24 squadrons. Intended, or should it carry more?
-5. **Dismissing.** Can a Captain dismiss a single soldier to free a seat for a better recruit, and
-   is there any refund?
-6. **Squad type on a Raider.** With one soldier berth, the first recruit fixes the squad's type
-   until it is disbanded. Is that acceptable, or should the Raider's starting squad always be
-   Stormtroopers?
+1. **Personal gear.** No. Gear stays on the squad.
+2. **Promotion.** Automatic when the leader is killed (section 3).
+3. **Losing the names.** Whole units keep a collapsed, expandable list of names, flavor only
+   (section 4).
+4. **Executor TIEs.** 36 berths of 12.
+5. **Dismissing.** A single member can be dismissed; no refund.
+6. **Raider squad type.** Always Stormtroopers.
