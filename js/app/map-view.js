@@ -61,7 +61,7 @@ export function playMapBattle(panel, c) {
     const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : UNIT_BY_ID[f.type];
     const ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null);
     return { side: 'p', idx, name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[def.arm] || '#e6ecf2', img: portrait(f.solo || f.type),
-      big: !!ms.big, size: def.size, mhp: def.mhp, alive: Math.max(0, Math.min(def.size, f.alive | 0)), dmg: 0, x: 0, y: 0, f: 0, on: false, hid: false, flash: 0, hit: 0 };
+      big: !!ms.big, size: !f.solo && f.size > 0 ? f.size : def.size, mhp: def.mhp, alive: Math.max(0, Math.min(!f.solo && f.size > 0 ? f.size : def.size, f.alive | 0)), dmg: 0, x: 0, y: 0, f: 0, on: false, hid: false, flash: 0, hit: 0 };
   });
   let foes = [], rows = null, theater = 'ground', stageW = 10, stageH = 6;
   const unitOf = (s, i) => (s === 'p' ? ours[i] : foes[i]);

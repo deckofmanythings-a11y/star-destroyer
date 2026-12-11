@@ -1,12 +1,12 @@
 // Small render pieces shared by several screens: unit tokens, member pips, countdowns, mission cards.
 import * as G from './state.js';
-import { active } from '../game/rules.js';
+import { active, sizeOf, strOf, unitXp, unitLeader } from '../game/rules.js';
 import { MAIN } from './scope.js';
 import { esc, timeLeft, credits } from './ui.js';
-import { UNIT_BY_ID } from '../data/units.js';
+import { UNIT_BY_ID, RANKS, slackFor } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
-import { THEATERS, ARMS, VET_NAMES, VET_XP, vetOf, efficacy } from '../data/combat.js';
-import { DIFF_NAMES, materielFor } from '../data/economy.js';
+import { THEATERS, ARMS, VET_NAMES, VET_XP, vetOf, efficacy, LEAD_ATK, LEAD_ARMOR } from '../data/combat.js';
+import { DIFF_NAMES, materielFor, START_FORCE } from '../data/economy.js';
 import { objectiveText } from '../game/gambits.js';
 import { ARC_BY_ID, ENVIRONMENTS, envOf } from '../data/missions.js';
 
@@ -15,7 +15,37 @@ export const ARM_ORDER = ['infantry', 'fighter', 'armor'];
 export const ARM_WORD = { infantry: 'Infantry', fighter: 'Starfighters', armor: 'Armor', hero: 'Heroes (solo)' };
 export { ARMS };
 // Singular arm word for "a free ___ berth".
-export const ARM_ONE = { infantry: 'platoon', fighter: 'squadron', armor: 'armor', hero: 'hero' };
+export const ARM_ONE = { infantry: 'soldier', fighter: 'starfighter', armor: 'vehicle', hero: 'hero' };
+// A type without its formation word: "Stormtrooper", "TIE Fighter", "AT-ST".
+export const typeLabel = (type) => UNIT_BY_ID[type].name.replace(/ (Platoon|Squadron|Squad|Flight|Lance|Section|Phalanx|Group)$/, '');
+// What one berth of this type is called at this size (docs/SCALE-PLAN.md): a squad of soldiers, an
+// element (2 or 3), flight (4 or 5), squadron (6 to 11) or wing (12) of fighters, a lance of walkers.
+export function formationWord(type, size) {
+  const d = UNIT_BY_ID[type];
+  if (d.arm === 'infantry') return type === 'dark_trooper' ? 'phalanx' : 'squad';
+  if (d.arm === 'fighter') return size <= 3 ? 'element' : size < 6 ? 'flight' : size < 12 ? 'squadron' : 'wing';
+  if (d.berth === 'walker') return 'lance';
+  if (d.berth === 'tank') return size > 1 ? 'section' : '';
+  return '';
+}
+// "Stormtrooper squad", "TIE Fighter element", "AT-AT".
+export const unitKind = (type, size) => { const w = formationWord(type, size); return typeLabel(type) + (w ? ' ' + w : ''); };
+// Ranks of named members, with a small chevron insignia (one bar per step).
+export const rankName = (type, rank) => RANKS[UNIT_BY_ID[type].arm][rank] || '';
+export const rankTag = (type, rank) => `<span class="rk r${rank | 0}" title="${esc(rankName(type, rank))}">${'<i></i>'.repeat((rank | 0) + 1)}</span><span class="rkn">${esc(rankName(type, rank))}</span>`;
+// A named member as text: "TK-4821" or "TK-4821 “Vex”".
+export const memberLabel = (m) => `<b class="desig">${esc(m.id)}</b>${m.name ? ` <span class="mname">“${esc(m.name)}”</span>` : ''}`;
+// A new Captain's forces in words, from data/economy.js: "6 Stormtroopers (1 a Corporal) and 2 TIE Fighters".
+export function startForceText() {
+  const parts = START_FORCE.map(f => {
+    const ranked = (f.ranks || []).filter(r => r > 0), d = UNIT_BY_ID[f.type];
+    const who = `${f.n} ${typeLabel(f.type)}${f.n === 1 ? '' : 's'}`;
+    return ranked.length ? `${who} (${ranked.length} of them ${ranked.length === 1 ? aAn(RANKS[d.arm][ranked[0]]) : 'ranked'})` : who;
+  });
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join('');
+}
+// What a ranking member adds to the unit they lead.
+export const leadBonus = (rank) => (rank > 0 ? `+${LEAD_ATK[rank]}% attack${LEAD_ARMOR[rank] ? `, +${LEAD_ARMOR[rank]} armor` : ''}` : '');
 // "an Arquitens-class…", "a Victory-class…"
 export const aAn = (s) => (/^[AEIOU]/i.test(s) ? 'an ' : 'a ') + s;
 
@@ -48,12 +78,13 @@ export function returnText(t, sc = MAIN) {
   return n <= 1 ? 'back after the next mission' : `back after ${n} missions`;
 }
 
-// A unit's state right now: fit members, those recovering (and the soonest return), those lost.
+// A unit's state right now: fit members, those recovering (and the soonest return), empty places.
+// size = seats in its berth on this hull; named = one person per seat (members), else a whole unit.
 export function unitStatus(u, sc = MAIN) {
-  const d = UNIT_BY_ID[u.type], t = sc.clock();
-  const outs = u.out.filter(x => x > t);
-  const fit = active(u, t), rec = Math.min(u.str, outs.length);
-  return { def: d, fit, rec, lost: d.size - u.str, soonest: outs.length ? Math.min(...outs) : 0, eff: efficacy(fit, d.size, d.slack), vet: vetOf(u.xp) };
+  const d = UNIT_BY_ID[u.type], t = sc.clock(), size = sizeOf(sc.save(), u), str = strOf(u), slack = slackFor(u.type, size);
+  const outs = u.members ? u.members.filter(m => m.woundedUntil > t).map(m => m.woundedUntil) : u.out.filter(x => x > t);
+  const fit = active(u, t), rec = Math.min(str, outs.length), xp = unitXp(u, t), leader = unitLeader(u, t);
+  return { def: d, size, slack, str, named: !!u.members, fit, rec, lost: Math.max(0, size - str), soonest: outs.length ? Math.min(...outs) : 0, eff: efficacy(fit, size, slack), xp, vet: vetOf(xp), leader, lead: leader ? leader.rank : 0 };
 }
 
 export const vetTag = (v) => (v > 0 ? `<span class="vet v${v}">${VET_NAMES[v]}</span>` : '<span class="vet v0">Green</span>');

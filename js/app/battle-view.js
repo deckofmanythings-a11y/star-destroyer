@@ -16,14 +16,16 @@ import { HERO_BY_ID, heroUnitDef } from '../data/heroes.js';
 import { HULL_BY_ID } from '../data/hulls.js';
 import { THEATERS, VET_NAMES, ENV_PENALTY_PCT, ENV_THEATERS } from '../data/combat.js';
 import { ENVIRONMENTS } from '../data/missions.js';
-import { token, aAn, envTag } from './parts.js';
+import { token, aAn, envTag, rankName, unitKind } from './parts.js';
+import { unitById, memberOf, sizeOf, strOf } from '../game/rules.js';
 import { itemCard } from './gear-ui.js';
 import { MAIN, strikeView } from './scope.js';
 import { RUN_CREDIT_PCT } from '../data/run.js';
 
 let cur = null;   // { report, sc, ended, done, running, paused, speed, stop: 'skip'|'cancel'|null, sim, replay }
 // opts.sc: the scope the battle was fought in (scope.js); opts.ended: a Deep Strike's final summary, if the battle ended it.
-export function showBattle(report, opts = {}) { cur = { report, sc: opts.sc || MAIN, ended: opts.ended || null, done: false, running: false, paused: false, speed: 1, stop: null, sim: null, replay: false }; }
+// opts.before: the save's units from before the mission, for the promotion summary (merged units are gone after it).
+export function showBattle(report, opts = {}) { cur = { report, sc: opts.sc || MAIN, ended: opts.ended || null, before: opts.before || [], done: false, running: false, paused: false, speed: 1, stop: null, sim: null, replay: false }; }
 export const playing = () => !!(cur && cur.running);
 export const watchingRun = () => !!(cur && cur.sc.isRun);
 // Leaving the battle screen: stop playback and stop hiding the credits.
@@ -72,8 +74,8 @@ export function renderBattle(panel, ctx) {
   // Our side: names and running counts carry over between stages.
   const ours = inp.force.map(f => {
     const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : UNIT_BY_ID[f.type];
-    const alive = Math.max(0, Math.min(def.size, f.alive | 0));
-    return { name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: def.short, arm: def.arm, size: def.size, mhp: def.mhp, alive, dmg: 0, vet: f.vet || 0, lead: f.hero ? HERO_BY_ID[f.hero.id].name : '' };
+    const size = !f.solo && f.size > 0 ? f.size : def.size, alive = Math.max(0, Math.min(size, f.alive | 0));
+    return { name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: def.short, arm: def.arm, size, mhp: def.mhp, alive, dmg: 0, vet: f.vet || 0, lead: f.hero ? HERO_BY_ID[f.hero.id].name : '' };
   });
   let foes = [], stage = null, pen = new Set();
   const env = ENVIRONMENTS[inp.env] || ENVIRONMENTS.temperate;
@@ -239,16 +241,43 @@ function finish(panel, ctx) {
   ctx.checkShip();
 }
 
+// After a promotion: what merged into the new hull's formations (rules.js mergeForHull) and what became whole units.
+function mergedHtml(rep) {
+  const mg = rep.merged; if (!mg) return '';
+  const s = G.state(), before = new Map(cur.before.map(u => [u.uid, u])), now = new Map(((s && s.units) || []).map(u => [u.uid, u]));
+  const nameOf = (uid) => esc((now.get(uid) || before.get(uid) || { name: 'a unit' }).name);
+  const sizeTxt = (uid) => { const u = now.get(uid); return u && s ? ` <span class="small dim">(${esc(unitKind(u.type, sizeOf(s, u)))}, ${strOf(u)}/${sizeOf(s, u)})</span>` : ''; };
+  const rows = [
+    ...mg.combined.map(c => `<li><b>${nameOf(c.into)}</b>${sizeTxt(c.into)} took in ${c.from.map(nameOf).join(', ')}.</li>`),
+    ...(mg.converted.length ? [`<li>Now whole units: ${mg.converted.map(uid => `<b>${nameOf(uid)}</b>${sizeTxt(uid)}`).join(', ')}. Their people's names stay on each unit's roster; from here on, losses are replaced by Reinforce.</li>`] : []),
+  ];
+  return `<section class="card merged"><h3>Your forces in their new berths</h3>${rows.length ? `<ul class="plain">${rows.join('')}</ul>
+    <p class="small dim">Units of one type combined until the new, bigger berths were full; the higher-XP unit kept its equipment and the rest went to the Armory. People kept their designation, rank and experience.</p>` : '<p class="small">Everything fits the new berths as it is: nothing had to merge.</p>'}</section>`;
+}
+
 function afterAction(ctx) {
   const rep = cur.report, inp = rep.input, [title, cls] = RESULT[rep.result], isRun = cur.sc.isRun, ended = cur.ended;
   const isF = (type) => type && UNIT_BY_ID[type] && UNIT_BY_ID[type].arm !== 'infantry';
+  // Named units: who was hit, by designation (and name, from the save or the Memorial), and any field promotion.
+  const save = cur.sc.save(), memorial = (G.state() && G.state().memorial) || [];
+  const who = (l, id, dead) => {
+    const m = dead ? (save && save.memorial || memorial).find(x => x.kind === 'member' && x.id === id) : (() => { const u = save && unitById(save, l.uid); return u && u.members ? memberOf(u, id) : null; })();
+    return `${esc(id)}${m && m.name ? ` “${esc(m.name)}”` : ''}${m && m.rank ? ` <span class="small dim">(${esc(rankName(l.type, m.rank))})</span>` : ''}`;
+  };
+  const named = (l) => {
+    if (!l.hit || !l.hit.length) return '';
+    const [k, w] = isF(l.type) ? ['Lost', 'Damaged'] : ['Killed', 'Wounded'];
+    const dead = l.hit.filter(h => h.dead), hurt = l.hit.filter(h => !h.dead);
+    return `${dead.length ? `<div class="small hitlist"><span class="bad">${k}:</span> ${dead.map(h => who(l, h.id, true)).join(', ')}</div>` : ''}${hurt.length ? `<div class="small hitlist"><span class="warn">${w}:</span> ${hurt.map(h => who(l, h.id, false)).join(', ')}</div>` : ''}`;
+  };
+  const promo = (l) => (l.promoted ? `<div class="small good">${esc(l.promoted.id)}${l.promoted.name ? ` “${esc(l.promoted.name)}”` : ''} promoted to ${esc(rankName(l.type, l.promoted.rank))} in the field.</div>` : '');
   const lossLine = (l) => {
     const [k, w] = isF(l.type) ? ['destroyed', 'damaged'] : ['killed', 'wounded'];
-    if (l.destroyed) return `<b>${esc(l.name)}</b>: <span class="bad">destroyed</span>${l.dead ? ` (${l.dead} ${k})` : ''}`;
+    if (l.destroyed) return `<b>${esc(l.name)}</b>: <span class="bad">destroyed</span>${l.dead ? ` (${l.dead} ${k})` : ''}${named(l)}`;
     const parts = [];
     if (l.dead) parts.push(`<span class="bad">${l.dead} ${k}</span>`);
     if (l.out) parts.push(`<span class="warn">${l.out} ${w}</span>`);
-    return `<b>${esc(l.name)}</b>: ${parts.join(', ')}`;
+    return `<b>${esc(l.name)}</b>${parts.length ? ': ' + parts.join(', ') : ''}${named(l)}${promo(l)}`;
   };
   const destroyed = new Set(rep.losses.filter(l => l.destroyed).map(l => l.uid));
   const kia = new Set(rep.heroes.filter(h => h.fate === 'kia').map(h => h.id));
@@ -269,7 +298,7 @@ function afterAction(ctx) {
 
   const box = el(`<div class="aar">
     <div class="aar-head ${cls}"><div class="kicker">After-action report · ${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div><div class="tc-big">${title}</div>${stages ? `<div class="chips">${stages}</div>` : ''}</div>
-    ${rep.promoted ? `<div class="banner red"><b>Promoted.</b> Sector Command has given you ${esc(aAn(HULL_BY_ID[rep.promoted].name))}.</div>` : ''}
+    ${rep.promoted ? `<div class="banner red"><b>Promoted.</b> Sector Command has given you ${esc(aAn(HULL_BY_ID[rep.promoted].name))}.</div>${mergedHtml(rep)}` : ''}
     ${isRun && ended ? `<div class="banner ${ended.how === 'complete' ? '' : 'red'}"><b>${ended.how === 'complete' ? 'Deep Strike complete.' : 'The Deep Strike is over.'}</b> ${ended.how === 'complete' ? `All ${ended.length} missions won.` : `${ended.wins} of ${ended.length} missions won.`} What the run earned has gone to your main account.</div>` : ''}
     ${rep.gambit && rep.gambit.taken ? `<section class="card gambit on ${rep.gambit.ok ? 'made' : 'missed'}"><div class="kicker">Gambit · ${esc(rep.gambit.name)}</div>
       <h3 class="${rep.gambit.ok ? 'good' : 'bad'}">${rep.gambit.ok ? 'Gambit made' : 'Gambit missed'}</h3>

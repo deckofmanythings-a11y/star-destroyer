@@ -88,6 +88,12 @@ const actions: Record<string, (uid: string, b: any) => Promise<unknown>> = {
   reinforce: (uid, b) => withSave(uid, (g, now) => R.reinforce(g, String(b.unit || ''), now)),
   dismiss: (uid, b) => withSave(uid, (g) => R.dismiss(g, String(b.unit || ''))),
   rename: (uid, b) => withSave(uid, (g) => R.rename(g, String(b.unit || ''), b.name)),
+  // Named members (0.9.0): one person at a time, and task forces for the mission planner.
+  dismissMember: (uid, b) => withSave(uid, (g) => R.dismissMember(g, String(b.unit || ''), String(b.member || ''))),
+  renameMember: (uid, b) => withSave(uid, (g) => R.renameMember(g, String(b.unit || ''), String(b.member || ''), b.name)),
+  seatRecruit: (uid, b) => withSave(uid, (g) => R.seatRecruit(g, String(b.seat || ''))),
+  saveTaskForce: (uid, b) => withSave(uid, (g) => R.saveTaskForce(g, b.name, b.units)),
+  deleteTaskForce: (uid, b) => withSave(uid, (g) => R.deleteTaskForce(g, String(b.id || ''))),
   assignHero: (uid, b) => withSave(uid, (g) => R.assignHero(g, String(b.hero || ''), b.unit ? String(b.unit) : null)),
   equip: (uid, b) => withSave(uid, (g) => R.equip(g, String(b.item || ''), String(b.owner || ''))),
   unequip: (uid, b) => withSave(uid, (g) => R.unequip(g, String(b.owner || ''), String(b.slot || ''))),
@@ -106,7 +112,7 @@ const actions: Record<string, (uid: string, b: any) => Promise<unknown>> = {
   upgrade: (uid, b) => withSave(uid, (g) => R.upgrade(g, String(b.track || ''))),
   nameShip: (uid, b) => withSave(uid, (g) => R.nameShip(g, b.name)),
   newOrders: (uid) => withSave(uid, (g, now) => R.newOrders(g, now)),
-  pack: (uid, b) => withSave(uid, (g) => R.openPack(g, String(b.pack || ''))),
+  pack: (uid, b) => withSave(uid, (g) => R.openPack(g, String(b.pack || ''), b.seat ? String(b.seat) : null)),
   async deploy(uid, b) {
     let m: any = null;
     const out = await withSave(uid, (g, now) => { m = R.runMission(g, b.plan || {}, now, { map: MAP_COMBAT }); return { report: m.report }; });

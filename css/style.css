@@ -477,3 +477,32 @@ canvas.stagemap { cursor: pointer; }
 .mapwrap canvas { transition: filter .2s; }
 .mapwrap.slow canvas { filter: saturate(.6) contrast(1.15); }
 .ctl #view.on { border-color: var(--accent, #e0263f); }
+
+/* Named members (0.9.0): seats, rank insignia, a whole unit's list of names */
+.rk { display: inline-flex; flex-direction: column; gap: 1px; vertical-align: middle; margin-right: 4px; }
+.rk i { display: block; width: 10px; height: 2px; background: var(--dim); transform: skewX(-30deg); }
+.rk.r1 i { background: var(--blue); } .rk.r2 i { background: var(--warn); }
+.rkn { font: 600 12px Rajdhani, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.desig { font-family: Rajdhani, sans-serif; letter-spacing: .08em; }
+.mname { color: var(--blue); }
+.ldr { margin: 4px 0; }
+ul.seats { margin: 6px 0 8px; max-height: 340px; overflow-y: auto; }
+ul.seats li.seat { display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-bottom: 1px solid #1a212a; border-left: 2px solid var(--line2); background: #0b0f14; margin-bottom: 2px; }
+ul.seats li.seat.hurt { border-left-color: var(--warn); }
+ul.seats li.seat.open { border-left-style: dashed; background: transparent; justify-content: space-between; }
+ul.seats .mini { padding: 2px 7px; }
+details.namelist { margin: 6px 0; }
+details.namelist summary { cursor: pointer; color: var(--blue); }
+details.namelist ul { max-height: 220px; overflow-y: auto; columns: 2; column-gap: 12px; }
+details.namelist li { break-inside: avoid; padding: 2px 0; }
+.banner.recruitwait { justify-content: space-between; }
+.face.recruit .desig { font-size: 34px; margin: 0; }
+.mem.member { border-left-color: var(--a-infantry); }
+.hitlist { margin-top: 2px; padding-left: 10px; }
+/* Task force picker on the planner */
+.taskforce { background: #0a0d12; border-left: 2px solid var(--red); padding: 8px 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+.taskforce b { font: 700 20px Rajdhani, sans-serif; }
+.tfsaved { display: flex; flex-wrap: wrap; gap: 4px; } .tfsaved:empty { display: none; }
+.tfchip { display: inline-flex; } .tfchip .mini + .mini { margin-left: -1px; }
+.tfsave input { flex: 1; min-width: 0; padding: 4px 7px; font-size: 13px; }
+@media (max-width: 760px) { details.namelist ul { columns: 1; } }

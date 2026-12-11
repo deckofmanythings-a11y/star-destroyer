@@ -11,14 +11,14 @@ import { renderPlanner, planningRun } from './planner.js';
 import { renderBattle, playing, abandonBattle, watchingRun } from './battle-view.js';
 import { renderForces } from './forces.js';
 import { renderArmory } from './armory.js';
-import { renderRequisition } from './requisition.js';
+import { renderRequisition, recruitBanner } from './requisition.js';
 import { renderFlagship } from './flagship.js';
 import { renderRecords } from './records.js';
 import { renderCodex } from './codex.js';
 import { renderStrike } from './strike.js';
-import { aAn } from './parts.js';
+import { aAn, startForceText } from './parts.js';
 
-export const APP_VERSION = '0.8.3';
+export const APP_VERSION = '0.9.0';
 document.getElementById('ver').textContent = `Ver. ${APP_VERSION} · engine v${ENGINE_VERSION}`;
 
 const panel = document.getElementById('panel');
@@ -74,7 +74,11 @@ export function render() {
   }
   const screens = { bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, armory: renderArmory, requisition: renderRequisition, flagship: renderFlagship, strike: renderStrike, records: renderRecords, codex: renderCodex };
   screens[route](panel, ctx);
-  if (route !== 'battle') checkShip();
+  if (route !== 'battle') {
+    // A recruit waiting for a seat blocks other requisitions and every launch: offer the choice everywhere.
+    const rb = recruitBanner(ctx); if (rb) panel.prepend(rb);
+    checkShip();
+  }
 }
 
 // A promotion leaves the new flagship nameless; nothing else works until it has a name.
@@ -113,7 +117,7 @@ function authScreen() {
   if (!recovering) panel.append(el(`<div class="landing"><div class="landing-title">STAR <span>DESTROYER</span></div><div class="landing-sub">Take command of an Imperial warship. Raider to Executor, one mission at a time.</div></div>`));
   const wrap = el(`<div class="auth card">
     <h2>${recovering ? 'Set a new password' : authMode === 'signup' ? 'Create account' : authMode === 'forgot' ? 'Reset password' : 'Sign in'}</h2>
-    <p class="dim">${recovering ? 'Choose a new password for your account.' : 'Command platoons, squadrons and walkers, take missions across the sector, and earn a bigger ship. Your career is saved online.'}</p>
+    <p class="dim">${recovering ? 'Choose a new password for your account.' : 'Command soldiers, starfighters and walkers, take missions across the sector, and earn a bigger ship. Your career is saved online.'}</p>
     ${api.authLinkError ? `<div class="bad small">${esc(api.authLinkError)}</div>` : ''}
     <form id="authf">
       ${recovering ? '' : '<label>Email<input type="email" id="em" autocomplete="email" required></label>'}
@@ -153,7 +157,7 @@ function authScreen() {
 // New Captain: a name for you and one for the Raider you start in.
 function commissionScreen() {
   const wrap = el(`<div class="auth card commission"><div class="kicker">Imperial Navy · Commission</div><h2>Take command</h2>
-    <p class="dim">Sector Command has given you a Raider-class corvette, two Stormtrooper platoons and a TIE squadron. Earn the rest.</p>
+    <p class="dim">Sector Command has given you a Raider-class corvette, ${esc(startForceText())}. Earn the rest.</p>
     <form id="nf">
       <label>Captain name<input id="cn" maxlength="20" minlength="2" required placeholder="Captain name" autocomplete="off"><span class="small dim">2–20 characters. Other players will see it.</span></label>
       <label>Name your Raider<input id="shn" maxlength="28" minlength="2" required placeholder="e.g. Relentless" autocomplete="off"><span class="small dim">2–28 characters. Each ship you command gets its own name.</span></label>

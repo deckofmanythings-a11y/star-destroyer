@@ -2,8 +2,8 @@
 // next hull brings.
 import * as G from './state.js';
 import { el, esc, credits, toast } from './ui.js';
-import { HULL_BY_ID, TRACKS, trackCost, trackMaxOf, tracksOf, baseBerths, berths, boardSize, timerPct, allTracksMaxed, MEDBAY_PCT } from '../data/hulls.js';
-import { UNITS } from '../data/units.js';
+import { HULL_BY_ID, TRACKS, trackCost, trackMaxOf, tracksOf, baseBerths, berths, boardSize, timerPct, allTracksMaxed, MEDBAY_PCT, deployCap, hullIndex } from '../data/hulls.js';
+import { UNITS, BERTH_SEATS, isNamed } from '../data/units.js';
 import { TEMPLATES } from '../data/missions.js';
 import { ARMS } from '../data/combat.js';
 import { blueprintSheet } from './art.js';
@@ -44,6 +44,13 @@ function nextGives(ship, t) {
   return '';
 }
 
+// How many a berth seats on a hull, and which arms there are still people known by name.
+function seatsLine(hull) {
+  const i = hullIndex(hull), S = BERTH_SEATS, named = ['infantry', 'fighter', 'armor'].filter(a => isNamed(hull, a));
+  const walk = [S.at_at[i] ? `${S.at_at[i]} AT-AT` : '', S.walker[i] ? `${S.walker[i]} AT-ST or AT-DP` : '', `${S.tank[i]} tank${S.tank[i] === 1 ? '' : 's'}`].filter(Boolean).join(', or ');
+  return `Each berth seats ${S.soldier[i]} soldiers, ${S.tie[i]} TIEs, ${walk}. ${named.length ? `${named.map(a => ARMS[a]).join(', ')}: one person at a time, by name.` : 'Every arm in whole units.'}${named.length < 3 ? ` ${['infantry', 'fighter', 'armor'].filter(a => !named.includes(a)).map(a => ARMS[a]).join(', ')}: whole units, refilled by Reinforce.` : ''}`;
+}
+
 export function renderFlagship(panel, ctx) {
   const s = G.state(), ship = s.ship, hull = HULL_BY_ID[ship.hull], b = berths(ship), next = G.nextHull();
   const maxed = allTracksMaxed(ship);
@@ -66,6 +73,8 @@ export function renderFlagship(panel, ctx) {
     nextHtml = `<h3>${esc(next.name)}</h3><div class="small dim">${esc(next.len)}</div>
       <ul class="plain small">
         <li>Berths from the start: ${Object.entries(baseBerths(next.id)).map(([a, n]) => `${n} ${ARMS[a].toLowerCase()}`).join(', ')}</li>
+        <li>${seatsLine(next.id)}</li>
+        <li>Task forces of up to ${deployCap({ hull: next.id })} units</li>
         <li>Systems go to level ${next.levels}${tracksOf(next.id).length > tracksOf(ship.hull).length ? `, and it has ${tracksOf(next.id).filter(x => !trackMaxOf(ship.hull, x.id)).map(x => esc(x.name)).join(' and ')}` : ''}</li>
         <li>Bigger, better-paid missions on the board</li>
         ${units.length ? `<li>Unlocks: ${units.join(', ')}</li>` : ''}${tpls.length ? `<li>New mission types: ${tpls.join(', ')}</li>` : ''}
@@ -75,8 +84,9 @@ export function renderFlagship(panel, ctx) {
     <div class="spread head"><div><div class="kicker">${esc(hull.name)}</div><div class="shipname-big">${esc(ship.name || '— unnamed —')}</div></div></div>
     ${(() => { const bp = blueprintSheet(hull.id, { title: hull.name, length: hull.len, lines: [ship.name ? 'ISD ' + ship.name : '', 'Imperial Navy'] }); return bp ? `<div class="blueprint">${bp}</div>` : ''; })()}
     <div class="summary card"><div class="record">
-      <div><b>${b.infantry}</b><span>Platoon berths</span></div><div><b>${b.fighter}</b><span>Squadron berths</span></div>
-      <div><b>${b.armor}</b><span>Armor berths</span></div><div><b>${b.hero}</b><span>Hero berths</span></div>
+      <div><b>${b.infantry}</b><span>Soldier berths</span></div><div><b>${b.fighter}</b><span>Starfighter berths</span></div>
+      <div><b>${b.armor}</b><span>Vehicle berths</span></div><div><b>${b.hero}</b><span>Hero berths</span></div>
+      <div><b>${deployCap(ship)}</b><span>Units per task force</span></div>
       <div><b>${boardSize(ship)}</b><span>Missions on the board</span></div><div><b>${ship.tracks.turbo}</b><span>Orbital strikes</span></div>
       <div><b>${timerPct(ship)}%</b><span>Recovery time</span></div></div></div>
     ${maxed && next ? `<div class="banner red"><b>Every system is at its limit.</b> Sector Command has issued a Proving Action (a Severe mission paying double). It sits in your Special Orders until you win it; win it and you are given the ${esc(next.name)}, which you name.</div>` : ''}

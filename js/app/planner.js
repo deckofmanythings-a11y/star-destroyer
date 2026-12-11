@@ -10,13 +10,14 @@ import { HERO_BY_ID, HERO_RARITY, HERO_AURA_PER_LVL } from '../data/heroes.js';
 import { THEATERS, RETREAT, VET_NAMES, vetOf, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS } from '../data/combat.js';
 import { ENVIRONMENTS } from '../data/missions.js';
 import { gearMods } from '../data/gear.js';
-import { kitOf, active, unitById, heroByUid, leaderOf } from '../game/rules.js';
+import { kitOf, active, unitById, heroByUid, leaderOf, autoPick, sizeOf } from '../game/rules.js';
+import { deployCap } from '../data/hulls.js';
 import { kitChoices, kitWorn } from '../game/kits.js';
 import { RUN_CREDIT_PCT } from '../data/run.js';
 import { materielFor, GAMBIT_BONUS_PCT, GAMBIT_ITEM_FLOOR } from '../data/economy.js';
 import { RARITY_BY_ID } from '../data/gear.js';
 import { preview as gambitPreview } from '../game/gambits.js';
-import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, returnText, findMission, factionTag, diffTag, cardKindLabel, envTag, missionEnv } from './parts.js';
+import { ARM_ORDER, ARM_WORD, ARMS, token, enemyToken, unitStatus, vetTag, returnText, findMission, factionTag, diffTag, cardKindLabel, envTag, missionEnv, rankName, leadBonus, unitKind } from './parts.js';
 import { showBattle } from './battle-view.js';
 import { MAIN } from './scope.js';
 import { DOCTRINES, FIRE_ORDERS, ORBITAL_PLANS, SUPPORTS, DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, supportCost } from '../data/orders.js';
@@ -33,7 +34,7 @@ import { FACTIONS } from '../data/enemies.js';
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat, sc }
 // The armor a kit replaced from this screen, by unit uid, so "No kit" can put it back.
 const armorBefore = {};
-export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' }, from: {}, place: {}, stance: {}, escort: {}, airRow: {}, sel: null, sc }; }
+export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' }, from: {}, place: {}, stance: {}, escort: {}, airRow: {}, sel: null, sc, picked: false }; }
 // Whether the mission being planned belongs to a Deep Strike (for the nav highlight).
 export const planningRun = () => !!(plan && plan.sc.isRun);
 
@@ -53,6 +54,11 @@ export function renderPlanner(panel, outer) {
   plan.units = plan.units.filter(uid => { const u = U(uid); return u && arms.has(UNIT_BY_ID[u.type].arm) && active(u, now) > 0; });
   plan.solo = plan.solo.filter(h => { const x = H(h); return x && arms.has('hero') && x.woundedUntil <= now && !(x.unit && plan.units.includes(x.unit)); });
 
+  // The task force (docs/SCALE-PLAN.md section 7): at most deployCap units go; the rest stay aboard as the reserve.
+  // When everything that could go fits under the cap, it is all picked to start with: small ships have no extra step.
+  const cap = deployCap(save.ship);
+  const eligible = save.units.filter(u => arms.has(UNIT_BY_ID[u.type].arm) && active(u, now) > 0).map(u => u.uid);
+  if (!plan.picked) { plan.picked = true; if (!plan.units.length && eligible.length <= cap) plan.units = eligible.slice(); }
   const chosen = plan.units.map(U);
   const soloHeroes = plan.solo.map(H);
   const sent = new Set([...chosen.map(u => UNIT_BY_ID[u.type].arm), ...(soloHeroes.length ? ['hero'] : [])]);
@@ -76,7 +82,7 @@ export function renderPlanner(panel, outer) {
         <span class="bad"><b>Miss any objective:</b> the mission pays no credits and no materiel, even if you win it.</span> Experience is earned either way.</div>
     </div>`;
   }
-  let blocker = plan.units.length + plan.solo.length ? '' : 'Commit at least one unit.';
+  let blocker = !sc.isRun && save.recruit ? 'Seat your new recruit first (the banner at the top).' : plan.units.length > cap ? `At most ${cap} units can deploy at once on this hull.` : plan.units.length + plan.solo.length ? '' : 'Commit at least one unit.';
   // Hostile environment: infantry without the kit fight at a penalty in Ground and Objective stages.
   const envId = missionEnv(m), env = ENVIRONMENTS[envId] || ENVIRONMENTS.temperate;
   const hostile = !!env.kit && m.stages.some(st => ENV_THEATERS.includes(st.theater));
@@ -141,12 +147,13 @@ export function renderPlanner(panel, outer) {
 
   const unitRow = (u) => {
     const s = unitStatus(u, sc), d = s.def, sel = plan.units.includes(u.uid), lead = leaderOf(save, u.uid);
+    const rankTxt = s.named && s.lead ? ` · led by ${esc(s.leader.id)}, ${esc(rankName(u.type, s.lead))} (${leadBonus(s.lead)})` : '';
     const ld = lead ? HERO_BY_ID[lead.id] : null;
     const leadTxt = ld ? (lead.woundedUntil > now ? `<span class="warn">${esc(ld.name)} is wounded and stays behind</span>` : `Led by <b>${esc(ld.name)}</b> (+${ld.aura.atk + HERO_AURA_PER_LVL * vetOf(lead.xp)}% atk, +${ld.aura.armor} armor), goes along`) : '';
     const off = s.fit < 1;
     return `<div class="urow ${sel ? 'sel' : ''} ${off ? 'off' : ''}" data-u="${esc(u.uid)}" ${off ? '' : 'role="button" tabindex="0"'}>
-      ${token(d.short, d.arm)}<div class="grow"><b>${esc(u.name)}</b> <span class="small dim">${esc(d.name)}</span>
-      <div class="small">${s.fit}/${d.size} fit · <b class="${s.eff < 100 ? 'warn' : ''}">${s.eff}%</b> efficacy · ${vetTag(s.vet)}${off ? ` · <span class="bad">nobody fit, ${returnText(s.soonest, sc)}</span>` : ''}</div>
+      ${token(d.short, d.arm)}<div class="grow"><b>${esc(u.name)}</b> <span class="small dim">${esc(unitKind(u.type, s.size))}</span>
+      <div class="small">${s.fit}/${s.size} fit · <b class="${s.eff < 100 ? 'warn' : ''}">${s.eff}%</b> efficacy · ${vetTag(s.vet)}${rankTxt}${off ? ` · <span class="bad">nobody fit, ${returnText(s.soonest, sc)}</span>` : ''}</div>
       ${leadTxt ? `<div class="small">${leadTxt}</div>` : ''}${envNote(u)}</div>
       ${kitSel(u)}<span class="pick">${sel ? '✓' : '+'}</span></div>`;
   };
@@ -155,6 +162,16 @@ export function renderPlanner(panel, outer) {
     if (!arms.has(a)) return list.length ? `<div class="small dim armnote">${ARMS[a]}: not used on this mission.</div>` : '';
     return `<div class="armgroup"><div class="armhead arm-${a}">${ARMS[a]}</div>${list.map(unitRow).join('') || '<div class="small dim">None aboard.</div>'}</div>`;
   }).join('');
+
+  // Task force: the cap, Auto-pick, and (main save only) saved task forces.
+  const tfs = sc.isRun ? [] : save.taskForces || [];
+  const tfHtml = `<div class="taskforce">
+    <div class="spread"><div><span class="lbl">Task force</span> <b class="${plan.units.length > cap ? 'bad' : ''}">${plan.units.length}</b><span class="dim">/${cap} units</span></div>
+      <div class="row"><button class="mini" id="tf-auto" title="The Quartermaster's pick: the strongest fit unit for every stage, then the strongest of the rest, up to the cap">Auto-pick</button>${plan.units.length ? '<button class="mini" id="tf-clear">Clear</button>' : ''}</div></div>
+    <div class="small dim">${eligible.length <= cap ? `Everything fit for this mission can go (${cap} at most on this hull).` : `${eligible.length} units could go; only ${cap} deploy at once. The rest stay aboard as your reserve. Only units that go take losses and earn experience.`}${arms.has('hero') ? ' Officers going alone are extra.' : ''}</div>
+    ${sc.isRun ? '' : `<div class="tfsaved">${tfs.map(t => `<span class="tfchip"><button class="mini" data-tfload="${esc(t.id)}" title="${esc(t.units.map(id => (U(id) || {}).name).filter(Boolean).join(', '))}">${esc(t.name)} · ${t.units.length}</button><button class="mini danger" data-tfdel="${esc(t.id)}" title="Delete">✕</button></span>`).join('')}</div>
+      <form class="row tfsave"><input id="tf-name" maxlength="28" placeholder="Save this task force as…" autocomplete="off"><button class="mini" ${plan.units.length ? '' : 'disabled'}>Save</button></form>`}
+  </div>`;
 
   // Map combat: a stance for each unit (data/mapstats.js), and who an escort follows.
   for (const key of ['stance', 'escort']) for (const k of Object.keys(plan[key])) if (!plan.units.includes(k) && !plan.solo.includes(k)) delete plan[key][k];
@@ -198,7 +215,7 @@ export function renderPlanner(panel, outer) {
     ${gambitHtml}
     <div class="stages">${stageHtml}</div>
     <div class="planner-cols">
-      <section class="card"><h3>Available forces</h3>${pool}${heroHtml}</section>
+      <section class="card"><h3>Available forces</h3>${tfHtml}${pool}${heroHtml}</section>
       <section class="card"><h3>Committed force</h3>
         <p class="small dim">${MAPMODE ? 'Each unit follows its stance once the battle starts. Order matters only for who is placed first, and who waits in reserve when the deploy zone is full.' : 'Lane order: in each stage the first units that can fight there take the lanes; the rest wait in reserve and step in when a lane empties.'}</p>
         <div class="flist">${forceList || '<div class="small dim">Click units on the left to commit them.</div>'}</div>
@@ -222,8 +239,32 @@ export function renderPlanner(panel, outer) {
   const toggleUnit = (uid) => {
     const i = plan.units.indexOf(uid);
     if (i >= 0) plan.units.splice(i, 1);
-    else { plan.units.push(uid); const l = leaderOf(save, uid); if (l) plan.solo = plan.solo.filter(x => x !== l.uid); }
+    else {
+      if (plan.units.length >= cap) { toast(`At most ${cap} units deploy at once on this hull. Take one out first.`); return; }
+      plan.units.push(uid); const l = leaderOf(save, uid); if (l) plan.solo = plan.solo.filter(x => x !== l.uid);
+    }
     redraw();
+  };
+  // Load a list of units into the task force: only those that can go now, in that order, up to the cap.
+  const setUnits = (uids) => {
+    plan.units = uids.filter(id => eligible.includes(id)).slice(0, cap);
+    for (const uid of plan.units) { const l = leaderOf(save, uid); if (l) plan.solo = plan.solo.filter(x => x !== l.uid); }
+    redraw();
+  };
+  wrap.querySelector('#tf-auto').onclick = () => setUnits(autoPick(save, m, now));
+  const clr = wrap.querySelector('#tf-clear'); if (clr) clr.onclick = () => setUnits([]);
+  wrap.querySelectorAll('[data-tfload]').forEach(b => { b.onclick = () => {
+    const t = tfs.find(x => x.id === b.dataset.tfload); if (!t) return;
+    const left = t.units.filter(id => !eligible.includes(id)).length;
+    setUnits(t.units);
+    if (left) toast(`${left} of ${t.name} cannot go on this mission (wounded, or no stage for them).`);
+  }; });
+  wrap.querySelectorAll('[data-tfdel]').forEach(b => { b.onclick = async () => { if (await ctx.run(() => G.act('deleteTaskForce', { id: b.dataset.tfdel }))) redraw(); }; });
+  const tfForm = wrap.querySelector('.tfsave');
+  if (tfForm) tfForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = wrap.querySelector('#tf-name').value;
+    if (await ctx.run(() => G.act('saveTaskForce', { name, units: plan.units }))) { toast(`Task force ${name.trim()} saved.`); redraw(); }
   };
   const toggleHero = (huid) => { const i = plan.solo.indexOf(huid); if (i >= 0) plan.solo.splice(i, 1); else plan.solo.push(huid); redraw(); };
   wrap.querySelectorAll('.urow:not(.off)').forEach(r => {
@@ -262,7 +303,7 @@ export function renderPlanner(panel, outer) {
     wrap.querySelectorAll('[data-auto]').forEach(b => { b.onclick = () => { delete plan.place[+b.dataset.auto]; plan.sel = null; redraw(); }; });
     wrap.querySelectorAll('[data-air]').forEach(sel => { sel.onchange = (e) => { const v = +e.target.value; if (v >= 0) plan.airRow[+sel.dataset.air] = v; else delete plan.airRow[+sel.dataset.air]; }; });
     // Each stage's map: where the enemy starts, and where your units will (placed by you, or automatically).
-    const entries = [...chosen.map(u => ({ uid: u.uid, type: u.type, name: u.name, alive: active(u, now), vet: 0, arm: UNIT_BY_ID[u.type].arm })), ...soloHeroes.map(h => ({ uid: h.uid, solo: h.id, name: HERO_BY_ID[h.id].name, alive: 1, vet: 0, arm: 'hero' }))];
+    const entries = [...chosen.map(u => ({ uid: u.uid, type: u.type, name: u.name, alive: active(u, now), size: sizeOf(save, u), vet: 0, arm: UNIT_BY_ID[u.type].arm })), ...soloHeroes.map(h => ({ uid: h.uid, solo: h.id, name: HERO_BY_ID[h.id].name, alive: 1, vet: 0, arm: 'hero' }))];
     const paintStage = (cv) => {
       const i = +cv.dataset.stage, st = m.stages[i], th = THEATERS[st.theater], mp = stageMap(m.id, i, st.theater);
       const force = entries.filter(f => th.arms.includes(f.arm) && heldTo(f.uid, f.arm) <= i);
@@ -274,7 +315,7 @@ export function renderPlanner(panel, outer) {
       lay.e.forEach((x) => { if (x.c < 0) return; const d = ENEMY_BY_ID[x.type]; drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'e', short: d.short, color: FACTIONS[d.faction].color, big: false, alive: x.alive, size: d.size, hp: 100, hid: !!x.hid }); });
       const at = {};
       lay.p.forEach((x) => { const f = force[x.u], def = f.solo ? { arm: 'hero' } : UNIT_BY_ID[f.type], ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null); at[x.c + ',' + x.r] = f.uid; if (ms.big) at[(x.c - 1) + ',' + x.r] = f.uid;
-        drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'p', short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[f.arm], big: !!ms.big, alive: f.alive, size: f.solo ? 1 : def.size, hp: 100, hid: false, sel: !!plan.sel && plan.sel.stage === i && plan.sel.uid === f.uid }); });
+        drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'p', short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[f.arm], big: !!ms.big, alive: f.alive, size: f.solo ? 1 : f.size || def.size, hp: 100, hid: false, sel: !!plan.sel && plan.sel.stage === i && plan.sel.uid === f.uid }); });
       cv.onclick = (ev) => {
         const box = cv.getBoundingClientRect(), t = tileAt(mt, ev.clientX - box.left, ev.clientY - box.top); if (!t) return;
         const here = at[t[0] + ',' + t[1]];
@@ -298,7 +339,8 @@ export function renderPlanner(panel, outer) {
     // the account only when it ends the run.
     G.holdCredits(sc.isRun ? (r.ended ? r.ended.credits : 0) : r.report.credits, sc.isRun ? (r.ended ? r.ended.materiel : 0) : r.report.materiel);
     plan = null;
-    showBattle(r.report, { sc, ended: r.ended || null });
+    // The save from before the mission: a promotion merges units away, and the summary names them.
+    showBattle(r.report, { sc, ended: r.ended || null, before: save.units });
     ctx.go('battle');
   };
   panel.append(wrap);

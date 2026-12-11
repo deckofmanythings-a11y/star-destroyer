@@ -10,12 +10,12 @@ import * as G from './state.js';
 import { el, esc, credits, toast, modal, closeModal } from './ui.js';
 import * as RN from '../data/run.js';
 import { HULL_BY_ID, hullIndex, berths } from '../data/hulls.js';
-import { UNIT_BY_ID } from '../data/units.js';
+import { UNIT_BY_ID, berthSize } from '../data/units.js';
 import { HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
 import { ARMS, VET_NAMES, VET_ATK, VET_ARMOR } from '../data/combat.js';
 import { DIFF_NAMES, materielFor } from '../data/economy.js';
-import { runReady, berthsUsed } from '../game/rules.js';
-import { ARM_ORDER, token, missionCard, countdown, vetTag } from './parts.js';
+import { runReady, berthsUsed, sizeOf, strOf } from '../game/rules.js';
+import { ARM_ORDER, token, missionCard, countdown, vetTag, unitKind } from './parts.js';
 import { planMission } from './planner.js';
 import { unitCard, heroCard, bindForceCards, statLine } from './forces.js';
 import { itemCard, sortItems, ownerPicker } from './gear-ui.js';
@@ -58,7 +58,7 @@ function rulesHtml() {
 function startList(hull) {
   const st = startOf(hull), n = {};
   for (const t of st.units) n[t] = (n[t] || 0) + 1;
-  return `<div class="startlist">${Object.entries(n).map(([t, c]) => `<span class="sitem">${token(UNIT_BY_ID[t].short, UNIT_BY_ID[t].arm, 'sm')} ${c > 1 ? `${c}× ` : ''}${esc(UNIT_BY_ID[t].name)}</span>`).join('')}
+  return `<div class="startlist">${Object.entries(n).map(([t, c]) => `<span class="sitem">${token(UNIT_BY_ID[t].short, UNIT_BY_ID[t].arm, 'sm')} ${c > 1 ? `${c}× ` : ''}${esc(unitKind(t, berthSize(hull, t) || UNIT_BY_ID[t].size))}</span>`).join('')}
     ${st.heroes ? `<span class="sitem">${token('HERO', 'hero', 'sm')} ${plural(st.heroes, 'officer')}</span>` : ''}</div>`;
 }
 
@@ -192,11 +192,11 @@ function spoilBody(o, r) {
   if (o.kind === 'unit') {
     const d = UNIT_BY_ID[o.type];
     return `${token(d.short, d.arm, 'xl')}<h3>${esc(d.name)}</h3><div class="row">${vetTag(o.vet)}<span class="small dim">${ARMS[d.arm]}</span></div>
-      ${statLine(d)}<p class="small dim">${esc(d.desc)}</p><p class="small">Joins the run at full strength.</p>`;
+      ${statLine(d, berthSize(r.ship.hull, d.id) || d.size)}<p class="small dim">${esc(d.desc)}</p><p class="small">Joins the run at full strength.</p>`;
   }
   if (o.kind === 'gear') return `<div class="ilist">${o.items.map(it => itemCard(it)).join('')}</div><p class="small">Both go to the run's stock.</p>`;
   if (o.kind === 'refit') {
-    const missing = r.units.reduce((n, u) => n + (UNIT_BY_ID[u.type].size - u.str) + u.out.filter(t => t > r.step).length, 0);
+    const missing = r.units.reduce((n, u) => n + Math.max(0, sizeOf(r, u) - strOf(u)) + (u.members ? u.members.filter(m => m.woundedUntil > r.step).length : u.out.filter(t => t > r.step).length), 0);
     const hurt = r.heroes.filter(h => h.woundedUntil > r.step).length;
     return `<p>Every unit back to full strength, and every wounded member and officer returns to duty at once.</p>
       <p class="small">${missing ? `${plural(missing, 'member')} back in the ranks` : 'Every unit is already whole'}${hurt ? `, ${plural(hurt, 'officer')} out of the medbay` : ''}.</p>`;
@@ -211,7 +211,7 @@ function spoilBody(o, r) {
     return `<p>Every unit in the run gains one veterancy rank: +${VET_ATK}% attack and +${VET_ARMOR} armor each.</p>
       <p class="small">${r.units.map(u => esc(u.name)).join(', ') || 'No units'}.</p>`;
   }
-  return `<p>One more platoon, squadron and armor berth, and one more orbital strike at the start of every Ground Assault.</p>
+  return `<p>One more soldier, starfighter and vehicle berth, three more units in the task force, and one more orbital strike at the start of every Ground Assault.</p>
     <p class="small dim">Room for a Fresh unit spoil later.</p>`;
 }
 

@@ -4,12 +4,12 @@
 // what a run does not allow (reinforce, dismiss, rename).
 import * as G from './state.js';
 import { el, esc, credits, toast, modal, closeModal } from './ui.js';
-import { UNITS, UNIT_BY_ID } from '../data/units.js';
+import { UNITS, UNIT_BY_ID, MEMBER_NAME_MAX, berthSize, canCarry, isNamed } from '../data/units.js';
 import { HERO_BY_ID, HERO_RARITY, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
-import { HULLS, berths, timerPct } from '../data/hulls.js';
-import { vetOf } from '../data/combat.js';
-import { leaderOf, unitById } from '../game/rules.js';
-import { ARM_ORDER, ARMS, aAn, token, pips, unitStatus, vetTag, xpProgress, countdown, returnText } from './parts.js';
+import { HULLS, HULL_BY_ID, berths } from '../data/hulls.js';
+import { vetOf, VET_NAMES } from '../data/combat.js';
+import { leaderOf, unitById, memberOf, packsFor, packPrice } from '../game/rules.js';
+import { ARM_ORDER, ARMS, aAn, token, pips, unitStatus, vetTag, xpProgress, countdown, returnText, unitKind, rankTag, rankName, memberLabel, leadBonus } from './parts.js';
 import { scopeOf } from './scope.js';
 import { slotsHtml, kitSummary, bindSlots } from './gear-ui.js';
 import { unitArt, unitArtOf, heroArt } from './art.js';
@@ -29,28 +29,55 @@ export function renderForces(panel, ctx) {
   panel.append(wrap);
 }
 
-// One unit as a card: strength, veterancy, kit, leader and what can be done with it.
+// One unit as a card: strength, veterancy, kit, leader and what can be done with it. A named unit
+// (one person per seat, docs/SCALE-PLAN.md section 3) also lists its seats; a whole unit keeps a
+// collapsed roster of names, flavor only.
 export function unitCard(u, ctx) {
   const sc = scopeOf(ctx), s = sc.save(), arm = UNIT_BY_ID[u.type].arm;
   const [k, w] = arm === 'infantry' ? ['killed', 'wounded'] : ['destroyed', 'in repair'];
-  const st = unitStatus(u, sc), d = st.def, lead = leaderOf(s, u.uid), xp = xpProgress(u.xp);
+  const st = unitStatus(u, sc), d = st.def, lead = leaderOf(s, u.uid), xp = xpProgress(st.xp);
   const canLead = s.heroes.some(h => HERO_BY_ID[h.id].leads.includes(arm));
   const store = sc.isRun ? "the run's stock" : 'the Armory';
+  const empty = st.named ? 'empty' : k;
   return `<div class="card unit" data-u="${esc(u.uid)}">${unitArtOf(u)}
     <div class="uhead">${token(d.short, d.arm, 'lg')}<div class="grow">${sc.isRun ? `<b class="uname">${esc(u.name)}</b>` : `<a href="#" class="uname" data-rename="${esc(u.uid)}" title="Rename">${esc(u.name)}</a>`}
-      <div class="small dim">${esc(d.name)}</div></div>${vetTag(st.vet)}</div>
-    <div class="bar xp" title="${xp.text}"><i style="width:${xp.pct}%"></i></div><div class="small dim">${xp.text}</div>
+      <div class="small dim">${esc(unitKind(u.type, st.size))} · ${st.str}/${st.size} ${st.named ? 'seats filled' : 'aboard'}</div></div>${vetTag(st.vet)}</div>
+    <div class="bar xp" title="${xp.text}"><i style="width:${xp.pct}%"></i></div><div class="small dim">${st.named ? `Unit XP is the average of its fit members: ${xp.text}` : xp.text}</div>
     ${pips(st.fit, st.rec, st.lost)}
-    <div class="small">${st.fit} fit${st.rec ? ` · <span class="warn">${st.rec} ${w}, ${sc.isRun ? '' : 'first '}${returnText(st.soonest, sc)}</span>` : ''}${st.lost ? ` · <span class="bad">${st.lost} ${k}</span>` : ''}</div>
-    <div class="small">Efficacy <b class="${st.eff < 100 ? 'warn' : 'good'}">${st.eff}%</b> <span class="dim">(full while no more than ${d.slack} of ${d.size} are out)</span></div>
+    <div class="small">${st.fit} fit${st.rec ? ` · <span class="warn">${st.rec} ${w}, ${sc.isRun ? '' : 'first '}${returnText(st.soonest, sc)}</span>` : ''}${st.lost ? ` · <span class="${st.named ? 'dim' : 'bad'}">${st.lost} ${empty}</span>` : ''}</div>
+    <div class="small">Efficacy <b class="${st.eff < 100 ? 'warn' : 'good'}">${st.eff}%</b> <span class="dim">(full while no more than ${st.slack} of ${st.size} are out)</span></div>
+    ${st.named ? `<div class="small ldr">${st.leader ? `Leader: ${memberLabel(st.leader)} ${rankTag(u.type, st.leader.rank)}${st.lead ? ` <b class="good">${leadBonus(st.lead)}</b>` : ' <span class="dim">(no bonus from the lowest rank)</span>'}` : '<span class="dim">Nobody fit to lead</span>'}</div>
+      ${seatsHtml(u, st, sc)}` : rosterHtml(u, sc)}
     ${slotsHtml(u)}${kitSummary(u)}
-    <div class="small">${lead ? `Leader: <b>${esc(HERO_BY_ID[lead.id].name)}</b>${lead.woundedUntil > sc.clock() ? ' <span class="warn">(wounded)</span>' : ''}` : '<span class="dim">No leader</span>'}</div>
+    <div class="small">${lead ? `Officer: <b>${esc(HERO_BY_ID[lead.id].name)}</b>${lead.woundedUntil > sc.clock() ? ' <span class="warn">(wounded)</span>' : ''}` : '<span class="dim">No officer in command</span>'}</div>
     <div class="row acts">
-      ${!sc.isRun && u.str < d.size ? `<button data-reinf="${esc(u.uid)}" title="Replacements report at once, fit for duty. Green recruits dilute the unit's experience">Reinforce · ${credits(G.reinforceCost(u))} cr</button>` : ''}
-      ${canLead ? `<button data-lead="${esc(u.uid)}">${lead ? 'Change leader' : 'Assign leader'}</button>` : ''}
+      ${!sc.isRun && !st.named && st.str < st.size ? `<button data-reinf="${esc(u.uid)}" title="Replacements report at once, fit for duty. Green recruits dilute the unit's experience">Reinforce · ${credits(G.reinforceCost(u))} cr</button>` : ''}
+      ${canLead ? `<button data-lead="${esc(u.uid)}">${lead ? 'Change officer' : 'Assign officer'}</button>` : ''}
       <button data-auto="${esc(u.uid)}" title="Fill each slot with the best item in ${store} (never swaps environment kits)">Auto-equip</button>
-      ${sc.isRun ? '' : `<button class="danger" data-dismiss="${esc(u.uid)}">Dismiss</button>`}
+      ${sc.isRun ? '' : `<button class="danger" data-dismiss="${esc(u.uid)}">Dismiss ${st.named ? 'all' : ''}</button>`}
     </div></div>`;
+}
+
+// A named unit's seats, filled and empty: designation, name, rank, XP level, status, and (on the main
+// save) rename and dismiss.
+function seatsHtml(u, st, sc) {
+  const now = sc.clock(), ld = st.leader;
+  const rows = u.members.slice().sort((a, b) => b.rank - a.rank || b.xp - a.xp).map(m => {
+    const hurt = m.woundedUntil > now, v = vetOf(m.xp);
+    const status = hurt ? `<span class="warn">${UNIT_BY_ID[u.type].arm === 'infantry' ? 'Wounded' : 'In repair'}, ${sc.isRun ? returnText(m.woundedUntil, sc) : `back in ${countdown(m.woundedUntil, true)}`}</span>` : ld && ld.id === m.id ? '<span class="good">★ Leads</span>' : '<span class="dim">Fit</span>';
+    return `<li class="seat ${hurt ? 'hurt' : ''}"><div class="grow">${memberLabel(m)}<div class="small">${rankTag(u.type, m.rank)} · ${vetTag(v)} · ${status}</div></div>
+      ${sc.isRun ? '' : `<button class="mini" data-mren="${esc(u.uid)}|${esc(m.id)}" title="Rename">✎</button><button class="mini danger" data-mdis="${esc(u.uid)}|${esc(m.id)}" title="Dismiss">✕</button>`}</li>`;
+  });
+  for (let n = u.members.length; n < st.size; n++) rows.push(`<li class="seat open"><span class="dim small">Empty seat</span>${sc.isRun ? '' : ' <a href="#requisition" class="small">Requisition</a>'}</li>`);
+  return `<ul class="plain seats">${rows.join('')}</ul>`;
+}
+
+// A whole unit's names, collapsed: flavor only. Losses strike names off, reinforcements add new ones.
+function rosterHtml(u, sc) {
+  const list = u.roster || [];
+  if (!list.length) return '';
+  return `<details class="namelist"><summary class="small">Roster · ${list.length} name${list.length === 1 ? '' : 's'}</summary>
+    <ul class="plain">${list.map(m => `<li class="small">${memberLabel(m)}${sc.isRun ? '' : ` <a href="#" class="small" data-mren="${esc(u.uid)}|${esc(m.id)}" title="Name them">✎</a>`}</li>`).join('')}</ul></details>`;
 }
 
 // Wire the buttons unitCard() and heroCard() draw.
@@ -60,6 +87,9 @@ export function bindForceCards(root, ctx) {
   root.querySelectorAll('[data-dismiss]').forEach(b => { b.onclick = () => confirmDismiss(ctx, unit(b.dataset.dismiss)); });
   root.querySelectorAll('[data-rename]').forEach(a => { a.onclick = (e) => { e.preventDefault(); renameUnit(ctx, unit(a.dataset.rename)); }; });
   root.querySelectorAll('[data-lead]').forEach(b => { b.onclick = () => pickLeader(ctx, unit(b.dataset.lead)); });
+  const member = (v) => { const [uid, id] = v.split('|'), u = unit(uid); return [u, u && memberOf(u, id)]; };
+  root.querySelectorAll('[data-mren]').forEach(b => { b.onclick = (e) => { e.preventDefault(); const [u, m] = member(b.dataset.mren); if (m) renameMember(ctx, u, m); }; });
+  root.querySelectorAll('[data-mdis]').forEach(b => { b.onclick = () => { const [u, m] = member(b.dataset.mdis); if (m) confirmDismissMember(ctx, u, m); }; });
   root.querySelectorAll('[data-relieve]').forEach(b => { b.onclick = async () => { if (await ctx.run(() => G.act(sc.act.assignHero, { hero: b.dataset.relieve, unit: null }))) ctx.render(); }; });
   root.querySelectorAll('[data-assign]').forEach(b => { b.onclick = () => assignFor(ctx, sc.save().heroes.find(h => h.uid === b.dataset.assign)); });
   bindSlots(root, ctx);
@@ -69,33 +99,46 @@ function armTab(body, ctx, arm, used, cap) {
   const s = G.state();
   const list = s.units.filter(u => UNIT_BY_ID[u.type].arm === arm);
   const cardOf = (u) => unitCard(u, ctx);
-  const t = G.tier();
-  const rec = UNITS.filter(d => d.arm === arm && d.buy).map(d => {
-    const why = d.tier > t ? `Needs ${aAn(HULLS[d.tier].name)}` : used[arm] >= cap[arm] ? 'No free berth' : G.shownCredits() < d.cost ? 'Not enough credits' : '';
-    return `<div class="card rec ${why ? 'off' : ''}">${unitArt(d.id)}<div class="uhead">${token(d.short, d.arm, 'lg')}<div class="grow"><b>${esc(d.name)}</b><div class="small dim">${esc(d.desc)}</div></div></div>
-      ${statLine(d)}
-      <div class="spread"><span><b>${credits(d.cost)}</b> cr</span><button class="primary" data-recruit="${d.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Recruit'}</button></div></div>`;
-  }).join('');
+  const t = G.tier(), hull = HULL_BY_ID[s.ship.hull], named = isNamed(s.ship.hull, arm);
+  let recHtml;
+  if (named) {
+    const p = packsFor(s).find(x => x.arm === arm && x.level === 'named');
+    recHtml = `<p class="small">On ${esc(aAn(hull.short))} new ${ARM_PEOPLE[arm]} come one at a time${p ? `, through <b>${esc(p.name)}</b> in Requisition (${credits(packPrice(s, p))} cr each)` : ''}. A recruit takes an empty seat in a unit of their type, or a free berth.</p>
+      <div class="row"><button class="primary" data-go="requisition">Requisition</button></div>`;
+  } else {
+    const rec = UNITS.filter(d => d.arm === arm && d.buy).map(d => {
+      const size = berthSize(s.ship.hull, d.id), cost = G.recruitCost(d.id);
+      const why = d.tier > t ? `Needs ${aAn(HULLS[d.tier].name)}` : !canCarry(s.ship.hull, d.id) ? 'This hull cannot carry it' : used[arm] >= cap[arm] ? 'No free berth' : G.shownCredits() < cost ? 'Not enough credits' : '';
+      return `<div class="card rec ${why ? 'off' : ''}">${unitArt(d.id)}<div class="uhead">${token(d.short, d.arm, 'lg')}<div class="grow"><b>${esc(unitKind(d.id, size || d.size))}</b><div class="small dim">${esc(d.desc)}</div></div></div>
+        ${statLine(d, size || d.size)}
+        <div class="spread"><span><b>${credits(cost)}</b> cr</span><button class="primary" data-recruit="${d.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Recruit'}</button></div></div>`;
+    }).join('');
+    recHtml = `<div class="grid">${rec || '<p class="dim">Nothing to recruit directly.</p>'}</div>
+      <p class="small dim">Other types come only from Requisition.</p>`;
+  }
 
   body.append(el(`<div>
     <div class="spread head"><h2>${ARMS[arm]}</h2><span class="lbl">Berths ${used[arm]}/${cap[arm]}</span></div>
     ${list.length ? '' : '<p class="dim">None aboard.</p>'}
     <div class="grid">${list.map(cardOf).join('')}</div>
-    <p class="small dim">Reinforcing fills every empty place at once with fresh replacements, fit for duty straight away. Green recruits dilute the unit's experience. The wounded still have to recover.</p>
+    <p class="small dim">${named ? `Every member is a person with a designation, a rank and their own experience. The highest-ranked fit member leads the unit and gives it a bonus; if a leader is killed, the best survivor is promoted in the field. Dismissing a member frees the seat; there is no refund.`
+      : "Reinforcing fills every empty place at once with fresh replacements, fit for duty straight away. Green recruits dilute the unit's experience. The wounded still have to recover."}</p>
     <h2 class="sect">Recruit</h2>
-    ${cap[arm] === 0 ? '<p class="small dim">This hull has no berths for that arm. Upgrade the flagship, or win a bigger ship.</p>' : ''}
-    <div class="grid">${rec || '<p class="dim">Nothing to recruit directly.</p>'}</div>
-    <p class="small dim">Other types come only from Requisition.</p></div>`));
+    ${cap[arm] === 0 ? '<p class="small dim">This hull has no berths for that arm yet. Upgrade the flagship, or win a bigger ship.</p>' : ''}
+    ${recHtml}</div>`));
 
+  body.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => ctx.go(b.dataset.go); });
   body.querySelectorAll('[data-recruit]').forEach(b => { b.onclick = async () => { const r = await ctx.run(() => G.act('recruit', { type: b.dataset.recruit })); if (r) { toast(`${r.unit ? r.unit.name : 'A new unit'} reports aboard.`); ctx.render(); } }; });
   bindForceCards(body, ctx);
 }
+const ARM_PEOPLE = { infantry: 'soldiers', fighter: 'pilots and their fighters', armor: 'vehicles and their crews' };
 
-export const statLine = (d) => `<div class="statline"><span><b>${d.size}</b>members</span><span><b>${d.mhp}</b>hp each</span><span><b>${d.atk}</b>attack</span><span><b>${d.armor}</b>armor</span><span><b>${d.spd}</b>speed</span></div>
+// size: members of one berth on the hull in question (the type's own size if left out).
+export const statLine = (d, size = d.size) => `<div class="statline"><span><b>${size}</b>${size === 1 ? 'member' : 'members'}</span><span><b>${d.mhp}</b>hp each</span><span><b>${d.atk}</b>attack</span><span><b>${d.armor}</b>armor</span><span><b>${d.spd}</b>speed</span></div>
   ${d.vs ? `<div class="small dim">${Object.entries(d.vs).map(([a, p]) => `${p}% vs ${a}`).join(' · ')}</div>` : ''}${d.support ? `<div class="small dim">Air strike at ${d.support}% of attack</div>` : ''}`;
 
 function confirmDismiss(ctx, u) {
-  const box = el(`<div class="box"><h3>Dismiss ${esc(u.name)}?</h3><p>The unit is struck off the roll and its berth is freed. Its experience is lost; its equipment goes back to the Armory. Sector Command refunds <b>${credits(G.dismissRefund(u))} cr</b>.</p>
+  const box = el(`<div class="box"><h3>Dismiss ${esc(u.name)}?</h3><p>The unit is struck off the roll and its berth is freed. Its experience is lost; its equipment goes back to the Armory. ${u.members ? `All ${u.members.length} of its people go, with no refund.` : `Sector Command refunds <b>${credits(G.dismissRefund(u))} cr</b>.`}</p>
     <div class="row"><button class="primary danger" id="y">Dismiss</button><button id="n">Keep</button></div></div>`);
   box.querySelector('#n').onclick = closeModal;
   box.querySelector('#y').onclick = async () => { closeModal(); if (await ctx.run(() => G.act('dismiss', { unit: u.uid }))) { toast(`${u.name} dismissed.`); ctx.render(); } };
@@ -113,6 +156,31 @@ function renameUnit(ctx, u) {
   };
   modal(box);
   box.querySelector('#nm').select();
+}
+
+// Name one member (or a name on a whole unit's roster). The designation stays; an empty name clears it.
+function renameMember(ctx, u, m) {
+  const box = el(`<div class="box"><h3>Name ${esc(m.id)}</h3><p class="small dim">The designation stays. Leave it empty to clear the name.</p>
+    <form><input id="nm" maxlength="${MEMBER_NAME_MAX}" value="${esc(m.name || '')}" style="width:100%" autocomplete="off">
+    <div class="row" style="margin-top:10px"><button class="primary">Save</button><button type="button" id="n">Cancel</button></div><div class="small bad" id="err"></div></form></div>`);
+  box.querySelector('#n').onclick = closeModal;
+  box.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await G.act('renameMember', { unit: u.uid, member: m.id, name: box.querySelector('#nm').value }); closeModal(); ctx.render(); }
+    catch (er) { box.querySelector('#err').textContent = er.message; }
+  };
+  modal(box);
+  box.querySelector('#nm').select();
+}
+
+function confirmDismissMember(ctx, u, m) {
+  const last = u.members.length === 1;
+  const box = el(`<div class="box"><h3>Dismiss ${esc(m.id)}${m.name ? ` “${esc(m.name)}”` : ''}?</h3>
+    <p>${esc(rankName(u.type, m.rank))}, ${VET_NAMES[vetOf(m.xp)]}, of ${esc(u.name)}. They leave the service and their seat is freed. There is no refund, and this cannot be undone.${last ? ` <b class="warn">They are the last of ${esc(u.name)}: the unit goes with them, its berth is freed and its equipment returns to the Armory.</b>` : ''}</p>
+    <div class="row"><button class="primary danger" id="y">Dismiss</button><button id="n">Keep</button></div></div>`);
+  box.querySelector('#n').onclick = closeModal;
+  box.querySelector('#y').onclick = async () => { closeModal(); if (await ctx.run(() => G.act('dismissMember', { unit: u.uid, member: m.id }))) { toast(`${m.id} dismissed.`); ctx.render(); } };
+  modal(box);
 }
 
 export function pickLeader(ctx, u) {

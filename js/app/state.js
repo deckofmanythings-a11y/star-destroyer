@@ -39,7 +39,8 @@ let refreshing = false, lastRefresh = 0;
 export async function refreshIfDue() {
   if (!S || refreshing || Date.now() - lastRefresh < 5000) return false;
   const t = now();
-  const due = t >= S.board.until || S.units.some(u => u.out.some(x => x <= t));
+  // A whole unit's returns are applied by the server; a named member is simply fit once woundedUntil passes.
+  const due = t >= S.board.until || S.units.some(u => u.out && u.out.some(x => x <= t));
   if (!due) return false;
   refreshing = true; lastRefresh = Date.now();
   try { await act('me'); return true; } catch { return false; } finally { refreshing = false; }
@@ -59,7 +60,9 @@ export const leaderOf = (uid) => R.leaderOf(S, uid);
 export const tier = () => R.tier(S);
 export const berthsUsed = () => R.berthsUsed(S);
 export const freeBerth = (arm) => R.freeBerth(S, arm);
-export const reinforceCost = R.reinforceCost;
+export const reinforceCost = (u) => R.reinforceCost(S, u);
 export const dismissRefund = R.dismissRefund;
 export const canRecruit = (type) => R.canRecruit(S, type);
+export const recruitCost = (type) => R.recruitCost(S, type);
+export const sizeOf = (u) => R.sizeOf(S, u);
 export const nextHull = () => R.nextHull(S);
