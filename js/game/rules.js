@@ -27,7 +27,7 @@ import { createRng, randomSeed, hashString } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
 import { stageMap } from '../data/maps.js';
-import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT } from '../data/mapstats.js';
+import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT, foeScaleAt } from '../data/mapstats.js';
 import { aftermath } from '../engine/aftermath.js';
 import { judge, repair, gambitForMap } from './gambits.js';
 import * as OR from '../data/orders.js';
@@ -35,7 +35,7 @@ import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
 import { UNITS, UNIT_BY_ID, NAMES, BERTH_SEATS, berthSize, canCarry, isNamed, RANK_WEIGHTS, MEMBER_NAME_MAX } from '../data/units.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
-import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed, deployCap } from '../data/hulls.js';
+import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed, deployCap, DEPLOY_CAP, baseBerths, maxBerths } from '../data/hulls.js';
 import { THEATERS, RETREAT, VET_XP, VET_ATK, vetOf } from '../data/combat.js';
 import { ARCS, ARC_BY_ID, envOf } from '../data/missions.js';
 import { GEAR_SLOTS, RARITIES, RARITY_BY_ID, RARITY_ORDER, ITEMS, ITEM_BY_ID, AFFIXES, gearMods, itemName, itemScore } from '../data/gear.js';
@@ -74,7 +74,7 @@ export const freeBerth = (g, arm) => berthsUsed(g)[arm] < berths(g.ship)[arm];
 // Whole units only: a named unit's empty seats are filled by requisition, and its members go for nothing.
 export const reinforceCost = (g, u) => {
   const d = UNIT_BY_ID[u.type];
-  return u.members ? 0 : Math.max(0, sizeOf(g, u) - u.str) * Math.ceil((d.cost * E.REINFORCE_COST_PCT) / 100 / d.size);
+  return u.members ? 0 : Math.max(0, sizeOf(g, u) - u.str) * Math.ceil((d.cost * E.REINFORCE_COST_PCT * (E.REINFORCE_HULL_PCT[tier(g)] || 100)) / 10000 / d.size);
 };
 export const dismissRefund = (u) => {
   const d = UNIT_BY_ID[u.type];
@@ -113,6 +113,23 @@ export const packsFor = (g) => E.PACKS.filter(p => !p.level || (p.level === 'nam
 export const packHeads = (hull, arm) => BERTH_SEATS[E.PACK_HEADS[arm]][hullIndex(hull)];
 export const packPrice = (g, p) => (p.price !== undefined ? p.price : p.level === 'named' ? p.head : p.head * packHeads(g.ship.hull, p.arm));
 export const nextHull = (g) => HULLS[tier(g) + 1] || null;
+// What the ship could put on the map, per theater, as % of the way from its hull with nothing upgraded (0) to fully
+// upgraded (100): the task force its berths could deploy, berths x berth size (a Ground Assault weighs soldiers and
+// vehicles by price per head, the dearer first), clamped by the deployment cap. From the ship alone, so leaving units aboard or empty
+// seats do not make the enemy smaller. Deep Strike's extra berths count up to 100.
+const FIELD_VALUE = { soldier: 16, tank: 100 };
+export function fieldPct(ship) {
+  const t = hullIndex(ship.hull), seat = (row) => BERTH_SEATS[row][t], I = seat('soldier') * FIELD_VALUE.soldier, A = seat('tank') * FIELD_VALUE.tank;
+  const reach = (b, cap) => {
+    const [hv, hn, lv, ln] = A >= I ? [A, b.armor, I, b.infantry] : [I, b.infantry, A, b.armor], top = Math.min(hn, cap);   // the dearer berths go first
+    return { space: Math.min(b.fighter, cap) * seat('tie'), ground: top * hv + Math.min(ln, cap - top) * lv, objective: Math.min(b.infantry, cap) * I };
+  };
+  const lo = reach(baseBerths(ship.hull), DEPLOY_CAP[t]), hi = reach(maxBerths(ship.hull), DEPLOY_CAP[t]), now = reach(berths(ship), deployCap(ship)), out = {};
+  for (const k of Object.keys(lo)) out[k] = hi[k] > lo[k] ? Math.max(0, Math.min(100, Math.round((100 * (now[k] - lo[k])) / (hi[k] - lo[k])))) : 100;
+  return out;
+}
+// The enemy strength (% of data/mapstats.js MAP_FOE_PCT) a mission dealt to this ship gets, per theater: mission.scale.
+export const foeScale = (ship) => { const p = fieldPct(ship), t = hullIndex(ship.hull); return { space: foeScaleAt(t, 'space', p.space), ground: foeScaleAt(t, 'ground', p.ground), objective: foeScaleAt(t, 'objective', p.objective) }; };
 // Gear. An owner is a unit or a hero; its arm decides what it can be issued.
 export const kitOf = (owner) => GEAR_SLOTS.map(s => owner.gear && owner.gear[s]).filter(Boolean);
 export const ownerByUid = (g, uid) => unitById(g, uid) || heroByUid(g, uid) || null;
@@ -196,7 +213,7 @@ function addMission(g, list, m, extra = {}) {
 function dealBoard(g, now) {
   g.board = { until: now + E.BOARD_MS, offers: [] };
   const n = boardSize(g.ship);
-  for (let i = 0; i < n; i++) addMission(g, g.board.offers, genMission(randomSeed(), { tier: tier(g), heroes: g.heroes.length > 0, gambit: true }));
+  for (let i = 0; i < n; i++) addMission(g, g.board.offers, genMission(randomSeed(), { tier: tier(g), heroes: g.heroes.length > 0, gambit: true, scale: foeScale(g.ship) }));
 }
 
 export function newGame(now, shipName) {
@@ -227,7 +244,7 @@ export function upkeep(g, now) {
   if (!g.needShipName && allTracksMaxed(g.ship) && nextHull(g) && !g.cards.some(c => c.kind === 'proving')) {
     const next = nextHull(g), t = tier(g);
     addMission(g, g.cards, genMission(randomSeed(), {
-      tier: t, heroes: true, diff: E.PROVING_DIFF, tpl: t === 0 ? 'hideout' : t === 1 ? 'assault' : 'subjugate',
+      tier: t, heroes: true, diff: E.PROVING_DIFF, tpl: t === 0 ? 'hideout' : t === 1 ? 'assault' : 'subjugate', scale: foeScale(g.ship),
       budgetPct: E.PROVING_BUDGET_PCT[t] || 100, rewardPct: Math.floor(20000 / (E.PROVING_BUDGET_PCT[t] || 100)),
       name: `Proving Action: ${next.short}`, text: `Sector Command is watching. Win this and the ${next.name} is yours.`,
     }), { kind: 'proving' });
@@ -406,12 +423,12 @@ export function newOrders(g, now) {
 }
 
 function specialCard(g) {
-  const m = genMission(randomSeed(), { tier: tier(g), heroes: g.heroes.length > 0, rewardPct: E.CARD_REWARD_PCT, gambit: true });
+  const m = genMission(randomSeed(), { tier: tier(g), heroes: g.heroes.length > 0, rewardPct: E.CARD_REWARD_PCT, gambit: true, scale: foeScale(g.ship) });
   return addMission(g, g.cards, m, { kind: 'special' });
 }
 function arcCard(g, arcId, step) {
   const arc = ARC_BY_ID[arcId], c = arc.chapters[step];
-  const m = genMission(randomSeed(), { tier: tier(g), heroes: true, tpl: c.tpl, faction: arc.faction, diff: c.diff, planet: c.planet, name: c.name, text: c.text, rewardPct: 150, gambit: g.heroes.length > 0 || c.tpl !== 'covert' });
+  const m = genMission(randomSeed(), { tier: tier(g), heroes: true, tpl: c.tpl, faction: arc.faction, diff: c.diff, planet: c.planet, name: c.name, text: c.text, rewardPct: 150, gambit: g.heroes.length > 0 || c.tpl !== 'covert', scale: foeScale(g.ship) });
   g.arcs[arcId] = { step, done: false };
   return addMission(g, g.cards, m, { kind: 'arc', arc: arcId, step });
 }
@@ -584,7 +601,7 @@ export function runMission(g, plan, now, opts = {}) {
     }
     mapPlan = {
       place: offer.stages.map((_, i) => { const src = plan.place && plan.place[i], o = {}; if (src && typeof src === 'object') for (const f of force) { const w = src[f.uid]; if (Array.isArray(w)) o[f.uid] = [w[0] | 0, w[1] | 0]; } return o; }),
-      foePct: offer.stages.map(s => Math.floor((foePct(tier(g), s.theater, offer.diff) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100)) / 100)),
+      foePct: offer.stages.map(s => Math.floor((foePct(tier(g), s.theater, offer.diff) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000)),
       airRow: offer.stages.map((_, i) => { const r = plan.airRow && plan.airRow[i]; return Number.isInteger(r) ? r : -1; }),
     };
   }
@@ -828,7 +845,7 @@ export function deleteTaskForce(g, id) {
 const runTier = (r) => hullIndex(r.ship.hull);
 function runOffers(r) {
   const t = runTier(r), step = r.step, final = step === r.length - 1;
-  const base = { tier: t, heroes: r.heroes.length > 0, diff: RN.RUN_DIFF[step], budgetPct: RN.RUN_BUDGET_PCT[Math.min(t, RN.RUN_BUDGET_PCT.length - 1)][step] };
+  const base = { tier: t, heroes: r.heroes.length > 0, diff: RN.RUN_DIFF[step], budgetPct: RN.RUN_BUDGET_PCT[Math.min(t, RN.RUN_BUDGET_PCT.length - 1)][step], scale: foeScale(r.ship) };
   r.board = { until: Number.MAX_SAFE_INTEGER, offers: [] };
   if (final) {
     addMission(r, r.board.offers, genMission(randomSeed(), { ...base, tpl: RN.RUN_FINAL_TPL[t], name: 'Final Objective', text: 'Everything the run was for. There is no falling back from here.' }), { kind: 'final' });

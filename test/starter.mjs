@@ -8,9 +8,9 @@ const N = +process.argv[2] || 400;
 for (let diff = 1; diff <= 5; diff++) {
   const by = {}, all = { n: 0, w: 0, dead: 0, cr: 0 };
   for (let s = 1; s <= N; s++) {
-    const m = genMission(s * 104729 + diff, { tier: 0, heroes: false, diff });
-    if (m.stages.some(x => x.theater === 'covert')) continue;
     const now = 1_800_000_000_000, g = R.newGame(now, 'Starter');
+    const m = genMission(s * 104729 + diff, { tier: 0, heroes: false, diff, scale: R.foeScale(g.ship) });
+    if (m.stages.some(x => x.theater === 'covert')) continue;
     g.board.offers.push({ id: 'x', ...m });
     const r = R.runMission(g, { mission: 'x', units: R.autoPick(g, g.board.offers.find(o => o.id === 'x'), now), solo: [], retreat: 'never' }, now);
     const dead = r.report.losses.reduce((n, l) => n + l.dead, 0), w = r.battle.result === 'win';

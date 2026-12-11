@@ -126,7 +126,7 @@ export function renderCodex(panel) {
 
     <h2>Timers</h2>
     ${table(['What', 'Time (before Medbay)'], [...Object.entries(E.RECOVER_MS).map(([a, ms]) => [`${ARMS[a]} recovering`, min(ms)]), ['Mission board redeal', min(E.BOARD_MS)]])}
-    <p>Each Medbay level makes recovery ${MEDBAY_PCT}% faster (down to 36% of the time). A named member's wound has its own timer. Reinforcing (whole units only) costs ${E.REINFORCE_COST_PCT}% of a member's share of the unit's price per missing member. Replacements report at once and are fit for duty; they are green and dilute the unit's experience.</p>
+    <p>Each Medbay level makes recovery ${MEDBAY_PCT}% faster (down to 36% of the time). A named member's wound has its own timer. Reinforcing (whole units only) costs ${E.REINFORCE_COST_PCT}% of a member's share of the unit's price per missing member. On an Imperial or Executor it costs ${E.REINFORCE_HULL_PCT[3]}% of that. Replacements report at once and are fit for duty; they are green and dilute the unit's experience.</p>
     <h2>Battle orders</h2>
     <p>Set on the deploy screen, for that mission only. The first choice in each list is the default and changes nothing.</p>
     <h3>Doctrine</h3><ul>${OR.DOCTRINES.map(d => `<li><b>${esc(d.name)}</b>: ${esc(mapDesc(d))}</li>`).join('')}</ul>

@@ -25,8 +25,9 @@ function fresh(t, full, seed = 1) {
 }
 function cell(t, full, diff, kind) {
   let n = 0, won = 0, dead = 0, sent = 0, pay = 0, seed = 1000 * (t + 1) + diff * 77;
+  const scale = R.foeScale(fresh(t, full).g.ship);     // the enemy strength a board dealt to this ship gets
   for (let tries = 0; n < N && tries < N * 40; tries++) {
-    const m = genMission(seed++, { tier: t, heroes: false, diff });
+    const m = genMission(seed++, { tier: t, heroes: false, diff, scale });
     const th = m.stages.map(s => s.theater);
     if (th.includes('covert')) continue;
     const spaceOnly = th.every(x => x === 'space');
@@ -47,7 +48,7 @@ function proving(t, vet) {
   for (let k = 0; k < N; k++) {
     const { g, now } = fresh(t, 1, k + 1);
     for (const u of g.units) { if (u.members) for (const m of u.members) m.xp = VET_XP[vet]; else u.xp = VET_XP[vet]; }
-    const m = genMission(90000 + t * 1000 + k, { tier: t, heroes: true, diff: PROVING_DIFF, tpl: t === 0 ? 'hideout' : t === 1 ? 'assault' : 'subjugate', budgetPct: PROVING_BUDGET_PCT[t] || 100 });
+    const m = genMission(90000 + t * 1000 + k, { tier: t, heroes: true, diff: PROVING_DIFF, tpl: t === 0 ? 'hideout' : t === 1 ? 'assault' : 'subjugate', budgetPct: PROVING_BUDGET_PCT[t] || 100, scale: R.foeScale(g.ship) });
     g.board.offers.push({ id: 'x', ...m, kind: 'proving' });
     const r = R.runMission(g, { mission: 'x', units: R.autoPick(g, g.board.offers.find(o => o.id === 'x'), now), solo: [], retreat: 'never' }, now);
     won += r.battle.result === 'win'; dead += r.report.losses.reduce((a, l) => a + l.dead, 0); sent += r.input.force.reduce((a, f) => a + f.alive, 0);

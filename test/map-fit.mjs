@@ -21,8 +21,8 @@ function fresh(t) {
 export function winRate(t, theater, diff = 3, n = N) {
   let won = 0;
   for (let k = 0; k < n; k++) {
-    const m = genMission(7000 * (t + 1) + k * 13 + diff, { tier: t, heroes: false, diff, tpl: TPL[theater] });
     const { g, now } = fresh(t);
+    const m = genMission(7000 * (t + 1) + k * 13 + diff, { tier: t, heroes: false, diff, tpl: TPL[theater], scale: R.foeScale(g.ship) });
     g.board.offers.push({ id: 'x', ...m });
     won += R.runMission(g, { mission: 'x', units: R.autoPick(g, g.board.offers.find(o => o.id === 'x'), now), solo: [], retreat: 'never' }, now, { map: true }).battle.result === 'win';
   }

@@ -30,19 +30,28 @@ export const MAP_DMG_PCT = 30;
 // test/map-fit.mjs so that a ship with nothing upgraded, on the default plan, wins about 3 in 4
 // single-stage missions of each kind at difficulty 3.
 // Refitted for 0.9.0 (berths and sizes by hull, task forces) with test/tier-sim.mjs, so that win and loss rates per
-// hull and difficulty stay close to 0.8's, weighing a fresh ship early in each hull above a fully upgraded one.
-export const MAP_FOE_PCT = { space: [63, 68, 93, 84, 230], ground: [42, 21, 44, 225, 124], objective: [34, 51, 85, 82, 108] };
+// hull, difficulty and upgrade level stay close to 0.8's. This is the strength against a fully upgraded ship; a ship
+// with less to field meets less (MAP_FOE_BARE below).
+export const MAP_FOE_PCT = { space: [62, 70, 91, 270, 340], ground: [42, 81, 68, 245, 92], objective: [34, 51, 89, 74, 108] };
 // A Ground Assault against a flagship that carries armor needs more enemy on the field, not just a
 // tougher one: the stage's enemy list is repeated up to this % of its size (extra units that do not
 // fit in the enemy's deploy zone come on as reserves).
 // Deep Strike on the map: enemy strength by the run ship's hull, on top of the table above (fitted with test/run-sim.mjs).
-export const MAP_RUN_PCT = [104, 72, 84, 66];             // refitted for 0.9.0 to the finish rates before it
+export const MAP_RUN_PCT = [105, 72, 79, 89];             // refitted for 0.9.0 to the finish rates before it
 export const MAP_FOE_COUNT_PCT = { ground: [100, 100, 150, 224, 450] };
 export function mapEnemies(enemies, tier, theater) {
   const pct = (MAP_FOE_COUNT_PCT[theater] || [])[tier] || 100, want = Math.round((enemies.length * pct) / 100), out = enemies.slice();
   for (let k = 0; out.length < want; k++) out.push({ ...enemies[k % enemies.length] });
   return out;
 }
+// Enemy strength by what the ship could field (0.9.0): rules.js fieldPct gives, per theater, how far the task force
+// this ship could deploy is from the hull with nothing upgraded (0) to fully upgraded (100). The enemy has this % of
+// the strength above at no upgrades, rising in a straight line to all of it. Set when the mission is dealt (its scale).
+export const MAP_FOE_BARE = { space: [100, 100, 116, 30, 67], ground: [120, 100, 94, 61, 174], objective: [100, 84, 60, 121, 128] };
+export const foeScaleAt = (tier, theater, p) => {
+  const b = (MAP_FOE_BARE[theater] || [])[tier], lo = b === undefined ? 100 : b, q = Math.max(0, Math.min(100, p | 0));
+  return Math.floor(lo + ((100 - lo) * q) / 100);
+};
 // On top of that, by difficulty 0..5: the hardest missions bring more enemy units, which a full force
 // on a map handles better than it did in lanes.
 export const MAP_DIFF_PCT = [100, 100, 100, 100, 108, 106];

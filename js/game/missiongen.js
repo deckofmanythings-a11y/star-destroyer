@@ -1,5 +1,6 @@
 // Builds a mission (an offer on the board, or a card in your hand) from a seed.
-// genMission(seed, { tier, heroes, tpl?, faction?, diff?, planet?, name?, text?, rewardPct?, budgetPct?, gambit? })   budgetPct scales the enemy (Deep Strike)
+// genMission(seed, { tier, heroes, tpl?, faction?, diff?, planet?, name?, text?, rewardPct?, budgetPct?, gambit?, scale? })   budgetPct scales the enemy (Deep Strike)
+//   scale: { space, ground, objective } enemy strength % on the map for the ship it is dealt to (rules.js foeScale); kept on the mission
 import { createRng } from '../engine/rng.js';
 import { ENEMIES } from '../data/enemies.js';
 import { TEMPLATES, TEMPLATE_BY_ID, PLANETS, envOf } from '../data/missions.js';
@@ -67,6 +68,7 @@ export function genMission(seed, o) {
     credits: Math.max(20, Math.floor((pay * REWARD_PCT[diff] * rewardPct) / 10000)),
     xp: Math.max(5, Math.floor((pay * XP_PCT) / 100)),
   };
+  if (o.scale) m.scale = { ...o.scale };
   if (o.gambit) { const gb = rollGambit(rng, m, { heroes: o.heroes, armor: tier >= 1 }); if (gb) m.gambit = gb; }   // rolled last: the mission itself is the same with or without
   return m;
 }

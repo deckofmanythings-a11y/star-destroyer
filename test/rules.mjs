@@ -253,7 +253,7 @@ const until = g.board.until; R.upkeep(g, until + 1); ok(g.board.until === until 
   R.reinforce(g, u.uid, now);
   assert.equal(R.active(u, now), 10, 'replacements are fit for duty at once');
   assert.equal(u.out.length, 0); assert.equal(u.roster.length, 10, 'replacements join the roster');
-  assert.equal(c1 - g.credits, 7 * Math.ceil((UNIT_BY_ID.stormtrooper.cost * E.REINFORCE_COST_PCT) / 100 / 10));
+  assert.equal(c1 - g.credits, 7 * Math.ceil((UNIT_BY_ID.stormtrooper.cost * E.REINFORCE_COST_PCT * E.REINFORCE_HULL_PCT[3]) / 10000 / 10));
   g.credits = 10_000_000; g.materiel = 0;
   assert.throws(() => R.upgrade(g, 'barracks'), /materiel/);
   g.materiel = trackCost(g.ship.hull, 0);

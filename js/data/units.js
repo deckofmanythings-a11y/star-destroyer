@@ -1,5 +1,5 @@
 // Imperial units. One card = one unit.
-//   arm    infantry (platoon) | fighter (squadron) | armor (walker group)
+//   arm    infantry (squad) | fighter (element to wing) | armor (vehicle, lance or section)
 //   size   members of a standard unit; slack = members that can be out with no loss of efficacy.
 //          On a ship the berth decides (0.9.0): berthSize(hull, type) below, with the slack scaled to it.
 //   berth  which row of BERTH_SEATS sets its size on each hull; tag = designation prefix of its members
@@ -10,15 +10,15 @@
 import { hullIndex } from './hulls.js';
 
 export const UNITS = [
-  { id: 'navy_trooper', name: 'Navy Trooper Platoon', short: 'NAVY', arm: 'infantry', berth: 'soldier', tag: 'NT', size: 10, slack: 2, mhp: 7, atk: 20, armor: 0, spd: 5, tier: 0, buy: true, cost: 90,
+  { id: 'navy_trooper', name: 'Navy Trooper Squad', short: 'NAVY', arm: 'infantry', berth: 'soldier', tag: 'NT', size: 10, slack: 2, mhp: 7, atk: 20, armor: 0, spd: 5, tier: 0, buy: true, cost: 90,
     desc: 'Fleet security troopers. Cheap, and it shows.' },
-  { id: 'stormtrooper', name: 'Stormtrooper Platoon', short: 'TK', arm: 'infantry', berth: 'soldier', tag: 'TK', size: 10, slack: 2, mhp: 10, atk: 30, armor: 10, spd: 5, tier: 0, buy: true, cost: 160,
+  { id: 'stormtrooper', name: 'Stormtrooper Squad', short: 'TK', arm: 'infantry', berth: 'soldier', tag: 'TK', size: 10, slack: 2, mhp: 10, atk: 30, armor: 10, spd: 5, tier: 0, buy: true, cost: 160,
     desc: 'The backbone of the Imperial Army.' },
-  { id: 'scout', name: 'Scout Trooper Platoon', short: 'SCT', arm: 'infantry', berth: 'soldier', tag: 'TB', size: 10, slack: 2, mhp: 8, atk: 28, armor: 5, spd: 9, vs: { infantry: 125 }, tier: 0, buy: true, cost: 190,
+  { id: 'scout', name: 'Scout Trooper Squad', short: 'SCT', arm: 'infantry', berth: 'soldier', tag: 'TB', size: 10, slack: 2, mhp: 8, atk: 28, armor: 5, spd: 9, vs: { infantry: 125 }, tier: 0, buy: true, cost: 190,
     desc: 'Fast and first to fire. Strong against infantry, thin against everything else.' },
-  { id: 'heavy_weapons', name: 'Heavy Weapons Platoon', short: 'HVY', arm: 'infantry', berth: 'soldier', tag: 'TH', size: 10, slack: 2, mhp: 10, atk: 26, armor: 10, spd: 3, vs: { armor: 220, structure: 190 }, tier: 0, buy: true, cost: 260,
+  { id: 'heavy_weapons', name: 'Heavy Weapons Squad', short: 'HVY', arm: 'infantry', berth: 'soldier', tag: 'TH', size: 10, slack: 2, mhp: 10, atk: 26, armor: 10, spd: 3, vs: { armor: 220, structure: 190 }, tier: 0, buy: true, cost: 260,
     desc: 'Rocket and repeater teams. Kills vehicles and emplacements.' },
-  { id: 'shock_trooper', name: 'Shock Trooper Platoon', short: 'SHK', arm: 'infantry', berth: 'soldier', tag: 'TS', size: 10, slack: 2, mhp: 12, atk: 36, armor: 18, spd: 5, tier: 1, cost: 380,
+  { id: 'shock_trooper', name: 'Shock Trooper Squad', short: 'SHK', arm: 'infantry', berth: 'soldier', tag: 'TS', size: 10, slack: 2, mhp: 12, atk: 36, armor: 18, spd: 5, tier: 1, cost: 380,
     desc: 'Veteran assault troopers in reinforced armor.' },
   { id: 'death_trooper', name: 'Death Trooper Squad', short: 'DT', arm: 'infantry', berth: 'fixed', tag: 'DT', size: 8, slack: 1, mhp: 16, atk: 50, armor: 28, spd: 8, tier: 2, cost: 800,
     desc: 'Imperial Intelligence elites. Requisition only.' },

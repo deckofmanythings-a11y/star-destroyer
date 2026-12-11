@@ -4,7 +4,7 @@
 //   w        weight on the board; minTier = smallest flagship that is offered it
 export const TEMPLATES = [
   { id: 'sweep', name: 'Security Sweep', stages: ['objective'], w: 26, minTier: 0, factions: ['rebels', 'pirates', 'planetary'],
-    text: 'Platoons go door to door and clear the target.' },
+    text: 'Squads go door to door and clear the target.' },
   { id: 'intercept', name: 'Convoy Interdiction', stages: ['space'], w: 24, minTier: 0, factions: ['rebels', 'pirates'],
     text: 'Launch fighters and stop the convoy before it jumps.' },
   { id: 'blockade', name: 'Break the Blockade', stages: ['space'], w: 8, minTier: 0, factions: ['planetary'],

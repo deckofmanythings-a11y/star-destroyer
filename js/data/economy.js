@@ -13,6 +13,9 @@ const MIN = 60000;
 // How long a member put out of action (but not lost) takes to return, by arm.
 export const RECOVER_MS = { infantry: 8 * MIN, fighter: 10 * MIN, armor: 20 * MIN, hero: 30 * MIN };
 export const REINFORCE_COST_PCT = 60;         // replacing a member costs this % of (unit cost / size)
+// ... and this % of that by flagship (0.9.0): an Imperial or Executor task force is 24 to 36 units, so a won mission's losses
+// would cost two to three times the share of its pay they did before.
+export const REINFORCE_HULL_PCT = [100, 100, 100, 50, 50];
 export const DISMISS_REFUND_PCT = 25;         // of unit cost, scaled by remaining strength (whole units; a named member goes for nothing)
 
 export const BOARD_MS = 60 * MIN;             // the mission board is redealt this often
@@ -42,7 +45,7 @@ export const CARD_REWARD_PCT = 180;                           // Special Operati
 export const PROVING_DIFF = 4;
 // A Proving Action's enemy, as % of a normal mission's at that difficulty, by flagship (0.9.0, fitted with
 // test/tier-sim.mjs proving rows to the win rates before the scale redesign). Its pay is kept as if it were 100.
-export const PROVING_BUDGET_PCT = [90, 100, 125, 80];
+export const PROVING_BUDGET_PCT = [90, 100, 125, 62];
 
 // Requisition: server-rolled boosters. Which are offered depends on each arm's loop level on the
 // current hull (data/units.js, isNamed): level 'named' packs bring one member, 'whole' packs one full unit.

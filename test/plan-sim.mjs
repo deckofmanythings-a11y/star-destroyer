@@ -46,9 +46,9 @@ function cell(t, diff) {
   let n = 0, def = 0, found = 0, rand = 0, defDead = 0, foundDead = 0, seed = 5000 * (t + 1) + diff * 131;
   const liked = {};
   for (let tries = 0; n < N && tries < N * 30; tries++) {
-    const m = genMission(seed++, { tier: t, heroes: false, diff });
-    if (m.stages.some(s => s.theater === 'covert')) continue;
     const { g, now } = fresh(t);
+    const m = genMission(seed++, { tier: t, heroes: false, diff, scale: R.foeScale(g.ship) });
+    if (m.stages.some(s => s.theater === 'covert')) continue;
     g.board.offers.push({ id: 'x', ...m });
     let input;
     try { input = R.runMission(g, { mission: 'x', units: R.autoPick(g, g.board.offers.find(o => o.id === 'x'), now), solo: [], retreat: 'never' }, now, { map: true }).report.input; } catch (e) { continue; }
