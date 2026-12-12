@@ -102,12 +102,6 @@ export function seatableTypes(g, arm) {
   if (freeBerth(g, arm)) for (const t of newBerthTypes(g, arm)) set.add(t);
   return [...set];
 }
-// Recruit XP rule: never below the lowest-XP member of the same rank in that arm.
-export function xpFloor(g, arm, rank) {
-  let min = -1;
-  for (const u of g.units) if (u.members && armOf(u.type) === arm) for (const m of u.members) if (m.rank === rank && (min < 0 || m.xp < min)) min = m.xp;
-  return Math.max(0, min);
-}
 // The packs issued on this hull: named packs for arms at the named level, whole-unit packs for the rest.
 export const packsFor = (g) => E.PACKS.filter(p => !p.level || (p.level === 'named') === isNamed(g.ship.hull, p.arm));
 export const packHeads = (hull, arm) => BERTH_SEATS[E.PACK_HEADS[arm]][hullIndex(hull)];
@@ -490,14 +484,14 @@ export function openPack(g, packId, seat = null) {
   return out;
 }
 
-// One named member: a type you can seat, a rank, XP raised to the floor rule, sometimes an item for the Armory.
+// One named member: a type you can seat, a rank, XP as rolled (mostly Green: the unit's average falls), sometimes an item for the Armory.
 function openRecruit(g, p, rng, seat) {
   if (g.recruit) fail('Your last recruit is still waiting for a seat.');
   const types = seatableTypes(g, p.arm), table = p.table.filter(([id]) => types.includes(id));
   if (!table.length) fail('Nowhere to seat a recruit. Dismiss someone, or upgrade the flagship for another berth.');
   pay(g, packPrice(g, p));
   const type = weighted(rng, table), rank = rollRank(rng);
-  const member = newMember(g, type, rank, Math.max(VET_XP[weighted(rng, p.vet)] || 0, xpFloor(g, p.arm, rank)));
+  const member = newMember(g, type, rank, VET_XP[weighted(rng, p.vet)] || 0);
   let item = null;
   if (rng.roll(E.PACK_GEAR_PCT)) { item = rollItem(g, rng, { arm: p.arm }); g.gear.push(item); }
   const seats = seatsFor(g, type), want = seat === null || seat === undefined ? '' : String(seat);

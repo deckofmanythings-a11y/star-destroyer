@@ -114,9 +114,8 @@ from the list, reinforcements add new ones, and nothing on it affects combat.
 | Vehicles, named | Vehicle Allocation | One vehicle with its commander, same rolls |
 | Any arm, whole units | Infantry / Starfighter / Armor Requisition | One full unit sized for the hull, as today |
 
-- **Recruit XP rule.** After rank is rolled, the recruit's XP is rolled as today (mostly Green) and
-  then raised to at least the XP of your lowest-XP member of that rank in that arm. A new Sergeant
-  is never worse than your worst Sergeant.
+- **Recruit XP rule (changed in 0.10.1).** The recruit's XP is rolled as for a whole unit (mostly Green, each
+  higher level rarer) and is not raised to match the members already there, so replacements dilute a unit.
 - **[proposed]** The type roll only offers types you can seat: types of squads with an empty seat,
   plus every unlocked type when a berth is empty. With one squad on a Raider every recruit after
   the first is usable. A pack cannot be opened with nowhere to seat its contents.

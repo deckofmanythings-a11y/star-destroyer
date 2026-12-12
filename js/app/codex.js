@@ -161,7 +161,7 @@ export function renderCodex(panel) {
     <ul>
       <li>The highest-ranked fit member leads the unit; only one leader counts. If they are wounded, the next highest leads until they return.</li>
       <li>When a unit's leader is killed, the highest-ranked survivor (experience breaks ties) is promoted one step in the field, never above the fallen leader. There is no other way to gain rank.</li>
-      <li>A new recruit's experience is at least that of your least experienced member of the same rank in that arm.</li>
+      <li>A new recruit's experience is rolled on its own: most are Green, each higher level is rarer, and it does not depend on the unit they join. A green replacement lowers the unit's average.</li>
       <li>Empty seats are filled only by requisition. Dismissing one member frees their seat, with no refund.</li>
       <li>Once an arm is past its named stage its units are whole: one experience value, a head count, Reinforce for credits. They keep their list of names as flavor.</li>
     </ul>

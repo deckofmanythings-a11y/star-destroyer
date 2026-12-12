@@ -428,11 +428,11 @@ console.log('orders ok');
     assert.equal(R.migrate(m), m, 'a current save is left alone');
   }
 
-  // Recruit Call-up: type, rank and XP rolls, the floor rule, gear for the Armory, seating
+  // Recruit Call-up: type, rank and XP rolls (no floor: replacements dilute), gear for the Armory, seating
   { const g = R.newGame(now, 'Packs'); g.credits = 1e7;
     const sq = g.units[0]; sq.members[0].rank = 2; sq.members[0].xp = 700;              // the worst (only) Sergeant is a Veteran+
     sq.members[1].rank = 1; sq.members[1].xp = 100;
-    const ranks = [0, 0, 0]; let items = 0, n = 0;
+    const ranks = [0, 0, 0], vets = [0, 0, 0, 0, 0]; let items = 0, n = 0;
     for (; n < 3000; n++) {
       const c = g.credits, armory = g.gear.length;
       const r = R.openPack(g, 'recruit'), m = r.pulled.member;
@@ -440,12 +440,11 @@ console.log('orders ok');
       assert.equal(r.pulled.type, 'stormtrooper', "the Raider's squad is always Stormtroopers");
       assert.ok(r.pulled.unit === sq && sq.members.includes(m), 'seated in the only squad with room');
       ranks[m.rank]++;
-      if (m.rank === 2) assert.ok(m.xp >= 700, 'a new Sergeant is never worse than the worst Sergeant');
-      if (m.rank === 1) assert.ok(m.xp >= 100, 'nor a new Corporal');
-      assert.ok(VET_XP.includes(m.xp) || m.xp === 700 || m.xp === 100, 'XP is a rolled threshold or the floor');
+      assert.ok(VET_XP.includes(m.xp), 'XP is a rolled threshold'); vets[VET_XP.indexOf(m.xp)]++;
       if (r.pulled.item) { items++; assert.equal(g.gear.length, armory + 1); assert.equal(ITEM_BY_ID[r.pulled.item.base].arm, 'infantry', 'the item is for the recruit\'s arm'); }
       R.dismissMember(g, sq.uid, m.id);
     }
+    assert.ok(vets[0] > n / 2 && vets[0] > vets[1] && vets[1] > vets[2] && vets[2] > vets[3] && vets[4] === 0, 'most recruits are Green, each level above rarer, whoever is in the squad: ' + vets);
     const pct = ranks.map(x => Math.round((x * 100) / n));
     assert.ok(Math.abs(pct[0] - RANK_WEIGHTS[0]) <= 4 && Math.abs(pct[1] - RANK_WEIGHTS[1]) <= 4 && Math.abs(pct[2] - RANK_WEIGHTS[2]) <= 3, 'rank weights 70/22/8: ' + pct);
     assert.ok(items > n * 0.2 && items < n * 0.3, 'about a quarter bring an item: ' + items);
