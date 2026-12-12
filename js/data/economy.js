@@ -59,12 +59,14 @@ const INF_TABLE = [['stormtrooper', 40], ['scout', 18], ['heavy_weapons', 16], [
 const FTR_TABLE = [['tie_ln', 40], ['tie_bomber', 22], ['tie_interceptor', 22], ['gunboat', 11], ['tie_defender', 5]];
 const ARM_TABLE = [['occupier', 26], ['at_st', 40], ['at_dp', 22], ['at_at', 12]];
 const VET = [[0, 60], [1, 28], [2, 10], [3, 2]], VET_ARMOR = [[0, 65], [1, 26], [2, 9]];
+// One named recruit (0.10.2): half the whole-unit chance of anything above Green. Weights out of 200.
+const VET_NAMED = [[0, 160], [1, 28], [2, 10], [3, 2]], VET_NAMED_ARMOR = [[0, 165], [1, 26], [2, 9]];
 export const PACKS = [
-  { id: 'recruit', name: 'Recruit Call-up', arm: 'infantry', level: 'named', head: 35, table: INF_TABLE, vet: VET,
+  { id: 'recruit', name: 'Recruit Call-up', arm: 'infantry', level: 'named', head: 35, table: INF_TABLE, vet: VET_NAMED,
     desc: 'One soldier: random type, random rank, sometimes with a piece of equipment.' },
-  { id: 'pilot', name: 'Pilot Posting', arm: 'fighter', level: 'named', head: 45, table: FTR_TABLE, vet: VET,
+  { id: 'pilot', name: 'Pilot Posting', arm: 'fighter', level: 'named', head: 45, table: FTR_TABLE, vet: VET_NAMED,
     desc: 'One fighter and its pilot: random type, random rank, sometimes with a piece of equipment.' },
-  { id: 'vehicle', name: 'Vehicle Allocation', arm: 'armor', level: 'named', head: 175, table: ARM_TABLE, vet: VET_ARMOR,
+  { id: 'vehicle', name: 'Vehicle Allocation', arm: 'armor', level: 'named', head: 175, table: ARM_TABLE, vet: VET_NAMED_ARMOR,
     desc: 'One vehicle and its commander: random type, random rank, sometimes with a piece of equipment.' },
   { id: 'infantry', name: 'Infantry Requisition', arm: 'infantry', level: 'whole', head: 25, table: INF_TABLE, vet: VET,
     desc: 'One full squad. Usually Stormtroopers, sometimes specialists or elites.' },
