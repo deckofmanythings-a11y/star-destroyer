@@ -128,6 +128,10 @@ First pass, to be tuned by simulation:
 
 ### The AT-AT
 
+- **Map engine 8 (0.11.0):** unless it holds, the AT-AT walks one tile straight ahead every turn when the tile takes
+  its feet, even with a target in range (it keeps the steady-fire bonus for that step). A friendly one-tile unit in
+  that tile passes beneath it to the tile its rear legs leave. Before 8 it stood still while anything was in range.
+
 The top ground unit is the one thing on the map bigger than a tile. It should look and play that way.
 
 - It occupies **two tiles in a line along its facing**: a front tile and a rear tile. It moves

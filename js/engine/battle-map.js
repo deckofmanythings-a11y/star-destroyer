@@ -40,7 +40,12 @@ import { MAPS_BY_THEATER, MAP_BY_ID, deployCols, CAPTURE_THEATERS } from '../dat
 import * as MS from '../data/mapstats.js';
 
 // 7 (0.9.0): berth size and leader bonus reach the fight. Lane battles are ENGINE_VERSION 6 now, so the map engine moved up too.
-export const MAP_ENGINE_VERSION = 7;
+// 8 (0.11.0): an AT-AT that has a target still walks one tile straight ahead before it fires, when the way is clear
+//     (it used to stand still for as long as anything was in range), and keeps its steady-fire bonus for that step.
+//     Battles recorded on 7 replay on the old rule.
+export const MAP_ENGINE_VERSION = 8;
+export const MAP_COMPAT_VERSIONS = [7, 8];
+export const mapCompatible = (v) => MAP_COMPAT_VERSIONS.includes(v);
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
 const mul = (pct, by) => Math.floor((pct * by) / 100);
@@ -49,6 +54,7 @@ const STEP = 6, ROAD = 4;      // move points to enter an open tile, and a road 
 
 export function simulateMap(input) {
   const rng = createRng(input.seed);
+  const v8 = input.engineVersion >= 8;
   const ev = [];
   const force = input.force.map(playerUnit);
   const ord = input.orders || {};
@@ -514,10 +520,28 @@ export function simulateMap(input) {
     const activateBig = (u) => {
       const holds = (u.stance === 'hold' || u.stance === 'overwatch') && !u.roused;
       let moved = false;
+      // Engine 8: the walker presses on one tile straight ahead whenever the ground there takes its feet. Friendly troops
+      // standing in that tile pass beneath it and come out behind its rear legs (where it shields them).
+      const press = () => {
+        const c = u.c + DIR[u.f][0], r = u.r + DIR[u.f][1];
+        if (c < 0 || r < 0 || c >= W || r >= H || !bigOk(T(c, r))) return false;
+        const o = occ[r * W + c];
+        if (o && (o.side !== u.side || o.big)) return false;
+        const front = [u.c, u.r], rear = rearOf(u.c, u.r, u.f);
+        lift(u);
+        if (o) { lift(o); o.c = rear[0]; o.r = rear[1]; put(o); ev.push({ t: 'move', s: o.side, u: o.idx, path: [front, rear], f: o.f }); }
+        u.c = c; u.r = r; put(u);
+        ev.push({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
+        reactions(u); afterMove(u);
+        return true;
+      };
       for (let step = 0; step < u.ms.move && !holds && u.alive > 0; step++) {
-        if (pickTarget(u, u.c, u.r, false)) break;
+        if (pickTarget(u, u.c, u.r, false)) {
+          if (v8 && step === 0) press();                   // it fires as steadily as if it had stood
+          break;
+        }
         const act = bigNext(u);
-        if (!act) break;
+        if (!act) { if (v8 && step === 0) press(); break; }
         lift(u); moved = true;
         if (act === 'fwd') {
           u.c += DIR[u.f][0]; u.r += DIR[u.f][1]; put(u);

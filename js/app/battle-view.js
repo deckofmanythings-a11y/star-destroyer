@@ -7,7 +7,7 @@ import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID } from '../dat
 import * as G from './state.js';
 import { el, esc, credits, toast } from './ui.js';
 import { simulate } from '../engine/battle.js';
-import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
+import { simulateMap, mapCompatible } from '../engine/battle-map.js';
 import { playMapBattle } from './map-view.js';
 import { engineCompatible } from '../data/version.js';
 import { UNIT_BY_ID } from '../data/units.js';
@@ -59,7 +59,7 @@ export function renderBattle(panel, ctx) {
   if (!cur) { ctx.go('bridge'); return; }
   if (cur.done) { panel.append(afterAction(ctx)); return; }
   const c = cur, rep = c.report, inp = rep.input;
-  if (inp.engineVersion === MAP_ENGINE_VERSION) {            // a map battle: its own playback (map-view.js)
+  if (mapCompatible(inp.engineVersion)) {            // a map battle: its own playback (map-view.js)
     if (!c.sim) { c.sim = simulateMap(inp); if (c.sim.hash !== rep.hash && !c.replay) toast('Playback mismatch: this replay may differ slightly from the battle the server fought. The report below is the official one.'); }
     c.running = true; c.stop = null; c.paused = false;
     playMapBattle(panel, c).then(() => { c.running = false; if (cur !== c || c.stop === 'cancel') return; finish(panel, ctx); });

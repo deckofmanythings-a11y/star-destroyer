@@ -221,6 +221,24 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
     ok(simulateMap(inp).hash === m.report.hash, 'the client can replay a map mission from its input');
   } else ok(false, 'no usable offer for the rules test');
 }
+// Engine 8: an AT-AT with a target still walks a tile ahead each turn (7 stood still), and 7 replays unchanged.
+{
+  let m7 = 0, m8 = 0, turns8 = 0, same = 0, wins7 = 0, wins8 = 0;
+  for (let s = 1; s <= 80; s++) {
+    const m = genMission(s * 6151, { tier: 2, heroes: false, tpl: 'assault' });
+    const force = [f('at_at', 0), f('stormtrooper', 1), f('at_st', 2), f('tie_ln', 3), f('tie_bomber', 4)];
+    const i7 = { ...input(s, m.stages, force, { ship: { turbo: 2 } }), engineVersion: 7 }, i8 = { ...i7, engineVersion: 8 };
+    const a = simulateMap(i7), b = simulateMap(i8), c = simulateMap({ ...i7, engineVersion: 6 });
+    const walk = (o) => o.events.filter(e => e.t === 'move' && e.s === 'p' && e.u === 0).length;
+    m7 += walk(a); m8 += walk(b); same += a.hash === c.hash; wins7 += a.result === 'win'; wins8 += b.result === 'win';
+    let on = false; for (const e of b.events) { if (e.t === 'stage') on = e.p.some(x => x.u === 0); else if (e.t === 'turn' && on) turns8++; }
+    ok(simulateMap(JSON.parse(JSON.stringify(i8))).hash === b.hash, 'engine 8 is deterministic ' + s);
+    aftermath(i8, b); replay(i8, b, 'at-at#' + s);
+  }
+  ok(same === 80, 'engine 7 battles replay as before');
+  ok(m8 > m7 * 2 && m8 > turns8 * 0.5, `the AT-AT walks most turns on engine 8: ${m8} steps in ${turns8} turns (engine 7: ${m7})`);
+  console.log(`at-at advance: engine 7 ${m7} steps, engine 8 ${m8} steps in ${turns8} of its turns; wins ${wins7} -> ${wins8} of 80`);
+}
 console.log(`map engine: 300 battles  ${JSON.stringify(results)}  turns/stage ${(sum.turns / sum.stages).toFixed(1)}  events: ${sum.moves} moves, ${sum.shots} shots (${sum.flank} flank/rear, ${sum.cover} into cover), ${sum.beats} beats`);
 console.log('map regression hash (300 cases):', fnv1a(all));
 console.log(bad ? `map engine: ${bad} failures` : 'map engine ok'); process.exit(bad ? 1 : 0);

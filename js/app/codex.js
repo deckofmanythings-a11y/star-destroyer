@@ -39,7 +39,7 @@ function mapBattleHtml() {
     <p>In Ground Assault and Objective stages, a unit of yours standing on the objective for ${MS.HOLD_TURNS} turns running, with no enemy within ${MS.HOLD_CLEAR} tiles, wins the stage outright. Destroying every enemy also wins it.</p>
     <h3>Stances</h3>
     ${table(['Stance', 'What the unit does'], MS.STANCES.map(s => [`<b>${esc(s.name)}</b>`, esc(s.desc)]))}
-    <p>The AT-AT takes two tiles, never counts as in cover, and only steps forward or pivots.</p>
+    <p>The AT-AT takes two tiles, never counts as in cover, and only steps forward or pivots. Unless ordered to hold, it presses one tile ahead every turn when the ground takes its feet, firing as steadily as if it stood; friendly troops in its way pass beneath it and come out behind its rear legs, in its cover.</p>
     <h3>Watching the battle</h3>
     <p>Cinematic view follows the key moments with the camera; Tactical view shows the whole field, top down. Both show the same battle.</p>`;
 }
