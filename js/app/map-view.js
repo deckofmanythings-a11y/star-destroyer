@@ -241,9 +241,19 @@ export function playMapBattle(panel, c) {
           // A capital ship swings a quarter turn about its middle tile; the engine gives the front tile it ends on.
           const a0 = ANG[u.f], a1 = a0 + ((e.f - u.f + 4) % 4 === 1 ? Math.PI / 2 : -Math.PI / 2), h = ((u.len || 1) - 1) >> 1;
           const px = u.x - Math.cos(a0) * h, py = u.y - Math.sin(a0) * h;
-          await wait(T.turnTo, (k) => { const a = a0 + (a1 - a0) * k; u.ang = a; u.x = px + Math.cos(a) * h; u.y = py + Math.sin(a) * h; });
+          // The forward moves that follow at once are played with the turn, as one sweep: the hull swings while it advances.
+          let fwd = 0, last = i, ex = e.c, ey = e.r;
+          for (let j = i + 1; j < evs.length; j++) {
+            const n = evs[j];
+            if (n.t === 'beat') continue;
+            if (n.t !== 'move' || n.s !== e.s || n.u !== e.u) break;
+            fwd += n.path.length; last = j; ex = n.path[n.path.length - 1][0]; ey = n.path[n.path.length - 1][1];
+          }
+          const dx = Math.cos(a1) * fwd, dy = Math.sin(a1) * fwd;
+          await wait(T.turnTo + T.step * fwd, (k) => { const a = a0 + (a1 - a0) * k; u.ang = a; u.x = px + dx * k + Math.cos(a) * h; u.y = py + dy * k + Math.sin(a) * h; });
           u.ang = undefined; u.f = e.f;
-          if (e.c !== undefined) { u.x = e.c; u.y = e.r; }
+          if (ex !== undefined) { u.x = ex; u.y = ey; }
+          i = last;
         } else {
           u.f = e.f;
           if (e.c !== undefined) { u.x = e.c; u.y = e.r; }
