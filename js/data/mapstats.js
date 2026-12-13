@@ -32,12 +32,20 @@ export const MAP_DMG_PCT = 30;
 // Refitted for 0.9.0 (berths and sizes by hull, task forces) with test/tier-sim.mjs, so that win and loss rates per
 // hull, difficulty and upgrade level stay close to 0.8's. This is the strength against a fully upgraded ship; a ship
 // with less to field meets less (MAP_FOE_BARE below).
-export const MAP_FOE_PCT = { space: [62, 70, 91, 270, 340], ground: [42, 81, 68, 245, 92], objective: [34, 51, 89, 74, 108] };
+// Refitted for 0.12.0 (map engine 9: large maps by size class) by a paired fit: on the same missions, the factor at
+// which engine 9 wins as often as engine 8 did on the original maps, per hull, theater and upgrade level (bare at
+// difficulty 2 to 4, maxed at 4 and 5; where engine 8 won every one the bare factor is used). Space from every
+// space-only mission kind (difficulty 1 to 4 bare, 3 to 5 maxed), Ground Assault and Objective from single-stage
+// missions of their kind, then both scaled together per hull to match the mixed missions (test/tier-sim.mjs 'other'). The tables engines 7
+// and 8 were fought with are kept below as *_V8 (a stored battle carries its own foePct, so replays never read them).
+export const MAP_FOE_PCT = { space: [55, 58, 95, 308, 469], ground: [44, 87, 71, 269, 98], objective: [38, 55, 100, 73, 237] };
+export const MAP_FOE_PCT_V8 = { space: [62, 70, 91, 270, 340], ground: [42, 81, 68, 245, 92], objective: [34, 51, 89, 74, 108] };
 // A Ground Assault against a flagship that carries armor needs more enemy on the field, not just a
 // tougher one: the stage's enemy list is repeated up to this % of its size (extra units that do not
 // fit in the enemy's deploy zone come on as reserves).
 // Deep Strike on the map: enemy strength by the run ship's hull, on top of the table above (fitted with test/run-sim.mjs).
-export const MAP_RUN_PCT = [105, 72, 79, 89];             // refitted for 0.9.0 to the finish rates before it
+export const MAP_RUN_PCT = [117, 77, 77, 86];            // refitted for 0.12.0 to the finish rates before it (run-sim)
+export const MAP_RUN_PCT_V8 = [105, 72, 79, 89];         // 0.9.0 to 0.11 (map engines 7 and 8)
 export const MAP_FOE_COUNT_PCT = { ground: [100, 100, 150, 224, 450] };
 export function mapEnemies(enemies, tier, theater) {
   const pct = (MAP_FOE_COUNT_PCT[theater] || [])[tier] || 100, want = Math.round((enemies.length * pct) / 100), out = enemies.slice();
@@ -47,7 +55,8 @@ export function mapEnemies(enemies, tier, theater) {
 // Enemy strength by what the ship could field (0.9.0): rules.js fieldPct gives, per theater, how far the task force
 // this ship could deploy is from the hull with nothing upgraded (0) to fully upgraded (100). The enemy has this % of
 // the strength above at no upgrades, rising in a straight line to all of it. Set when the mission is dealt (its scale).
-export const MAP_FOE_BARE = { space: [100, 100, 116, 30, 67], ground: [120, 100, 94, 61, 174], objective: [100, 84, 60, 121, 128] };
+export const MAP_FOE_BARE = { space: [102, 100, 107, 29, 50], ground: [131, 98, 98, 52, 228], objective: [117, 88, 64, 131, 89] };   // 0.12.0
+export const MAP_FOE_BARE_V8 = { space: [100, 100, 116, 30, 67], ground: [120, 100, 94, 61, 174], objective: [100, 84, 60, 121, 128] };
 export const foeScaleAt = (tier, theater, p) => {
   const b = (MAP_FOE_BARE[theater] || [])[tier], lo = b === undefined ? 100 : b, q = Math.max(0, Math.min(100, p | 0));
   return Math.floor(lo + ((100 - lo) * q) / 100);
