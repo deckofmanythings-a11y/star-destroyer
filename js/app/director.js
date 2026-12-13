@@ -18,13 +18,14 @@
 //            cue }         a name for the sound that goes with it
 
 // Nominal length of each log event, ms at 1x. The playback uses the same numbers.
-export const T = { stage: 1700, turn: 260, step: 150, turnTo: 320, shot: 430, sup: 900, reveal: 380, arrive: 320, hold: 500, withdraw: 1500, stall: 1500, stageEnd: 1700 };
+export const T = { stage: 1700, turn: 260, step: 150, turnTo: 320, shot: 430, sup: 900, reveal: 380, arrive: 320, hold: 500, withdraw: 1500, stall: 1500, stageEnd: 1700, crippled: 1800, flee: 520 };
 export const MIN_CUT_MS = 1500;
 
-const STYLE = { open: 'push', contact: 'cut', orbital: 'high', strafe: 'track', wipe: 'punch', officer: 'punch', flank: 'cut', reveal: 'whip', overwatch: 'cut', walker: 'low', objective: 'push', laststand: 'orbit', breakthrough: 'track', end: 'pull' };
-const SLOW = { officer: 0.3, laststand: 0.55, wipe: 0.5 };
-const SHAKE = { orbital: 1, strafe: 0.5, walker: 0.35, wipe: 0.3, officer: 0.4 };
-const BARS = { orbital: 1, strafe: 1, officer: 1, laststand: 1, objective: 1 };
+// Engine 9 adds two beats: 'crippled' (the flagship's hull is gone) and 'flee' (an enemy jumps to hyperspace).
+const STYLE = { open: 'push', contact: 'cut', orbital: 'high', strafe: 'track', wipe: 'punch', officer: 'punch', flank: 'cut', reveal: 'whip', overwatch: 'cut', walker: 'low', objective: 'push', laststand: 'orbit', breakthrough: 'track', end: 'pull', crippled: 'punch', flee: 'whip' };
+const SLOW = { officer: 0.3, laststand: 0.55, wipe: 0.5, crippled: 0.4 };
+const SHAKE = { orbital: 1, strafe: 0.5, walker: 0.35, wipe: 0.3, officer: 0.4, crippled: 1 };
+const BARS = { orbital: 1, strafe: 1, officer: 1, laststand: 1, objective: 1, crippled: 1 };
 const holdFor = (w) => 1500 + Math.max(0, w - 4) * 180;
 const lengthOf = (e) => (e.t === 'move' ? e.path.length * T.step : T[e.t] || 0);
 
@@ -43,6 +44,7 @@ export function direct(events) {
       closeTurn();
       W = e.w; H = e.h; pos.p = {}; pos.e = {}; slowKinds = {};
       for (const x of e.p) pos.p[x.u] = [x.c, x.r];
+      if (e.flag) pos.p[e.flag.u] = [e.flag.c, e.flag.r];
       e.e.forEach((x, idx) => { pos.e[idx] = [x.c, x.r]; });
       const zone = e.p.length ? e.p.map(x => [x.c, x.r]) : [[0, (H - 1) >> 1]];
       cur = { i, k: 'open', w: 6, style: 'push', frame: zone, follow: null, dur: T.stage + 1400, cut: true, slow: 0, shake: 0, bars: false, cue: e.theater === 'space' ? 'launch' : 'open' };

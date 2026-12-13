@@ -90,7 +90,9 @@ export const SHIELD_ARMOR = 10;          // flagship armor per Deflector Shields
 //   FLAG_REPAIR_MISSIONS  completed missions a crippled flagship spends under repair (shortened by the Medbay, never
 //                     below FLAG_REPAIR_MIN); meanwhile it fights at half attack and half its hull points at most
 //   FLAG_LOSS         upgrade levels destroyed when the flagship is crippled, by hull (none when it was already under repair)
-export const FLAG_REPAIR_PCT = 34, FLAG_REPAIR_MISSIONS = 4, FLAG_REPAIR_MIN = 2;
+export const FLAG_REPAIR_PCT = 34;
+export const FLAG_REPAIR_MISSIONS = 4;
+export const FLAG_REPAIR_MIN = 2;
 export const FLAG_LOSS = [1, 1, 2, 2, 2];
 export const hullRepairPct = (ship) => Math.floor((FLAG_REPAIR_PCT * 100) / timerPct(ship));
 export const repairMissions = (ship) => Math.max(FLAG_REPAIR_MIN, Math.floor((FLAG_REPAIR_MISSIONS * timerPct(ship) + 50) / 100));

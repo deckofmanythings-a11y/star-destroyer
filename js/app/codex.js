@@ -4,7 +4,7 @@ import { el, esc, credits } from './ui.js';
 import { UNITS, UNIT_BY_ID, BERTH_SEATS, berthSize, canCarry, isNamed, RANKS, RANK_WEIGHTS } from '../data/units.js';
 import { ENEMIES, FACTIONS } from '../data/enemies.js';
 import { HEROES, HERO_RARITY, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
-import { HULLS, TRACKS, TRACK_BASE_COST, BOARD_BASE, MEDBAY_PCT, DEPLOY_CAP, baseBerths, maxBerths, tracksOf, trackMaxOf } from '../data/hulls.js';
+import { HULLS, TRACKS, TRACK_BASE_COST, BOARD_BASE, MEDBAY_PCT, DEPLOY_CAP, baseBerths, maxBerths, tracksOf, trackMaxOf, FLAGSHIP, TURBO_ATK_PCT, SHIELD_ARMOR, FLAG_REPAIR_PCT, FLAG_REPAIR_MISSIONS, FLAG_REPAIR_MIN, FLAG_LOSS } from '../data/hulls.js';
 import { ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS, MIN_DEATH_PCT } from '../data/combat.js';
 import { THEATERS, ARMS, MAX_ROUNDS, VET_XP, VET_NAMES, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, DEATH_PCT, LEADER_HIT_CAP, LEADER_DEATH_PCT } from '../data/combat.js';
 import * as E from '../data/economy.js';
@@ -40,8 +40,20 @@ function mapBattleHtml() {
     <p>In Ground Assault and Objective stages, a unit of yours standing on the objective for ${MS.HOLD_TURNS} turns running, with no enemy within ${MS.scaleTiles(MS.HOLD_CLEAR, MS.MAP_CLASS[1].move)} tiles (${MS.scaleTiles(MS.HOLD_CLEAR, MS.MAP_CLASS[2].move)} on the largest maps), wins the stage outright. Destroying every enemy also wins it.</p>
     <h3>Stances</h3>
     ${table(['Stance', 'What the unit does'], MS.STANCES.map(s => [`<b>${esc(s.name)}</b>`, esc(s.desc)]))}
-    <p>The AT-AT takes two tiles, never counts as in cover, and only steps forward or pivots. Unless ordered to hold, it presses one tile ahead every turn when the ground takes its feet, firing as steadily as if it stood; friendly troops in its way pass beneath it and come out behind its rear legs, in its cover.</p>
+    <p>The AT-AT takes two tiles, never counts as in cover, and only steps forward or pivots. Unless ordered to hold, it presses one tile ahead every turn when the ground takes its feet, firing as steadily as if it stood; friendly troops in its way pass beneath it and come out behind its rear legs, in its cover. Infantry and officers may also stand on an AT-AT's tiles, from deployment on: you can place a squad under its legs, and it can walk over them.</p>
     <p>Capital ships take as many tiles as their length on the map's scale and turn slowly: at most a quarter turn a turn, about their middle, and otherwise only straight ahead. They fire from amidships into their front and side arcs, never astern, so a starfighter behind one is safe from its guns.</p>
+    <h3>The flagship in a Space Battle</h3>
+    <p>Your flagship fights every Space Battle you send starfighters to. She deploys first, facing the enemy, with her bow anywhere in your deploy columns (click her on the deploy map to move her), and takes as many tiles as her length on the map's scale; she is drawn to scale, so a big hull's stern runs off the edge of the map. She moves and turns like any capital ship. <b>Hold station</b> (the default) keeps her where you put her, turning to bring her guns to bear; <b>Advance</b> takes her toward the enemy.</p>
+    ${table(['Hull', 'Hull points', 'Attack', 'Shots a turn', 'Armor', 'Squadrons launched a turn'], HULLS.filter(h => FLAGSHIP[h.id]).map(h => { const F = FLAGSHIP[h.id]; return [`<b>${esc(h.short)}</b>`, F.hp, F.atk, F.shots, F.armor, F.launch]; }))}
+    <ul>
+      <li>Turbolaser Batteries add ${TURBO_ATK_PCT}% to her attack per level; Deflector Shields add ${SHIELD_ARMOR} armor per level; Flight Control launches one more squadron a turn per level.</li>
+      <li>Point-Defense Batteries: once a turn she fires at an enemy starfighter that comes within ${MS.PD_RANGE} tiles of her (more on the larger maps), all round and with no line of sight needed: attack ${MS.PD_ATK} per level.</li>
+      <li>Your starfighters launch from her hangar: as many as she launches a turn start on the map, the rest come out from turn 2, that many a turn, on the free tiles nearest her. You set the order on the deploy screen.</li>
+      <li>Her hull damage carries over to the next stage and the next mission. Every completed mission patches ${FLAG_REPAIR_PCT}% of her hull (more with the Medbay & Repair Bays).</li>
+      <li><b>Crippled</b>: if her hull reaches 0 the mission is lost on the spot. She goes in for repairs for ${FLAG_REPAIR_MISSIONS} missions (at least ${FLAG_REPAIR_MIN}, fewer with the Medbay), during which she fights at half attack and with half her hull at most, and the damage destroys ${[...new Set(FLAG_LOSS)].join(' or ')} levels of her systems (${HULLS.map((h, i) => `${esc(h.short)} ${FLAG_LOSS[i]}`).join(', ')}), never one that would leave a unit without a berth. A flagship crippled again while still under repair loses nothing more. The mission after she is crippled she has no hull left and sits out the Space Battles.</li>
+    </ul>
+    <h3>Enemies that jump to hyperspace</h3>
+    <p>From turn ${MS.FLEE_FROM_TURN} of a Space Battle, once the enemy is down to less than ${MS.FLEE_HP_PCT}% of the hull and strength it started with, each of its capital ships and hyperdrive-equipped starfighters (X-wings, A-wings, Y-wings, Z-95s, Uglies) still on the map has a ${MS.FLEE_PCT}% chance at the end of every turn to jump out. A ship that jumps is gone, not destroyed: it counts toward winning the stage, but the share of the enemy that fled cuts the mission's salvage, equipment and artifact chances by as much, to no less than ${MS.LOOT_FLOOR_PCT}% of normal.</p>
     <h3>Watching the battle</h3>
     <p>Cinematic view follows the key moments with the camera; Tactical view shows the whole field, top down. Both show the same battle.</p>`;
 }

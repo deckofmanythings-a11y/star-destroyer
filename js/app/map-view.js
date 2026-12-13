@@ -13,7 +13,8 @@ import { mapStat } from '../data/mapstats.js';
 import { envTag } from './parts.js';
 import { direct, T } from './director.js';
 import { PHOTOS } from './art-data.js';
-import { fit, cellFor, drawTerrain, drawUnit, drawTracer, drawBlast, drawFloat, ARM_COLOR } from './map-draw.js';
+import { fit, cellFor, drawTerrain, drawUnit, drawTracer, drawBlast, drawFloat, drawStreak, ARM_COLOR, DIR } from './map-draw.js';
+import { HULL_BY_ID } from '../data/hulls.js';
 
 const SUP = { air: 'Strafing run', orb: 'Orbital bombardment', strafe: 'Enemy strafing run', close: 'Danger close', barrage: 'Walking barrage' };
 const STAGE_R = { won: ['Won', 'good'], lost: ['Lost', 'bad'], withdrawn: ['Withdrawn', 'warn'] };
@@ -25,7 +26,10 @@ const gunAt = (u) => { if (!u.cap || !(u.len > 1)) return [u.x, u.y]; const h = 
 // The middle of a unit's footprint, where the camera and the damage numbers look.
 const midAt = (u) => { if (!u.big) return [u.x, u.y]; const b = ((u.len || 2) - 1) / 2, a = u.ang !== undefined ? u.ang : ANG[u.f]; return [u.x - Math.cos(a) * b, u.y - Math.sin(a) * b]; };
 const portrait = (id) => { const ph = PHOTOS[id]; if (!ph) return null; const im = new Image(); im.src = ph.src; return im; };
-const FLAGS = [[1, 'flank'], [2, 'rear'], [4, 'into cover'], [8, 'from high ground'], [16, 'point blank'], [32, 'overwatch']];
+const FLAGS = [[1, 'flank'], [2, 'rear'], [4, 'into cover'], [8, 'from high ground'], [16, 'point blank'], [32, 'overwatch'], [64, 'point defense']];
+// Engine 9: the Captain's flagship, drawn as a hull on the map. Its token label, by hull.
+const FLAG_SHORT = { raider: 'RDR', arquitens: 'ARQ', victory: 'VSD', imperial: 'ISD', executor: 'SSD' };
+const STANCE_WORD = { hold: 'holding station', advance: 'advancing' };
 class Stop extends Error {}
 
 // Plays c.sim.events into `panel`. Resolves true when it ran to the end, false when stopped (c.stop set).
@@ -68,11 +72,14 @@ export function playMapBattle(panel, c) {
     return { side: 'p', idx, name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[def.arm] || '#e6ecf2', img: portrait(f.solo || f.type),
       big: !!ms.big, len: ms.big ? 2 : 1, cap: false, size: !f.solo && f.size > 0 ? f.size : def.size, mhp: def.mhp, alive: Math.max(0, Math.min(!f.solo && f.size > 0 ? f.size : def.size, f.alive | 0)), dmg: 0, x: 0, y: 0, f: 0, on: false, hid: false, flash: 0, hit: 0 };
   });
-  let foes = [], rows = null, theater = 'ground', stageW = 10, stageH = 6;
+  let foes = [], rows = null, theater = 'ground', stageW = 10, stageH = 6, flagHere = false, crippled = false;
+  const hull = inp.ship && HULL_BY_ID[inp.ship.hull], shipName = (() => { try { const sv = c.sc && c.sc.save(); return (sv && sv.ship && sv.ship.name) || ''; } catch (err) { return ''; } })();
+  const flagName = shipName || (hull ? `the ${hull.short}` : 'the flagship');
   const unitOf = (s, i) => (s === 'p' ? ours[i] : foes[i]);
   const nameOf = (s, i) => `<b class="${s === 'p' ? 'us' : 'them'}">${esc(unitOf(s, i).name)}</b>`;
   const hpOf = (u) => (u.alive <= 0 ? 0 : Math.max(0, Math.floor(((u.alive * u.mhp - u.dmg) * 100) / (u.size * u.mhp))));
   const applyHit = (u, dmg, alive) => { u.dmg += dmg; while (u.alive > 0 && u.dmg >= u.mhp) { u.alive--; u.dmg -= u.mhp; } u.alive = alive; if (u.alive <= 0) u.dmg = 0; u.hit = 1; };
+  const layer = (u) => (u.flag ? 0 : u.big ? 1 : 2);
   const fx = [];                                    // { kind, t0, dur, ... } in playback time
   let clock = 0, last = performance.now(), alive = true;
 
@@ -137,9 +144,9 @@ export function playMapBattle(panel, c) {
     if (rows) {
       const m = fit(canvas, stageW, stageH, cellFor(canvas.parentElement.clientWidth, stageW, theater, 84, stageW > 10 ? 8 : 18), theater);
       moveCam(m);
-      drawTerrain(m, rows, theater);
+      drawTerrain(m, rows, theater, { flagship: flagHere });
       for (const f of fx) if (f.kind === 'blast') drawBlast(m, f.tiles, Math.min(1, (clock - f.t0) / f.dur), f.color);
-      const all = foes.concat(ours).filter(u => u.on);
+      const all = foes.concat(ours).filter(u => u.on).sort((a, b) => layer(a) - layer(b));   // the flagship's hull under everything, then walkers, so infantry under an AT-AT still show
       for (const u of all) {
         u.flash = Math.max(0, u.flash - dt / 260); u.hit = Math.max(0, u.hit - dt / 420);
         drawUnit(m, { ...u, hp: hpOf(u), dead: u.alive <= 0 && u.hit <= 0 });
@@ -147,6 +154,7 @@ export function playMapBattle(panel, c) {
       for (const f of fx) {
         const k = Math.min(1, (clock - f.t0) / f.dur);
         if (f.kind === 'tracer') drawTracer(m, f.a, f.b, k, f.color);
+        else if (f.kind === 'streak') drawStreak(m, f.at, f.d, k, f.color);
         else if (f.kind === 'float') drawFloat(m, f.at, f.text, k, f.color);
       }
       for (let n = fx.length - 1; n >= 0; n--) if (clock - fx[n].t0 >= fx[n].dur) fx.splice(n, 1);
@@ -190,6 +198,13 @@ export function playMapBattle(panel, c) {
         const th = THEATERS[e.theater], map = MAP_BY_ID[e.map];
         rows = e.flip ? map.rows.slice().reverse() : map.rows; theater = e.theater; stageW = e.w; stageH = e.h; fx.length = 0;
         for (const u of ours) u.on = false;
+        // Engine 9: the flagship fights this Space Battle. It is unit e.flag.u (input.force.length) on our side.
+        flagHere = !!e.flag;
+        if (e.flag) {
+          const F = e.flag;
+          ours[F.u] = { side: 'p', idx: F.u, flag: true, name: flagName.replace(/^the /, 'The '), short: (inp.ship && FLAG_SHORT[inp.ship.hull]) || 'FLAG', color: '#c7d3df', img: null,
+            big: F.len > 1, len: F.len, vlen: F.vlen, cap: true, size: 1, mhp: F.max, alive: F.hp > 0 ? 1 : 0, dmg: F.max - F.hp, x: F.c, y: F.r, f: F.f, on: true, hid: false, flash: 0, hit: 0 };
+        }
         for (const x of e.p) Object.assign(ours[x.u], { x: x.c, y: x.r, f: x.f, on: true, hid: !!x.hid, ang: undefined }, x.len ? { len: x.len, big: true } : {});
         // Engine 9 logs each multi-tile unit's length (len) and fights capital ships by its turning rules (cap).
         const v9 = e.cls !== undefined;
@@ -199,6 +214,8 @@ export function playMapBattle(panel, c) {
         log(`<span class="lbl">Stage ${e.i + 1} · ${esc(th.name)} · ${esc(map.name)}</span>${envHere ? ` ${envTag(inp.env)}` : ''}`, 'stagehead');
         if (e.pen.length) log(`<span class="warn">${e.pen.map(i => esc(ours[i].name)).join(', ')}: no ${esc(env.kit)} kit, ${ENV_PENALTY_PCT}% attack.</span>`);
         if (e.res.p.length) log(`In reserve: ${e.res.p.map(i => esc(ours[i].name)).join(', ')}.`, 'dim');
+        if (e.flag) log(`<b class="us">${esc(ours[e.flag.u].name)}</b> takes the field, ${STANCE_WORD[e.flag.stance] || 'holding station'}: hull ${Math.floor((e.flag.hp * 100) / Math.max(1, e.flag.max))}%.`);
+        if (e.launch && e.launch.q.length) log(`In the hangar: ${e.launch.q.map(i => esc(ours[i].name)).join(', ')}. ${e.launch.per} launch${e.launch.per === 1 ? 'es' : ''} a turn from turn 2.`, 'dim');
         await banner(`<div class="kicker">Stage ${e.i + 1} of ${total}</div><div class="tc-big">${esc(th.name)}</div><div>${esc(map.name)} · ${esc(inp.mission.planet)}${envHere ? ` · ${esc(envHere.name)}` : ''}</div>`, 'title', T.stage);
         if (!e.p.length && !e.res.p.length) log(`No unit of yours can fight in the ${esc(th.name)}.`, 'bad');
       } else if (e.t === 'turn') {
@@ -206,7 +223,7 @@ export function playMapBattle(panel, c) {
         await wait(T.turn);
       } else if (e.t === 'arrive') {
         Object.assign(unitOf(e.s, e.u), { x: e.c, y: e.r, f: e.f, on: true }, e.len ? { len: e.len, big: true } : {});
-        log(`${nameOf(e.s, e.u)} comes on from reserve.`, 'dim');
+        log(e.from === 'hangar' ? `${nameOf(e.s, e.u)} launches from ${esc(flagName)}'s hangar.` : `${nameOf(e.s, e.u)} comes on from reserve.`, 'dim');
         await wait(T.arrive);
       } else if (e.t === 'move') {
         const u = unitOf(e.s, e.u);
@@ -235,7 +252,7 @@ export function playMapBattle(panel, c) {
       } else if (e.t === 'shot') {
         const ts = e.s === 'p' ? 'e' : 'p', a = unitOf(e.s, e.u), t = unitOf(ts, e.to);
         a.flash = 1;
-        fx.push({ kind: 'tracer', t0: clock, dur: 360, a: gunAt(a), b: midAt(t), color: e.s === 'p' ? '#7dffb0' : '#ff5468' });
+        fx.push({ kind: 'tracer', t0: clock, dur: 360, a: gunAt(a), b: midAt(t), color: e.k & 64 ? '#ffe27a' : e.s === 'p' ? '#7dffb0' : '#ff5468' });
         await wait(T.shot * 0.4);
         applyHit(t, e.dmg, e.alive);
         float(t, `-${e.dmg}${e.down ? ` ✕${e.down}` : ''}`, e.s === 'p' ? '#ffd27a' : '#ff8a98');
@@ -256,6 +273,22 @@ export function playMapBattle(panel, c) {
       } else if (e.t === 'hold') {
         log(e.n ? `<b class="good">Objective held</b> (${e.n} turn${e.n === 1 ? '' : 's'}).` : '<b class="warn">The objective is contested again.</b>');
         await wait(T.hold);
+      } else if (e.t === 'crippled') {
+        // Engine 9: the flagship's hull is gone. It drops out of the fight, and the mission is lost.
+        const u = ours[e.u], tiles = [];
+        for (let k = 0; k < (u.len || 1); k++) tiles.push([e.c - DIR[u.f || 0][0] * k, e.r - DIR[u.f || 0][1] * k]);
+        fx.push({ kind: 'blast', t0: clock, dur: 1400, tiles, color: '#ff5468' });
+        u.alive = 0; u.dmg = 0; u.hit = 1;
+        log(`<b class="bad">${esc(u.name)} is crippled.</b> She falls out of the line, and the mission is lost.`);
+        await banner(`<div class="tc-big">Flagship crippled</div><div>${esc(u.name)} can fight no more. The mission is lost.</div>`, 'bad', T.crippled);
+        u.on = false; crippled = true;              // (flagHere stays set: no scenery flagship in her place)
+      } else if (e.t === 'flee') {
+        // Engine 9: a hyperspace-capable enemy jumps out: gone, not destroyed.
+        const u = unitOf(e.s, e.u);
+        fx.push({ kind: 'streak', t0: clock, dur: 700, at: midAt(u), d: DIR[u.f || 0], color: '#cfe6ff' });
+        u.on = false;
+        log(`${nameOf(e.s, e.u)} jumps to hyperspace.`, 'warn');
+        await wait(T.flee);
       } else if (e.t === 'withdraw') {
         log('<b class="warn">Withdrawal ordered.</b> The force pulls out.');
         await banner('<div class="tc-big">Withdrawing</div><div>Losses passed your withdrawal order.</div>', 'warn', T.withdraw);
@@ -264,7 +297,7 @@ export function playMapBattle(panel, c) {
         await banner('<div class="tc-big">Stalemate</div><div>The enemy holds its ground.</div>', 'bad', T.stall);
       } else if (e.t === 'stageEnd') {
         const [txt, cls] = STAGE_R[e.r], th = THEATERS[inp.stages[e.i].theater];
-        const note = e.r === 'lost' && inp.stages[e.i].theater === 'space' && e.i < total - 1 ? '<div>The sky is lost: the landing will be strafed, with no support.</div>' : '';
+        const note = e.r === 'lost' && !crippled && inp.stages[e.i].theater === 'space' && e.i < total - 1 ? '<div>The sky is lost: the landing will be strafed, with no support.</div>' : '';
         log(`<b class="${cls}">${esc(th.name)}: ${txt}</b>`);
         await banner(`<div class="kicker">${esc(th.name)}</div><div class="tc-big">${txt}</div>${note}`, cls, T.stageEnd);
       }

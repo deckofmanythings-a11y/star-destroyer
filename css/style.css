@@ -462,6 +462,11 @@ label.check { flex-direction: row; align-items: center; gap: 8px; text-transform
 canvas.stagemap { cursor: pointer; }
 .maptools { gap: 8px; align-items: center; margin-bottom: 6px; }
 .airrow { display: block; margin: 4px 0 8px; } .airrow select { margin-left: 6px; }
+/* Map engine 9: the flagship on the deploy screen (stance, launch order), on the Flagship screen and in the after-action report. */
+.flagrow { margin: 6px 0; } .flagrow select.hold { width: auto; margin: 0 6px; font-size: 12px; padding: 2px 4px; }
+.launchq { margin: 4px 0 8px; } .launchq .flist { margin-top: 4px; } .launchq .frow { padding: 3px 6px; border-left-color: var(--blue); }
+.flagstats { margin: 10px 0 0; }
+.bar.hullbar { height: 6px; margin: 4px 0 8px; } .flagcard.bad .bar.hullbar > i { background: var(--red); }
 .maparena { min-height: 0; }
 .maplegend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
 .maplegend .lg { display: inline-block; width: 11px; height: 11px; margin-right: 5px; vertical-align: -1px; border: 1px solid; }

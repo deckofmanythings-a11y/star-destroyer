@@ -2,7 +2,8 @@
 // next hull brings.
 import * as G from './state.js';
 import { el, esc, credits, toast } from './ui.js';
-import { HULL_BY_ID, TRACKS, trackCost, trackMaxOf, tracksOf, baseBerths, berths, boardSize, timerPct, allTracksMaxed, MEDBAY_PCT, deployCap, hullIndex } from '../data/hulls.js';
+import { HULL_BY_ID, TRACKS, trackCost, trackMaxOf, tracksOf, baseBerths, berths, boardSize, timerPct, allTracksMaxed, MEDBAY_PCT, deployCap, hullIndex, FLAGSHIP, TURBO_ATK_PCT, SHIELD_ARMOR, hullRepairPct } from '../data/hulls.js';
+import { PD_ATK, PD_PCT } from '../data/mapstats.js';
 import { UNITS, BERTH_SEATS, isNamed } from '../data/units.js';
 import { TEMPLATES } from '../data/missions.js';
 import { ARMS } from '../data/combat.js';
@@ -39,8 +40,12 @@ function nextGives(ship, t) {
   const after = berths({ ...ship, tracks: { ...ship.tracks, [t.id]: lvl + 1 } });
   if (t.cap) return `${ARMS[t.cap]} berths ${b[t.cap]} → ${after[t.cap]}`;
   if (t.id === 'bridge') return `Missions on the board ${boardSize(ship)} → ${Math.min(9, boardSize(ship) + 1)}${after.hero > b.hero ? `, hero berths ${b.hero} → ${after.hero}` : ''}`;
-  if (t.id === 'turbo') return `Orbital strikes per Ground Assault ${lvl} → ${lvl + 1}`;
-  if (t.id === 'medbay') return `Recovery timers ${timerPct(ship)}% → ${Math.max(36, timerPct(ship) - MEDBAY_PCT)}%`;
+  const F = FLAGSHIP[ship.hull];
+  if (t.id === 'turbo') return `Orbital strikes per Ground Assault ${lvl} → ${lvl + 1}, flagship attack in space +${lvl * TURBO_ATK_PCT}% → +${(lvl + 1) * TURBO_ATK_PCT}%`;
+  if (t.id === 'medbay') return `Recovery timers ${timerPct(ship)}% → ${Math.max(36, timerPct(ship) - MEDBAY_PCT)}%, hull patched ${hullRepairPct(ship)}% → ${hullRepairPct({ ...ship, tracks: { ...ship.tracks, medbay: lvl + 1 } })}% a mission`;
+  if (t.id === 'shields' && F) return `Flagship armor ${F.armor + lvl * SHIELD_ARMOR} → ${F.armor + (lvl + 1) * SHIELD_ARMOR}`;
+  if (t.id === 'pd') return `Point-defense shot ${lvl ? `${Math.floor((PD_ATK * PD_PCT * lvl) / 100)} attack` : 'none'} → ${Math.floor((PD_ATK * PD_PCT * (lvl + 1)) / 100)} attack, once a turn`;
+  if (t.id === 'flight' && F) return `Squadrons launched a turn ${F.launch + lvl} → ${F.launch + lvl + 1}`;
   return '';
 }
 
@@ -49,6 +54,16 @@ function seatsLine(hull) {
   const i = hullIndex(hull), S = BERTH_SEATS, named = ['infantry', 'fighter', 'armor'].filter(a => isNamed(hull, a));
   const walk = [S.at_at[i] ? `${S.at_at[i]} AT-AT` : '', S.walker[i] ? `${S.walker[i]} AT-ST or AT-AP` : '', `${S.tank[i]} tank${S.tank[i] === 1 ? '' : 's'}`].filter(Boolean).join(', or ');
   return `Each berth seats ${S.soldier[i]} soldiers, ${S.tie[i]} TIEs, ${walk}. ${named.length ? `${named.map(a => ARMS[a]).join(', ')}: one person at a time, by name.` : 'Every arm in whole units.'}${named.length < 3 ? ` ${['infantry', 'fighter', 'armor'].filter(a => !named.includes(a)).map(a => ARMS[a]).join(', ')}: whole units, refilled by Reinforce.` : ''}`;
+}
+
+// The flagship in a Space Battle (map engine 9): its fighting numbers on this hull with these upgrades.
+function flagLine(ship) {
+  const F = FLAGSHIP[ship.hull]; if (!F) return '';
+  const lv = (k) => ship.tracks[k] | 0, under = (ship.repair | 0) > 0, pct = ship.hullPct ?? 100;
+  const hp = Math.min(Math.floor((F.hp * pct) / 100), under ? F.hp >> 1 : F.hp), atk = Math.floor(((under ? F.atk >> 1 : F.atk) * (100 + TURBO_ATK_PCT * lv('turbo'))) / 100);
+  return `<p class="small flagstats"><span class="lbl">In space battles</span> ${hp}/${F.hp} hull · ${under ? `<span class="warn">${atk} attack (under repair)</span>` : `${atk} attack`} × ${F.shots} shot${F.shots === 1 ? '' : 's'} · ${F.armor + SHIELD_ARMOR * lv('shields')} armor · ${F.launch + lv('flight')} squadron${F.launch + lv('flight') === 1 ? '' : 's'} launched a turn${lv('pd') ? ' · point defense' : ''}.
+    ${pct <= 0 ? '<br><span class="bad">Her hull is gone: she sits out space battles until repairs patch her up.</span>' : under ? '<br><span class="warn">Under repair: half attack and half hull at most until the repairs are done.</span>' : ''}
+    <br><span class="dim">She fights every Space Battle you send starfighters to. If her hull reaches 0 she is crippled: the mission is lost, she goes in for repairs and loses some upgrades.</span></p>`;
 }
 
 export function renderFlagship(panel, ctx) {
@@ -88,7 +103,10 @@ export function renderFlagship(panel, ctx) {
       <div><b>${b.armor}</b><span>Vehicle berths</span></div><div><b>${b.hero}</b><span>Hero berths</span></div>
       <div><b>${deployCap(ship)}</b><span>Units per task force</span></div>
       <div><b>${boardSize(ship)}</b><span>Missions on the board</span></div><div><b>${ship.tracks.turbo}</b><span>Orbital strikes</span></div>
-      <div><b>${timerPct(ship)}%</b><span>Recovery time</span></div></div></div>
+      <div><b>${timerPct(ship)}%</b><span>Recovery time</span></div>
+      <div><b class="${(ship.hullPct ?? 100) <= 0 ? 'bad' : (ship.hullPct ?? 100) < 100 ? 'warn' : ''}">${ship.hullPct ?? 100}%</b><span>Hull</span></div>
+      <div><b class="${ship.repair ? 'warn' : ''}">${ship.repair ? `${ship.repair} mission${ship.repair === 1 ? '' : 's'}` : 'None'}</b><span>Under repair</span></div></div>
+      ${flagLine(ship)}</div>
     ${maxed && next ? `<div class="banner red"><b>Every system is at its limit.</b> Sector Command has issued a Proving Action (a Severe mission paying double). It sits in your Special Orders until you win it; win it and you are given the ${esc(next.name)}, which you name.</div>` : ''}
     <div class="grid tracks">${tracksOf(ship.hull).map(track).join('')}</div>
     ${next && !maxed ? '<p class="small dim">Take every system to its limit to earn a Proving Action for the next hull.</p>' : ''}

@@ -121,8 +121,12 @@ export function footprint(meters, cls) {
 //              stage's start, every hyperspace-capable enemy on the map (enemies.js hyper) jumps out with FLEE_PCT % chance
 //   LOOT_FLOOR_PCT  the loot chance never falls below this % of normal however much of the enemy fled
 export const FLAG_MOVE = 1, FLAG_RANGE = 5;
-export const PD_RANGE = 2, PD_ATK = 50, PD_PCT = 100;
-export const FLEE_FROM_TURN = 3, FLEE_HP_PCT = 40, FLEE_PCT = 35;
+export const PD_RANGE = 2;
+export const PD_ATK = 50;
+export const PD_PCT = 100;
+export const FLEE_FROM_TURN = 3;
+export const FLEE_HP_PCT = 40;
+export const FLEE_PCT = 35;
 export const LOOT_FLOOR_PCT = 25;
 // The % of normal every loot chance of a won mission keeps when fledPct % of the enemy's threat points jumped out.
 export const lootPctFor = (fledPct) => Math.max(LOOT_FLOOR_PCT, 100 - Math.max(0, fledPct | 0));

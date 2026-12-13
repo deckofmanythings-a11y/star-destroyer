@@ -13,7 +13,7 @@ import { engineCompatible } from '../data/version.js';
 import { UNIT_BY_ID } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef } from '../data/heroes.js';
-import { HULL_BY_ID } from '../data/hulls.js';
+import { HULL_BY_ID, TRACKS } from '../data/hulls.js';
 import { THEATERS, VET_NAMES, ENV_PENALTY_PCT, ENV_THEATERS } from '../data/combat.js';
 import { ENVIRONMENTS } from '../data/missions.js';
 import { token, aAn, envTag, rankName, unitKind } from './parts.js';
@@ -255,6 +255,27 @@ function mergedHtml(rep) {
     <p class="small dim">Units of one type combined until the new, bigger berths were full; the higher-XP unit kept its equipment and the rest went to the Armory. People kept their designation, rank and experience.</p>` : '<p class="small">Everything fits the new berths as it is: nothing had to merge.</p>'}</section>`;
 }
 
+// Engine 9: what the battle did to the flagship (rules.js flagshipAfter), and the enemies that jumped to hyperspace.
+function flagshipHtml(rep, isRun) {
+  const f = rep.flagship; if (!f || (!f.fought && !f.repair && f.hullPct >= 100)) return '';
+  const hull = HULL_BY_ID[rep.input.ship && rep.input.ship.hull], nm = hull ? hull.name : 'Flagship';
+  const pct = (n) => (f.max ? Math.floor((n * 100) / f.max) : 0), tname = (id) => (TRACKS.find(t => t.id === id) || { name: id }).name;
+  const bar = `<div class="bar hullbar"><i style="width:${Math.max(0, Math.min(100, f.hullPct))}%"></i></div>`;
+  const rows = [];
+  if (f.fought) rows.push(`<li>Hull in the fight: <b>${pct(f.start)}%</b> → <b class="${f.left <= 0 ? 'bad' : f.left < f.start ? 'warn' : 'good'}">${pct(f.left)}%</b> <span class="small dim">(${f.left} of ${f.max} points)</span></li>`);
+  if (f.crippled) rows.push(`<li class="bad"><b>Crippled.</b> Her hull gave out, and the mission was lost with her.</li>`);
+  if (f.lost.length) rows.push(`<li><span class="bad">Destroyed:</span> ${f.lost.map(l => `${esc(tname(l.track))} ${l.from} → ${l.to}`).join(', ')}. Rebuy them on the Flagship screen.</li>`);
+  rows.push(f.repair ? `<li class="warn">Under repair: <b>${f.repair}</b> more mission${f.repair === 1 ? '' : 's'}. Until then she fights at half attack and half hull at most.</li>` : '');
+  rows.push(f.hullPct <= 0 ? '<li>Hull now <b class="bad">0%</b>: she cannot fight until repairs patch her up.</li>' : `<li>Hull after the yard's repairs: <b>${f.hullPct}%</b>.</li>`);
+  return `<section class="card flagcard ${f.crippled ? 'bad' : ''}"><h3>${esc(nm)}</h3>${bar}<ul class="plain">${rows.join('')}</ul>${isRun ? '' : '<p class="small dim">Every completed mission patches the hull; a crippled ship is under repair for a few missions (the Medbay & Repair Bays speed this up).</p>'}</section>`;
+}
+function fledHtml(rep) {
+  const fd = rep.fled; if (!fd || !fd.units.length) return '';
+  const n = {}; for (const x of fd.units) { const d = ENEMY_BY_ID[x.type]; const k = d ? d.name : x.type; n[k] = (n[k] || 0) + 1; }
+  return `<section class="card"><h3>Jumped to hyperspace</h3><p class="small">${Object.entries(n).map(([k, c]) => `${c > 1 ? `${c} × ` : ''}${esc(k)}`).join(', ')}.</p>
+    <p class="small ${fd.lootPct < 100 ? 'warn' : 'dim'}">${fd.pct}% of the enemy fled instead of dying${fd.lootPct < 100 ? `: salvage and equipment chances were cut to <b>${fd.lootPct}%</b>` : ''}.</p></section>`;
+}
+
 function afterAction(ctx) {
   const rep = cur.report, inp = rep.input, [title, cls] = RESULT[rep.result], isRun = cur.sc.isRun, ended = cur.ended;
   const isF = (type) => type && UNIT_BY_ID[type] && UNIT_BY_ID[type].arm !== 'infantry';
@@ -312,6 +333,7 @@ function afterAction(ctx) {
         <p class="small">${gained.length ? `<b>+${rep.xp} xp</b> each: ${gained.join(', ')}` : 'No survivors to gain experience.'}</p>
         ${rep.result !== 'win' ? `<p class="small dim">No credits for a failed mission${isRun ? '' : '; survivors still learn something'}.</p>` : ''}</section>
       <section class="card"><h3>Casualties</h3>${rep.losses.length ? `<ul class="plain">${rep.losses.map(l => `<li>${lossLine(l)}</li>`).join('')}</ul><p class="small dim">${isRun ? (ended ? "They were the run's own: your main forces are untouched." : 'The wounded and damaged sit out the next mission, then return.') : 'The wounded and damaged return to duty after a spell in the medbay or repair bay.'}</p>` : '<p class="good">No casualties.</p>'}</section>
+      ${flagshipHtml(rep, isRun)}${fledHtml(rep)}
       ${rep.heroes.length ? `<section class="card"><h3>Officers</h3><ul class="plain">${rep.heroes.map(h => `<li><b>${esc(HERO_BY_ID[h.id].name)}</b>: <span class="${FATE[h.fate][1]}">${FATE[h.fate][0]}</span></li>`).join('')}</ul></section>` : ''}
       ${gearHtml}
       ${rep.drops.length ? `<section class="card"><h3>Intelligence</h3><ul class="plain">${rep.drops.map(d => `<li>${drop(d)}</li>`).join('')}</ul></section>` : ''}

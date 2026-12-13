@@ -4,7 +4,7 @@
 import { deployCols } from '../data/maps.js';
 
 export const ARM_COLOR = { infantry: '#e6ecf2', fighter: '#8fc7ff', armor: '#c9a25a', hero: '#ff3550' };
-const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+export const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const LEFT_SPACE = 1.6;      // room, in tiles, for the flagship beside a Space Battle map
 
 // Size a canvas for a w x h map at `cell` CSS pixels a tile. -> metrics { cell, ox, oy, W, H, cw, ch }
@@ -32,7 +32,7 @@ const GROUND = { ground: ['#14110c', '#1a1610'], objective: ['#0c1016', '#11161e
 export function drawTerrain(m, rows, theater, opts = {}) {
   const { g, cell } = m, pal = GROUND[theater] || GROUND.ground, space = theater === 'space';
   g.clearRect(0, 0, m.cw, m.ch);
-  if (space && m.left) drawFlagship(m);
+  if (space && m.left && !opts.flagship) drawFlagship(m);          // opts.flagship: the real one is on the map (engine 9)
   for (let r = 0; r < m.H; r++) for (let c = 0; c < m.W; c++) {
     const ch = rows[r][c], x = m.ox + c * cell, y = m.oy + r * cell;
     g.fillStyle = pal[(c + r) % 2]; g.fillRect(x, y, cell, cell);
@@ -53,7 +53,7 @@ export function drawTerrain(m, rows, theater, opts = {}) {
   g.stroke();
   if (opts.pick) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(m.ox + opts.pick[0] * cell + 1, m.oy + opts.pick[1] * cell + 1, cell - 2, cell - 2); }
 }
-// The Captain's flagship, off the left edge of a Space Battle. Cosmetic: it is not in play.
+// The Captain's flagship, off the left edge of a Space Battle, when it is not in the fight. Cosmetic: it is not in play.
 function drawFlagship(m) {
   const { g, cell } = m, h = m.H * cell, x0 = 4, x1 = m.left - 2, mid = m.oy + h / 2;
   g.fillStyle = '#1b2430'; g.strokeStyle = '#5d6b7a'; g.lineWidth = 1.5;
@@ -63,18 +63,25 @@ function drawFlagship(m) {
 }
 // One unit token.
 //   u = { x, y (tile coordinates of its front tile, fractions allowed), f, side: 'p'|'e', short, color, big, alive, size, hp (0..100), hid, dead, sel, flash (0..1), hit (0..1),
-//         len (tiles long, default 2 when big), ang (facing in radians, overrides f while a turn is animated), cap (a capital ship: drawn as a hull) }
+//         len (tiles long, default 2 when big), ang (facing in radians, overrides f while a turn is animated), cap (a capital ship: drawn as a hull),
+//         vlen (a capital ship's length to scale, in tiles: the hull is drawn this long, its stern overhanging the len tiles in play) }
 export function drawUnit(m, u) {
   const { g, cell } = m;
   if (u.dead) return;
   const X = cx(m, u.x), Y = cy(m, u.y), R = cell * 0.38, d = u.ang !== undefined ? [Math.cos(u.ang), Math.sin(u.ang)] : DIR[u.f || 0];
   const len = u.big ? u.len || 2 : 1, back = (len - 1) * cell;                           // a long unit runs back from its front tile
+  const hullBack = u.cap && u.vlen > len ? (u.vlen - 1) * cell : back, wide = u.cap && u.vlen > len ? 1.25 : 0.78;
   g.save();
   if (u.hid) g.globalAlpha = u.side === 'p' ? 0.55 : 0.8;
+  if (hullBack > back) {                                                                 // the tiles really in play, under an oversized hull
+    g.fillStyle = u.side === 'p' ? 'rgba(143,199,255,.10)' : 'rgba(255,84,104,.10)';
+    const bx = X - d[0] * back, by = Y - d[1] * back;
+    g.fillRect(Math.min(X, bx) - cell / 2, Math.min(Y, by) - cell / 2, Math.abs(X - bx) + cell, Math.abs(Y - by) + cell);
+  }
   const body = () => {
     g.beginPath();
     if (u.cap) {                                                                         // a hull: blunt stern, pointed bow
-      const bx = X - d[0] * back, by = Y - d[1] * back, w = R * 0.78, nx = -d[1] * w, ny = d[0] * w;
+      const bx = X - d[0] * hullBack, by = Y - d[1] * hullBack, w = R * wide, nx = -d[1] * w, ny = d[0] * w;
       g.moveTo(X + d[0] * R * 1.1, Y + d[1] * R * 1.1);
       g.lineTo(X + nx - d[0] * R * 0.2, Y + ny - d[1] * R * 0.2); g.lineTo(bx + nx - d[0] * R * 0.85, by + ny - d[1] * R * 0.85);
       g.lineTo(bx - nx - d[0] * R * 0.85, by - ny - d[1] * R * 0.85); g.lineTo(X - nx - d[0] * R * 0.2, Y - ny - d[1] * R * 0.2); g.closePath();
@@ -118,6 +125,17 @@ export function drawTracer(m, a, b, k, color) {
   const h = Math.min(1, k * 2.2), tl = Math.max(0, h - 0.35);
   g.save(); g.globalAlpha = 1 - Math.max(0, k - 0.6) / 0.4; g.strokeStyle = color; g.lineWidth = 2.5; g.shadowColor = color; g.shadowBlur = 8;
   g.beginPath(); g.moveTo(x0 + (x1 - x0) * tl, y0 + (y1 - y0) * tl); g.lineTo(x0 + (x1 - x0) * h, y0 + (y1 - y0) * h); g.stroke(); g.restore();
+}
+// A jump to hyperspace: the ship stretches into a streak along its facing d ([dx, dy]) and is gone.
+export function drawStreak(m, at, d, k, color) {
+  const { g, cell } = m, x0 = cx(m, at[0]), y0 = cy(m, at[1]), far = cell * 40;
+  const head = Math.min(1, k * 1.6) * far, tail = Math.max(0, k * 1.6 - 0.35) * far;
+  g.save(); g.globalAlpha = 1 - Math.max(0, k - 0.5) * 2; g.strokeStyle = color; g.shadowColor = color; g.shadowBlur = 10; g.lineCap = 'round';
+  for (const [w, off] of [[3, 0], [1.2, -0.12], [1.2, 0.12]]) {
+    const nx = -d[1] * cell * off, ny = d[0] * cell * off;
+    g.lineWidth = w; g.beginPath(); g.moveTo(x0 + nx + d[0] * tail, y0 + ny + d[1] * tail); g.lineTo(x0 + nx + d[0] * head, y0 + ny + d[1] * head); g.stroke();
+  }
+  g.restore();
 }
 export function drawBlast(m, tiles, k, color) {
   const { g, cell } = m;

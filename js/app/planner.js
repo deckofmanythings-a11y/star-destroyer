@@ -11,7 +11,7 @@ import { THEATERS, RETREAT, VET_NAMES, vetOf, ENV_PENALTY_PCT, ENV_ARMS, ENV_THE
 import { ENVIRONMENTS } from '../data/missions.js';
 import { gearMods } from '../data/gear.js';
 import { kitOf, active, unitById, heroByUid, leaderOf, autoPick, sizeOf } from '../game/rules.js';
-import { deployCap } from '../data/hulls.js';
+import { deployCap, FLAGSHIP, HULL_BY_ID } from '../data/hulls.js';
 import { kitChoices, kitWorn } from '../game/kits.js';
 import { RUN_CREDIT_PCT } from '../data/run.js';
 import { materielFor, GAMBIT_BONUS_PCT, GAMBIT_ITEM_FLOOR } from '../data/economy.js';
@@ -34,10 +34,15 @@ import { FACTIONS } from '../data/enemies.js';
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat, sc }
 // The armor a kit replaced from this screen, by unit uid, so "No kit" can put it back.
 const armorBefore = {};
-export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' }, from: {}, place: {}, stance: {}, escort: {}, airRow: {}, sel: null, sc, picked: false }; }
+export function planMission(id, sc = MAIN) { if (!plan || plan.mission !== id || plan.sc !== sc) plan = { mission: id, units: [], solo: [], retreat: 'never', gambit: false, orders: { doctrine: 'standard', fire: 'line', orbital: 'spread', support: 'none' }, from: {}, place: {}, stance: {}, escort: {}, airRow: {}, launch: {}, sel: null, sc, picked: false }; }
 // Whether the mission being planned belongs to a Deep Strike (for the nav highlight).
 export const planningRun = () => !!(plan && plan.sc.isRun);
 
+// Map engine 9: the flagship fights the Space Battles (docs/MAP-COMBAT.md section 11).
+const FLAG_STANCES = [
+  { id: 'hold', name: 'Hold station', desc: 'The flagship stays where you put it, turning to bring her guns to bear.' },
+  { id: 'advance', name: 'Advance', desc: 'The flagship moves on the enemy at her best speed. Closer means more targets, and more fire coming back.' },
+];
 const BARRAGE = { id: 'barrage', name: 'Walking barrage', desc: 'One strike a turn on a whole column, starting on the enemy front line and walking deeper. It hits anything of yours in that column too.' };
 const NEED = { infantry: 'infantry', fighter: 'starfighters', armor: 'armor', hero: 'a hero going alone' };
 
@@ -63,6 +68,11 @@ export function renderPlanner(panel, outer) {
   const soloHeroes = plan.solo.map(H);
   const sent = new Set([...chosen.map(u => UNIT_BY_ID[u.type].arm), ...(soloHeroes.length ? ['hero'] : [])]);
   const last = m.stages.length - 1;
+  // Map engine 9: whether the flagship can fight this mission's Space Battles, and what she brings.
+  const FS = MAPMODE ? FLAGSHIP[save.ship.hull] : null, hullPct = Number.isInteger(save.ship.hullPct) ? save.ship.hullPct : 100;
+  const flagFights = !!FS && hullPct > 0 && m.stages.some(st => st.theater === 'space');
+  const perTurn = FS ? FS.launch + (save.ship.tracks.flight | 0) : 0;
+  const flagShip = () => ({ turbo: 0, hull: save.ship.hull, tracks: { turbo: save.ship.tracks.turbo | 0, shields: save.ship.tracks.shields | 0, pd: save.ship.tracks.pd | 0, flight: save.ship.tracks.flight | 0 }, hullPct, repair: save.ship.repair | 0, stance: plan.stance.flagship === 'advance' ? 'advance' : 'hold' });
   // The Gambit, if this mission carries one: an optional bet the Captain takes or leaves here.
   const gb = !sc.isRun && m.gambit ? (MAPMODE ? gambitForMap(m.gambit, m, tierOf(save)) : m.gambit) : null;
   if (!gb) plan.gambit = false;
@@ -109,9 +119,11 @@ export function renderPlanner(panel, outer) {
     const cur = heldTo(uid, arm);
     return `<select class="hold" data-hold="${esc(uid)}" title="Hold this unit back so it is fresh for a later stage">${fits.map((i, n) => `<option value="${n ? i : 0}" ${(n ? i : 0) === cur ? 'selected' : ''}>${n ? `Hold for stage ${i + 1}` : 'From the start'}</option>`).join('')}</select>`;
   };
+  // The order squadrons leave the hangar in stage i: the Captain's order first (those still going), then the rest in force order.
+  const launchOrder = (i, uids) => { const want = (plan.launch[i] || []).filter(uid => uids.includes(uid)); return [...want, ...uids.filter(uid => !want.includes(uid))]; };
   const stageHtml = m.stages.map((st, i) => {
     const th = THEATERS[st.theater];
-    const line = [...chosen.filter(u => th.arms.includes(UNIT_BY_ID[u.type].arm) && heldTo(u.uid, UNIT_BY_ID[u.type].arm) <= i).map(u => ({ short: UNIT_BY_ID[u.type].short, arm: UNIT_BY_ID[u.type].arm, name: u.name })),
+    const line = [...chosen.filter(u => th.arms.includes(UNIT_BY_ID[u.type].arm) && heldTo(u.uid, UNIT_BY_ID[u.type].arm) <= i).map(u => ({ uid: u.uid, short: UNIT_BY_ID[u.type].short, arm: UNIT_BY_ID[u.type].arm, name: u.name })),
       ...(th.arms.includes('hero') ? soloHeroes.filter(h => heldTo(h.uid, 'hero') <= i).map(h => ({ short: 'HERO', arm: 'hero', name: HERO_BY_ID[h.id].name })) : [])];
     let warn = '';
     if (!line.length && th.arms.some(a => sent.has(a))) { const why = `Everyone who could fight the ${th.name} (stage ${i + 1}) is being held back for later.`; warn = `<div class="warnbox bad">${esc(why)}</div>`; if (!blocker) blocker = why; }
@@ -123,12 +135,27 @@ export function renderPlanner(panel, outer) {
     if (MAPMODE) {
       // Map engine 9: the flagship's size class picks the map, scales move and range, and sets how many rows a strafing run covers.
       const mc = mapClassFor(tierOf(save)), KC = MAP_CLASS[mc], band = KC.band;
+      // Engine 9: in a Space Battle the flagship takes the field (when anything is sent), and squadrons leave her hangar in launch order.
+      let flagHtml = '';
+      if (st.theater === 'space' && FS) {
+        if (!flagFights) flagHtml = `<div class="small warn flagrow">${esc(HULL_BY_ID[save.ship.hull].short)}: hull at 0%. She sits this battle out until repairs patch her up.</div>`;
+        else if (line.length) {
+          const order = launchOrder(i, line.map(x => x.uid)), nm = (uid) => esc((line.find(x => x.uid === uid) || {}).name || '');
+          const fsel = `<select class="hold" data-flagstance="1" title="${esc((FLAG_STANCES.find(x => x.id === (plan.stance.flagship || 'hold')) || FLAG_STANCES[0]).desc)}">${FLAG_STANCES.map(x => `<option value="${x.id}" ${x.id === (plan.stance.flagship || 'hold') ? 'selected' : ''}>${esc(x.name)}${x.id === 'hold' ? ' (default)' : ''}</option>`).join('')}</select>`;
+          flagHtml = `<div class="flagrow small"><span class="lbl">Flagship</span> ${esc(HULL_BY_ID[save.ship.hull].short)} · hull <b class="${hullPct < 100 ? 'warn' : ''}">${hullPct}%</b>${save.ship.repair ? ' · <span class="warn">under repair: half attack, half hull</span>' : ''} ${fsel}
+            <span class="dim">Click her on the map, then a tile in the blue columns, to put her bow there. If her hull reaches 0 the mission is lost.</span></div>
+            ${order.length > perTurn ? `<div class="launchq small"><span class="lbl">Launch order</span> <span class="dim">${perTurn} on the map at the start, then ${perTurn} a turn from turn 2.</span>
+              <div class="flist">${order.map((uid, k) => `<div class="frow"><span class="n">${k + 1}</span><div class="grow">${nm(uid)} <span class="dim">· ${k < perTurn ? 'starts on the map' : `launches turn ${2 + Math.floor((k - perTurn) / perTurn)}`}</span></div>
+                <button class="mini" data-lup="${i}:${k}" ${k === 0 ? 'disabled' : ''} title="Launch earlier">▲</button><button class="mini" data-ldown="${i}:${k}" ${k === order.length - 1 ? 'disabled' : ''} title="Launch later">▼</button></div>`).join('')}</div></div>` : ''}`;
+        }
+      }
       const mp = MAP_BY_ID[stageMap(m.id, i, st.theater, mc).id], strafes = st.theater === 'ground' && m.stages.slice(0, i).some(x => x.theater === 'space') && sent.has('fighter');
       return `<div class="card stagecard th-${st.theater}">
         <div class="spread"><h3>${i + 1}. ${esc(th.name)}</h3><span class="small dim">${esc(mp.name)} · ${th.arms.map(a => ARM_WORD[a]).join(', ')}</span></div>
         <div class="mapwrap"><canvas class="stagemap" data-stage="${i}"></canvas></div>
         <div class="small spread maptools"><span class="dim">${plan.sel && plan.sel.stage === i ? 'Now click a tile in the blue columns.' : line.length ? 'Click one of your units, then a tile in the blue columns, to place it.' : 'Commit units to place them.'}</span>
           <button class="mini" data-auto="${i}" ${plan.place[i] && Object.keys(plan.place[i]).length ? '' : 'disabled'}>Auto-place</button></div>
+        ${flagHtml}
         ${strafes ? `<label class="small airrow">If you win the sky, strafe <select data-air="${i}"><option value="-1">the fullest row</option>${mp.rows.slice(0, mp.rows.length - band + 1).map((_, r) => `<option value="${r}" ${plan.airRow[i] === r ? 'selected' : ''}>${band > 1 ? `rows ${r + 1} to ${r + band}` : `row ${r + 1}`}</option>`).join('')}</select></label>` : ''}
         <div class="enemies">${mapEnemies(st.enemies, tierOf(save), st.theater).map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'} · move ${scaleTiles(mapStat(d).move, KC.move)} · range ${scaleTiles(mapStat(d).range, KC.range)}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
         ${hostile && ENV_THEATERS.includes(st.theater) ? `<div class="small envline">${envTag(envId)} Infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack and are slowed by rough ground.</div>` : ''}
@@ -176,7 +203,7 @@ export function renderPlanner(panel, outer) {
   </div>`;
 
   // Map combat: a stance for each unit (data/mapstats.js), and who an escort follows.
-  for (const key of ['stance', 'escort']) for (const k of Object.keys(plan[key])) if (!plan.units.includes(k) && !plan.solo.includes(k)) delete plan[key][k];
+  for (const key of ['stance', 'escort']) for (const k of Object.keys(plan[key])) if (!(key === 'stance' && k === 'flagship') && !plan.units.includes(k) && !plan.solo.includes(k)) delete plan[key][k];
   const stanceSel = (uid, def, hero) => {
     if (!MAPMODE) return '';
     const ms = mapStat(def, hero), cur = plan.stance[uid] || ms.stance;
@@ -303,6 +330,16 @@ export function renderPlanner(panel, outer) {
     wrap.querySelectorAll('[data-stance]').forEach(sel => { sel.onchange = (e) => { plan.stance[sel.dataset.stance] = e.target.value; redraw(); }; });
     wrap.querySelectorAll('[data-escort]').forEach(sel => { sel.onchange = (e) => { if (e.target.value) plan.escort[sel.dataset.escort] = e.target.value; else delete plan.escort[sel.dataset.escort]; redraw(); }; });
     wrap.querySelectorAll('[data-auto]').forEach(b => { b.onclick = () => { delete plan.place[+b.dataset.auto]; plan.sel = null; redraw(); }; });
+    wrap.querySelectorAll('[data-flagstance]').forEach(sel => { sel.onchange = (e) => { if (e.target.value === 'advance') plan.stance.flagship = 'advance'; else delete plan.stance.flagship; redraw(); }; });
+    // Launch order: swap two neighbors in the stage's hangar queue.
+    const moveLaunch = (key, by) => {
+      const [i, k] = key.split(':').map(Number), st = m.stages[i], th = THEATERS[st.theater];
+      const order = launchOrder(i, chosen.filter(u => th.arms.includes(UNIT_BY_ID[u.type].arm) && heldTo(u.uid, UNIT_BY_ID[u.type].arm) <= i).map(u => u.uid));
+      if (k + by < 0 || k + by >= order.length) return;
+      [order[k], order[k + by]] = [order[k + by], order[k]]; plan.launch[i] = order; redraw();
+    };
+    wrap.querySelectorAll('[data-lup]').forEach(b => { b.onclick = () => moveLaunch(b.dataset.lup, -1); });
+    wrap.querySelectorAll('[data-ldown]').forEach(b => { b.onclick = () => moveLaunch(b.dataset.ldown, 1); });
     wrap.querySelectorAll('[data-air]').forEach(sel => { sel.onchange = (e) => { const v = +e.target.value; if (v >= 0) plan.airRow[+sel.dataset.air] = v; else delete plan.airRow[+sel.dataset.air]; }; });
     // Each stage's map: where the enemy starts, and where your units will (placed by you, or automatically).
     const entries = [...chosen.map(u => ({ uid: u.uid, type: u.type, name: u.name, alive: active(u, now), size: sizeOf(save, u), vet: 0, arm: UNIT_BY_ID[u.type].arm })), ...soloHeroes.map(h => ({ uid: h.uid, solo: h.id, name: HERO_BY_ID[h.id].name, alive: 1, vet: 0, arm: 'hero' }))];
@@ -310,32 +347,52 @@ export function renderPlanner(panel, outer) {
       const i = +cv.dataset.stage, st = m.stages[i], th = THEATERS[st.theater], mc = mapClassFor(tierOf(save)), mp = stageMap(m.id, i, st.theater, mc);
       const force = entries.filter(f => th.arms.includes(f.arm) && heldTo(f.uid, f.arm) <= i);
       // The engine's own placement, by running just this stage's setup.
-      const lay = simulateMap({ engineVersion: MAP_ENGINE_VERSION, mapClass: mc, seed: 1, env: envId, stages: [{ ...st, enemies: mapEnemies(st.enemies, tierOf(save), st.theater), map: mp }], force: force.length ? force : [], ship: { turbo: 0 }, retreat: 'never', place: [plan.place[i] || {}] }).events.find(e => e.t === 'stage');
+      const lay = simulateMap({ engineVersion: MAP_ENGINE_VERSION, mapClass: mc, seed: 1, env: envId, stages: [{ ...st, enemies: mapEnemies(st.enemies, tierOf(save), st.theater), map: mp }], force: force.length ? force : [], ship: flagShip(), retreat: 'never', place: [plan.place[i] || {}], launch: [plan.launch[i] || []] }).events.find(e => e.t === 'stage');
       const rows = mp.flip ? MAP_BY_ID[mp.id].rows.slice().reverse() : MAP_BY_ID[mp.id].rows;
       const mt = fit(cv, lay.w, lay.h, cellFor(Math.max(260, cv.parentElement.clientWidth || 360), lay.w, st.theater, 46, lay.w > 10 ? 9 : 18), st.theater);   // a large map shrinks to fit a phone (9 px tiles at 30 wide)
-      drawTerrain(mt, rows, st.theater, { zone: true });
+      drawTerrain(mt, rows, st.theater, { zone: true, flagship: !!lay.flag });
+      const at = {}, mark = (c, r, uid) => { (at[c + ',' + r] = at[c + ',' + r] || []).push(uid); };
+      if (lay.flag) {                                                       // engine 9: the flagship, to scale, her stern overhanging
+        const F = lay.flag;
+        for (let k = 0; k < F.len; k++) mark(F.c - k, F.r, 'flagship');
+        drawUnit(mt, { x: F.c, y: F.r, f: F.f, side: 'p', short: { raider: 'RDR', arquitens: 'ARQ', victory: 'VSD', imperial: 'ISD', executor: 'SSD' }[save.ship.hull] || 'FLAG', color: '#c7d3df', big: F.len > 1, len: F.len, vlen: F.vlen, cap: true, alive: 1, size: 1, hp: Math.floor((F.hp * 100) / Math.max(1, F.max)), hid: false, sel: !!plan.sel && plan.sel.stage === i && plan.sel.uid === 'flagship' });
+      }
       lay.e.forEach((x) => { if (x.c < 0) return; const d = ENEMY_BY_ID[x.type]; drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'e', short: d.short, color: FACTIONS[d.faction].color, big: (x.len || 1) > 1, len: x.len, cap: lay.cls !== undefined && d.arm === 'capital', alive: x.alive, size: d.size, hp: 100, hid: !!x.hid }); });
-      const at = {};
-      lay.p.forEach((x) => { const f = force[x.u], def = f.solo ? { arm: 'hero' } : UNIT_BY_ID[f.type], ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null); const len = x.len || (ms.big ? 2 : 1), D4 = [[1, 0], [0, 1], [-1, 0], [0, -1]][x.f || 0];
-        for (let k = 0; k < len; k++) at[(x.c - D4[0] * k) + ',' + (x.r - D4[1] * k)] = f.uid;
+      const hangar = new Set(lay.launch ? lay.launch.q : []);
+      // Walkers first, so infantry and heroes standing under an AT-AT still show (engine 9 lets them share its tiles).
+      lay.p.slice().sort((a, b) => (mapStat(force[b.u].solo ? { arm: 'hero' } : UNIT_BY_ID[force[b.u].type]).big ? 1 : 0) - (mapStat(force[a.u].solo ? { arm: 'hero' } : UNIT_BY_ID[force[a.u].type]).big ? 1 : 0)).forEach((x) => { const f = force[x.u], def = f.solo ? { arm: 'hero' } : UNIT_BY_ID[f.type], ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null); const len = x.len || (ms.big ? 2 : 1), D4 = [[1, 0], [0, 1], [-1, 0], [0, -1]][x.f || 0];
+        for (let k = 0; k < len; k++) mark(x.c - D4[0] * k, x.r - D4[1] * k, f.uid);
         drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'p', short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[f.arm], big: len > 1, len, alive: f.alive, size: f.solo ? 1 : f.size || def.size, hp: 100, hid: false, sel: !!plan.sel && plan.sel.stage === i && plan.sel.uid === f.uid }); });
+      if (hangar.size) cv.title = `In the hangar: ${[...hangar].map(u => force[u].name).join(', ')}`;
+      // Engine 9 (not in space): infantry and heroes may stand on an AT-AT's tiles, and an AT-AT may stand over them.
+      const byUid = (uid) => force.find(f => f.uid === uid), walker = (f) => !!f && !f.solo && !!mapStat(UNIT_BY_ID[f.type]).big, soft = (f) => !!f && (f.arm === 'infantry' || f.arm === 'hero');
+      const shares = (uid, here) => st.theater !== 'space' && uid !== 'flagship' && here.every(h => h !== 'flagship' && h !== uid) && (soft(byUid(uid)) ? here.every(h => walker(byUid(h))) : walker(byUid(uid)) && here.every(h => soft(byUid(h))));
       cv.onclick = (ev) => {
         const box = cv.getBoundingClientRect(), t = tileAt(mt, ev.clientX - box.left, ev.clientY - box.top); if (!t) return;
-        const here = at[t[0] + ',' + t[1]];
-        if (here) { plan.sel = plan.sel && plan.sel.stage === i && plan.sel.uid === here ? null : { stage: i, uid: here }; redraw(); return; }
-        if (!plan.sel || plan.sel.stage !== i) return;
+        const here = at[t[0] + ',' + t[1]] || [], mine = plan.sel && plan.sel.stage === i ? plan.sel.uid : null;
+        if (here.length && !(mine && shares(mine, here))) {
+          // Select what stands here (click again for the one under it, or to let go).
+          const k = here.indexOf(mine), next = k < 0 ? here[here.length - 1] : k > 0 ? here[k - 1] : null;
+          plan.sel = next ? { stage: i, uid: next } : null; redraw(); return;
+        }
+        if (!mine) return;
         if (t[0] >= deployCols(lay.w)) { toast('Place units in the blue columns on your side.'); return; }
         if (rows[t[1]][t[0]] === '#') { toast('Nothing can stand there.'); return; }
-        // Keep everyone where they are now, then move the chosen unit.
+        // Keep everyone where they are now, then move the chosen unit (the flagship: her bow, with her hull inside the zone).
         const fixed = {}; lay.p.forEach((x) => { fixed[force[x.u].uid] = [x.c, x.r]; });
-        fixed[plan.sel.uid] = t; plan.place[i] = fixed; plan.sel = null; redraw();
+        if (lay.flag) fixed.flagship = [lay.flag.c, lay.flag.r];
+        if (mine === 'flagship') {
+          if (t[0] < lay.flag.len - 1) toast(`Her hull is ${lay.flag.len} tiles long: the bow goes at least ${lay.flag.len} columns in.`);
+          fixed.flagship = [Math.max(t[0], lay.flag.len - 1), t[1]];
+        } else fixed[mine] = t;
+        plan.place[i] = fixed; plan.sel = null; redraw();
       };
     };
     requestAnimationFrame(() => wrap.querySelectorAll('canvas.stagemap').forEach(paintStage));
   }
   wrap.querySelector('#launch').onclick = async (e) => {
     e.target.disabled = true;
-    const r = await ctx.run(() => G.act(sc.act.deploy, { map: MAPMODE, plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat, gambit: !!plan.gambit, orders: plan.orders, from: plan.from, place: plan.place, stance: plan.stance, escort: plan.escort, airRow: plan.airRow } }));
+    const r = await ctx.run(() => G.act(sc.act.deploy, { map: MAPMODE, plan: { mission: plan.mission, units: plan.units, solo: plan.solo, retreat: plan.retreat, gambit: !!plan.gambit, orders: plan.orders, from: plan.from, place: plan.place, stance: plan.stance, escort: plan.escort, airRow: plan.airRow, launch: plan.launch } }));
     if (!r) { redraw(); return; }
     if (!r.report) { toast('The server sent no battle report.'); plan = null; ctx.go(sc.home); return; }
     // Hide what the mission paid into the main account until the playback ends. A run mission pays
