@@ -12,7 +12,7 @@ import { f, input, FORCES, FORCES_V6 } from './fixtures.mjs';
 import { mapClassFor, MAP_SIZE } from '../js/data/maps.js';
 import { mapEnemies, footprint, FLAG_RANGE, PD_RANGE, FLEE_FROM_TURN, FLEE_HP_PCT } from '../js/data/mapstats.js';
 
-const FLAG_PIN = 'e36e2ae1';
+const FLAG_PIN = 'b2780448';            // 0.12.0 balance pass: lighter flagship, launch rates, break-off (was e36e2ae1)
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; if (bad < 40) console.log('FAIL', m); } };
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
@@ -387,7 +387,7 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
 { // the flagship: invariants, launches, point defense, stances, crippling, flee; determinism; no flagship without a hull
   const HULLS = ['raider', 'arquitens', 'victory', 'imperial', 'executor'], ENEMY = ['reb_cr90', 'reb_ywing', 'reb_xwing', 'reb_awing', 'dro_munificent', 'dro_hyena', 'dro_vulture', 'pir_gunship', 'pir_z95', 'pla_cruiser', 'pla_fighter', 'reb_gr75'];
   const sum = { flagShots: 0, pdShots: 0, launches: 0, fled: 0, crippled: 0, capTurns: 0 }, res = { win: 0, loss: 0, withdrawn: 0 };
-  let all = '', fledStages = 0, lossOnCripple = 0, advMoves = 0, holdMoves = 0, droidFled = 0;
+  let all = '', fledStages = 0, lossOnCripple = 0, advMoves = 0, holdMoves = 0, droidFled = 0, breakoffs = 0;
   for (let s = 1; s <= 200; s++) {
     const t = s % 5, hull = HULLS[t], n = 3 + (s % 6);
     const enemies = Array.from({ length: n + t * 2 }, (_, k) => ({ type: ENEMY[(s * 7 + k * 3) % ENEMY.length], vet: k % 3 }));
@@ -419,6 +419,14 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
         lossOnCripple++;
       }
     }
+    // 0.12.0 balance pass: with no squadron left the flagship fights on FLAG_ALONE_TURNS turns at most, then breaks off
+    const bo = a.events.findIndex(e => e.t === 'breakoff');
+    if (bo >= 0) {
+      breakoffs++;
+      ok(a.events[bo + 1].t === 'stageEnd' && a.events[bo + 1].r === 'lost' && !a.flagship.crippled && a.stages[0].result === 'lost', 'a flagship alone breaks off: the stage is lost, she is not crippled ' + s);
+      ok(a.units.every((u, k) => UNIT_BY_ID[force[k].type].arm !== 'fighter' || u.alive <= 0), 'she breaks off only with every squadron gone ' + s);
+    }
+    if (a.stages[0].result === 'won' && st.flag) ok(a.units.some((u, k) => UNIT_BY_ID[force[k].type].arm === 'fighter' && u.alive > 0) || !a.events.some(e => e.t === 'breakoff'), 'no breakoff in a won stage ' + s);
     if (a.fledPct) {
       fledStages++;
       ok(a.stages[0].fled.length && a.stages[0].fled.every(idx => ENEMY_BY_ID[enemies[idx].type].hyper) && a.stages[0].fledPct === a.fledPct, 'fled bookkeeping ' + s);
@@ -433,8 +441,9 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
   ok(sum.flagShots > 300 && sum.launches > 100 && sum.pdShots > 30, 'the flagship fires, launches and defends itself: ' + JSON.stringify(sum));
   ok(holdMoves === 0 && advMoves > 0, `a holding flagship never moves ahead, an advancing one does (${holdMoves} / ${advMoves})`);
   ok(sum.crippled > 3 && sum.crippled === lossOnCripple, 'flagships get crippled sometimes: ' + sum.crippled);
+  ok(breakoffs > 5, 'flagships left alone break off: ' + breakoffs);
   ok(fledStages > 20 && sum.fled > 20 && droidFled === 0, `enemies flee (${fledStages} stages, ${sum.fled} units), droid and planetary fighters never: ${droidFled}`);
-  console.log(`flagship (engine 9): 200 battles ${JSON.stringify(res)} ${JSON.stringify(sum)}, ${fledStages} stages with fled enemies`);
+  console.log(`flagship (engine 9): 200 battles ${JSON.stringify(res)} ${JSON.stringify(sum)}, ${fledStages} stages with fled enemies, ${breakoffs} break-offs`);
   console.log('flagship regression hash (200 cases):', fnv1a(all));
   ok(fnv1a(all) === FLAG_PIN, 'the 0.12.0 flagship regression hash is unchanged');
 }

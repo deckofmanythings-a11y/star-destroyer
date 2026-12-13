@@ -44,7 +44,7 @@ export const MAP_FOE_PCT_V8 = { space: [62, 70, 91, 270, 340], ground: [42, 81, 
 // tougher one: the stage's enemy list is repeated up to this % of its size (extra units that do not
 // fit in the enemy's deploy zone come on as reserves).
 // Deep Strike on the map: enemy strength by the run ship's hull, on top of the table above (fitted with test/run-sim.mjs).
-export const MAP_RUN_PCT = [117, 77, 77, 86];            // refitted for 0.12.0 to the finish rates before it (run-sim)
+export const MAP_RUN_PCT = [99, 76, 66, 72];             // 0.12.0 balance pass (difficulty tables, flagship): refitted to the same finish rates (was 117, 77, 77, 86)
 export const MAP_RUN_PCT_V8 = [105, 72, 79, 89];         // 0.9.0 to 0.11 (map engines 7 and 8)
 export const MAP_FOE_COUNT_PCT = { ground: [100, 100, 150, 224, 450] };
 export function mapEnemies(enemies, tier, theater) {
@@ -61,10 +61,40 @@ export const foeScaleAt = (tier, theater, p) => {
   const b = (MAP_FOE_BARE[theater] || [])[tier], lo = b === undefined ? 100 : b, q = Math.max(0, Math.min(100, p | 0));
   return Math.floor(lo + ((100 - lo) * q) / 100);
 };
-// On top of that, by difficulty 0..5: the hardest missions bring more enemy units, which a full force
-// on a map handles better than it did in lanes.
-export const MAP_DIFF_PCT = [100, 100, 100, 100, 108, 106];
-export const foePct = (tier, theater, diff = 3) => Math.floor((((MAP_FOE_PCT[theater] || MAP_FOE_PCT.objective)[tier] || 100) * (MAP_DIFF_PCT[diff] || 100)) / 100);
+// On top of that, by difficulty 0..5 (0.9.0 to 0.11, map engines 7 and 8): the hardest missions bring more enemy units,
+// which a full force on a map handles better than it did in lanes. Kept for the record; nothing reads it now.
+export const MAP_DIFF_PCT_V8 = [100, 100, 100, 100, 108, 106];
+// Map engine 9 (0.12.0, docs/MAP-COMBAT.md section 12): on top of MAP_FOE_PCT, by theater, flagship (Raider .. Executor)
+// and difficulty 1..5, so that the stars mean the same on every hull. Fitted with test/difficulty-fit.mjs.
+export const MAP_DIFF_PCT = {
+  space:     [[74, 81, 98, 245, 245], [115, 153, 170, 229, 192], [77, 96, 105, 142, 113], [48, 64, 87, 123, 102], [38, 60, 81, 117, 96]],
+  ground:    [[170, 209, 209, 229, 182], [153, 158, 150, 150, 145], [98, 145, 167, 188, 167], [52, 68, 89, 105, 92], [38, 58, 81, 109, 89]],
+  objective: [[93, 117, 142, 128, 113], [89, 111, 119, 117, 100], [78, 78, 98, 105, 87], [156, 213, 258, 277, 245], [78, 111, 142, 170, 142]],
+};
+// And by mission template, for the missions of more than one stage (by flagship): their task force is split between the
+// theaters (one deployment cap for the whole mission) and the infantry fights every surface stage, so the same enemy per
+// stage would make them far harder than the single-stage missions of the same stars. Fitted with test/difficulty-fit.mjs.
+export const MAP_TPL_PCT = {
+  hideout:   [106, 101, 103, 94, 52],
+  garrison:  [111, 113, 105, 101, 73],
+  assault:   [100, 111, 103, 75, 55],
+  subjugate: [100, 100, 101, 81, 62],
+};
+// And by the enemy faction, theater and flagship: the factions' rosters differ a great deal on a map (pirates hold a building
+// far better than rebels do; a planetary army in the open far worse), so this evens them out at the same stars.
+// Fitted with test/difficulty-fit.mjs (F) at difficulty 4 and 5.
+export const MAP_FACTION_PCT = {
+  space:     { rebels: [62, 105, 107, 114, 115], pirates: [103, 74, 95, 88, 94], planetary: [100, 105, 102, 99, 101], droids: [142, 102, 94, 95, 101] },
+  ground:    { rebels: [124, 96, 115, 114, 121], pirates: [83, 72, 89, 92, 98], planetary: [94, 88, 95, 92, 94], droids: [95, 79, 94, 100, 107] },
+  objective: { rebels: [112, 110, 107, 107, 114], pirates: [93, 93, 81, 83, 86], planetary: [109, 107, 107, 100, 105], droids: [99, 109, 98, 101, 105] },
+};
+const diffPct = (tier, theater, diff) => { const row = (MAP_DIFF_PCT[theater] || MAP_DIFF_PCT.objective)[tier]; return (row && row[(diff | 0) - 1]) || 100; };
+// foePct(tier, theater, diff, tpl, faction): the enemy strength % on one stage of a mission (rules.js, when it is fought).
+export const foePct = (tier, theater, diff = 3, tpl = '', faction = '') => {
+  const t = (MAP_TPL_PCT[tpl] || [])[tier] || 100, f = (((MAP_FACTION_PCT[theater] || MAP_FACTION_PCT.objective)[faction]) || [])[tier] || 100;
+  const base = Math.floor((((MAP_FOE_PCT[theater] || MAP_FOE_PCT.objective)[tier] || 100) * diffPct(tier, theater, diff)) / 100);
+  return Math.floor((Math.floor((base * t) / 100) * f) / 100);
+};
 export const MAX_TURNS = 20;          // a stage not won by then is lost (map engines 7 and 8; engine 9: MAP_CLASS turns)
 export const HOLD_TURNS = 2;          // turns in a row on the objective that win the stage
 export const HOLD_CLEAR = 2;          // ... with no enemy this close to it
@@ -121,6 +151,9 @@ export function footprint(meters, cls) {
 //              stage's start, every hyperspace-capable enemy on the map (enemies.js hyper) jumps out with FLEE_PCT % chance
 //   LOOT_FLOOR_PCT  the loot chance never falls below this % of normal however much of the enemy fled
 export const FLAG_MOVE = 1, FLAG_RANGE = 5;
+// FLAG_ALONE_TURNS  turns the flagship fights on with no squadron left (on the map or in the hangar) before it breaks off
+//                   and the Space Battle is lost (0.12.0 balance pass): it cannot win the sky alone, but it can be caught.
+export const FLAG_ALONE_TURNS = 2;
 export const PD_RANGE = 2;
 export const PD_ATK = 50;
 export const PD_PCT = 100;

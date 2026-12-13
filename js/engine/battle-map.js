@@ -52,6 +52,8 @@
 //   shot    k bit 64: a Point-Defense Batteries reaction shot by the flagship (all round, no line of sight needed)
 //   { t:'crippled', u, c, r }        the flagship's hull points reach 0: it leaves the map and the mission is lost
 //   { t:'flee', s:'e', u, c, r }     a hyperspace-capable enemy jumps out (gone, not destroyed)
+//   { t:'breakoff', u }              the flagship, alone for FLAG_ALONE_TURNS turns with no squadron left, breaks off: the
+//                                    stage is lost (it ends with stageEnd 'lost')
 //   beats   + 'crippled' (10), 'flee' (7, the first jump of a stage)
 // Result additions (engine 9): flagship: { max, start, left, crippled } when it fought (hull points: full, at the start, left); fledPct = % of the
 //   threat points of every Space Battle fought that fled; stages[i].fled = [enemy index...] and stages[i].fledPct
@@ -905,7 +907,7 @@ export function simulateMap(input) {
       }
     };
     for (const u of mine) u.lead = u.escortUid ? mine.find(x => x.uid === u.escortUid && x !== u) || null : null;
-    let held = 0;
+    let held = 0, alone = 0;
     for (let turn = 1; turn <= LAST_TURN; turn++) {
       ev.push({ t: 'turn', n: turn });
       arrivals();
@@ -931,6 +933,10 @@ export function simulateMap(input) {
       }
       if (!anyAlive(foes)) return 'won';
       if (!anyAlive(mine)) return 'lost';
+      // Engine 9: the flagship cannot hold the sky alone. Once no squadron is left (on the map or in the hangar) it fights on
+      // for at most FLAG_ALONE_TURNS more turns, under fire, then breaks off and the stage is lost (0.12.0 balance pass,
+      // docs/MAP-COMBAT.md section 12).
+      if (fl && !anyAlive(squad) && ++alone > MS.FLAG_ALONE_TURNS) { ev.push({ t: 'breakoff', u: fl.idx }); return 'lost'; }
       if (retreatPct > 0 && squad.reduce((n, u) => n + hpLeft(u), 0) * 100 < startHp * retreatPct) { ev.push({ t: 'withdraw' }); return 'withdrawn'; }
     }
     ev.push({ t: 'stall' });

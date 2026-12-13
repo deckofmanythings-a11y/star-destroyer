@@ -617,7 +617,7 @@ export function runMission(g, plan, now, opts = {}) {
       }),
       // Map engine 9: the order squadrons leave the flagship's hangar in each space stage (uids of the force; the rest follow).
       launch: offer.stages.map((_, i) => { const src = plan.launch && plan.launch[i]; return Array.isArray(src) ? uniqIds(src).filter(uid => force.some(f => f.uid === uid)) : []; }),
-      foePct: offer.stages.map(s => Math.floor((foePct(tier(g), s.theater, offer.diff) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000)),
+      foePct: offer.stages.map(s => Math.floor((foePct(tier(g), s.theater, offer.diff, offer.tpl, offer.faction) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000)),
       airRow: offer.stages.map((_, i) => { const r = plan.airRow && plan.airRow[i]; return Number.isInteger(r) ? r : -1; }),
     };
   }

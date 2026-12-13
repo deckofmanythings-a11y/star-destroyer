@@ -302,6 +302,10 @@ export function playMapBattle(panel, c) {
       } else if (e.t === 'withdraw') {
         log('<b class="warn">Withdrawal ordered.</b> The force pulls out.');
         await banner('<div class="tc-big">Withdrawing</div><div>Losses passed your withdrawal order.</div>', 'warn', T.withdraw);
+      } else if (e.t === 'breakoff') {
+        // Engine 9 (0.12.0): no squadron left; the flagship cannot hold the sky alone.
+        log('<b class="bad">No squadrons left.</b> The flagship breaks off and the sky is lost.');
+        await banner('<div class="tc-big">Breaking off</div><div>With every squadron gone, the flagship cannot hold the sky alone.</div>', 'bad', T.breakoff);
       } else if (e.t === 'stall') {
         log('<b class="bad">Out of time.</b> The enemy holds.');
         await banner('<div class="tc-big">Stalemate</div><div>The enemy holds its ground.</div>', 'bad', T.stall);

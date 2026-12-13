@@ -677,7 +677,7 @@ console.log('scale ok');
   { let crip = null, x = null, tries = 0;
     for (let seed = 100; !crip && seed < 160; seed++) {
       x = full('imperial'); x.ship.hullPct = 2; const id = spaceOffer(x, seed * 7);
-      const before = { ...x.ship.tracks }, m = fly(x, id); tries++;
+      const before = { ...x.ship.tracks }, m = fly(x, id, { stance: { flagship: 'advance' } }); tries++;   // held back, she is rarely within reach
       if (m.report.flagship.crippled) crip = { m, before };
     }
     assert.ok(crip, 'a flagship at 2% hull gets crippled in a hard space battle (' + tries + ' tries)');
@@ -698,7 +698,7 @@ console.log('scale ok');
     // under repair it fights at half attack and half hull at most; crippled again, it loses nothing more and the repair restarts
     let again = null;
     for (let seed = 300; !again && seed < 400; seed++) {
-      const y = JSON.parse(JSON.stringify(x)); y.ship.hullPct = 2; const id = spaceOffer(y, seed * 13), t0 = { ...y.ship.tracks }, m3 = fly(y, id);
+      const y = JSON.parse(JSON.stringify(x)); y.ship.hullPct = 2; const id = spaceOffer(y, seed * 13), t0 = { ...y.ship.tracks }, m3 = fly(y, id, { stance: { flagship: 'advance' } });
       if (m3.battle.flagship) assert.ok(m3.battle.flagship.start <= m3.battle.flagship.max >> 1, 'under repair: half hull at most');
       if (m3.report.flagship.crippled) again = { y, t0, m3 };
     }

@@ -76,12 +76,14 @@ export const allTracksMaxed = (ship) => TRACKS.every(t => (ship.tracks[t.id] | 0
 //   spd     initiative (slow)          launch  squadrons launched from the hangar per turn, before Flight Control
 // Move and range are data/mapstats.js FLAG_MOVE and FLAG_RANGE, scaled by the map's class like everyone's.
 export const FLAGSHIP = {
-  raider:    { hp: 300, atk: 55, armor: 50, shots: 1, spd: 4, launch: 1 },
-  arquitens: { hp: 600, atk: 70, armor: 60, shots: 1, spd: 3, launch: 1 },
-  victory:   { hp: 1400, atk: 95, armor: 75, shots: 2, spd: 2, launch: 2 },
-  imperial:  { hp: 2600, atk: 120, armor: 90, shots: 3, spd: 2, launch: 3 },
-  executor:  { hp: 6000, atk: 160, armor: 110, shots: 4, spd: 1, launch: 4 },
+  raider:    { hp: 200, atk: 45, armor: 45, shots: 1, spd: 4, launch: 1 },
+  arquitens: { hp: 360, atk: 55, armor: 50, shots: 1, spd: 3, launch: 2 },
+  victory:   { hp: 700, atk: 70, armor: 60, shots: 1, spd: 2, launch: 2 },
+  imperial:  { hp: 1200, atk: 85, armor: 70, shots: 2, spd: 2, launch: 4 },
+  executor:  { hp: 2400, atk: 100, armor: 80, shots: 3, spd: 1, launch: 6 },
 };
+// 0.12.0 as first built (too strong: it all but won hard space battles alone and was never crippled):
+// raider 300/55/50/1/4/1, arquitens 600/70/60/1/3/1, victory 1400/95/75/2/2/2, imperial 2600/120/90/3/2/3, executor 6000/160/110/4/1/4.
 export const TURBO_ATK_PCT = 10;         // flagship attack per Turbolaser Batteries level
 export const SHIELD_ARMOR = 10;          // flagship armor per Deflector Shields level
 // Hull damage (save.ship.hullPct, 0..100) and repair (save.ship.repair, completed missions left).
