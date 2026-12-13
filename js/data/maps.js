@@ -4,9 +4,12 @@
 //   ~  rough       #  blocked (wall, cliff, asteroid)  O  objective
 // The Captain deploys in the left-hand columns, the enemy in the right-hand ones.
 // A map can be flipped top to bottom (stage.map.flip) for variety.
+// Size classes (cls): 0 the original maps (map engines 7 and 8, and engine 9 if a battle is given one), 1 twice that size
+// each way (engine 9, Raider and Arquitens), 2 three times (engine 9, Victory and up). The large maps are in maps-large.js.
 import { hashString } from '../engine/rng.js';
+import { MAPS_LARGE } from './maps-large.js';
 
-export const MAPS = [
+const MAPS_CLASSIC = [
   // Ground Assault, 10 x 6
   { id: 'crossroads', theater: 'ground', name: 'Crossroads', rows: [
     '...c..~.c.',
@@ -75,16 +78,31 @@ export const MAPS = [
     '....#.....',
     '..........' ] },
 ];
+for (const m of MAPS_CLASSIC) m.cls = 0;
+export const MAPS = MAPS_CLASSIC.concat(MAPS_LARGE);
 export const MAP_BY_ID = Object.fromEntries(MAPS.map(m => [m.id, m]));
-export const MAPS_BY_THEATER = {};
-for (const m of MAPS) (MAPS_BY_THEATER[m.theater] = MAPS_BY_THEATER[m.theater] || []).push(m);
+// MAPS_BY_CLASS[cls][theater] = the maps of that size for that theater, in the order above.
+export const MAPS_BY_CLASS = [{}, {}, {}];
+for (const m of MAPS) (MAPS_BY_CLASS[m.cls][m.theater] = MAPS_BY_CLASS[m.cls][m.theater] || []).push(m);
+// The original maps by theater: what engines 7 and 8 pick from when a stage names no map.
+export const MAPS_BY_THEATER = MAPS_BY_CLASS[0];
+// Map engine 9: the size class a flagship's battles are fought on (tier 0 Raider .. 4 Executor).
+export const mapClassFor = (tier) => ((tier | 0) <= 1 ? 1 : 2);
+// Grid sizes [width, height] by class and theater.
+export const MAP_SIZE = [
+  { ground: [10, 6], objective: [7, 5], covert: [6, 4], space: [10, 6] },
+  { ground: [20, 12], objective: [14, 10], covert: [12, 8], space: [20, 12] },
+  { ground: [30, 18], objective: [21, 15], covert: [18, 12], space: [30, 18] },
+];
 
 // The map a mission's stage is fought on: fixed by the mission's id, so the Captain sees it before committing.
-export function stageMap(missionId, i, theater) {
-  const list = MAPS_BY_THEATER[theater], h = hashString(String(missionId) + ':' + i);
+// cls = the size class (mapClassFor); absent = the original maps, as before engine 9.
+export function stageMap(missionId, i, theater, cls = 0) {
+  const list = MAPS_BY_CLASS[cls] && MAPS_BY_CLASS[cls][theater] ? MAPS_BY_CLASS[cls][theater] : MAPS_BY_CLASS[0][theater], h = hashString(String(missionId) + ':' + i);
   return { id: list[h % list.length].id, flip: (h >>> 8) & 1 };
 }
-// Columns each side may deploy in.
-export const deployCols = (width) => (width >= 10 ? 3 : 2);
+// Columns each side may deploy in: 3 on the old 10-wide maps and 2 on the narrower ones (unchanged), and about 18% of
+// the width on the large maps: 4 on 20-wide, 5 on 30-wide, 3 on 14, 4 on 21, 2 on 12, 3 on 18.
+export const deployCols = (width) => (width <= 10 ? (width >= 10 ? 3 : 2) : Math.max(2, Math.round((width * 18) / 100)));
 // Theaters where standing on the objective wins the stage.
 export const CAPTURE_THEATERS = ['ground', 'objective'];

@@ -54,4 +54,29 @@ for (const p of Object.keys(PLANET_ENV)) ok(PLANETS.includes(p) && ENVIRONMENTS[
 START_FORCE.forEach(s => ok(UNIT_BY_ID[s.type] && s.n <= berthSize('raider', s.type), 'start ' + s.type));
 import { RUN_START } from '../js/data/run.js';
 RUN_START.forEach((s, i) => { const b = baseBerths(HULLS[i].id); for (const arm of ['infantry', 'fighter', 'armor']) ok(s.units.filter(t => UNIT_BY_ID[t].arm === arm).length <= b[arm], `run start ${i} fits ${arm} berths`); s.units.forEach(t => ok(berthSize(HULLS[i].id, t) > 0 && UNIT_BY_ID[t].tier <= i, `run start ${i} can carry ${t}`)); });
+// Battle maps (data/maps.js, data/maps-large.js): sizes by class, rectangular rows, known tiles, exactly one objective
+// where standing on it wins (none elsewhere), deploy zones with room for the largest task force of the class, every
+// passable tile reachable from every other (so nothing is walled off, the objective included), and the flagship rows.
+import { MAPS, MAP_SIZE, MAPS_BY_CLASS, deployCols, CAPTURE_THEATERS } from '../js/data/maps.js';
+ok(new Set(MAPS.map(m => m.id)).size === MAPS.length, 'map ids unique');
+for (const cls of [1, 2]) for (const th of Object.keys(THEATERS)) ok((MAPS_BY_CLASS[cls][th] || []).length >= (th === 'covert' ? 2 : 3), `class ${cls} has enough ${th} maps`);
+for (const m of MAPS) {
+  const [w, h] = MAP_SIZE[m.cls][m.theater], rows = m.rows, tag = 'map ' + m.id;
+  ok(rows.length === h && rows.every(r => r.length === w), `${tag} is ${w} x ${h} with rectangular rows`);
+  ok(rows.every(r => /^[.ch=~#O]+$/.test(r)), tag + ' uses only known tiles');
+  const nO = rows.join('').split('O').length - 1;
+  ok(CAPTURE_THEATERS.includes(m.theater) ? nO === 1 : nO === 0, `${tag} has ${CAPTURE_THEATERS.includes(m.theater) ? 'one objective' : 'no objective'} (${nO})`);
+  const D = deployCols(w), free = (c0, c1) => { let n = 0; for (const r of rows) for (let c = c0; c <= c1; c++) if (r[c] !== '#') n++; return n; };
+  const need = m.cls === 0 ? 6 : m.cls === 1 ? 6 + 3 : DEPLOY_CAP[DEPLOY_CAP.length - 1] + 3;   // the largest task force (plus Expanded bays) of the class
+  if (m.theater !== 'covert') ok(free(0, D - 1) >= Math.min(need, D * h - 2), `${tag} deploy zone holds ${need} units (${free(0, D - 1)})`);
+  // One 4-connected region: a flood from the first passable tile reaches them all.
+  const pass = [], seen = new Set(); rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '#') pass.push(y * w + x); }));
+  const stack = [pass[0]]; seen.add(pass[0]);
+  while (stack.length) { const n = stack.pop(), x = n % w, y = (n - x) / w; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h || rows[Y][X] === '#' || seen.has(Y * w + X)) continue; seen.add(Y * w + X); stack.push(Y * w + X); } }
+  ok(seen.size === pass.length, `${tag} is connected (${pass.length - seen.size} tiles cut off)`);
+  if (m.theater === 'space') {
+    ok(Array.isArray(m.flagship) && m.flagship[0] >= 0 && m.flagship[1] < h && m.flagship[0] < m.flagship[1], tag + ' has flagship rows');
+    if (m.cls) for (let r = m.flagship[0]; r <= m.flagship[1]; r++) ok(rows[r][0] === '.' && rows[r][1] === '.', `${tag} keeps the flagship's columns clear (row ${r})`);
+  }
+}
 console.log(bad ? `data-check: ${bad} failures` : 'data-check ok'); process.exit(bad ? 1 : 0);
