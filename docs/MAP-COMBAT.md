@@ -892,7 +892,7 @@ not cut.
 - After a mission that did not cripple it: hull carries the damage taken (not the repair cap), then every
   completed mission (space or not) patches `hullRepairPct = floor(34 * 100 / timerPct)` points and ticks `repair`
   down by one.
-- Crippled: `hullPct` 0 (no patch that mission, so the next mission it cannot fight), `repair =
+- Crippled: `hullPct` 25 (`FLAG_CRIPPLED_PCT`; no patch that mission, so it fights the next space battle at a quarter hull), `repair =
   max(2, floor((4 * timerPct + 50) / 100))`, and, unless it was already under repair, `FLAG_LOSS[tier]` (1, 1, 2, 2, 2)
   upgrade levels are destroyed: each pick with the mission seed's rng (`seed ^ 0x0f1a6c5d`) among tracks above 0
   whose loss still leaves every unit and officer a berth, re-evaluated per pick (one track may lose twice).
