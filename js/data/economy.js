@@ -32,6 +32,13 @@ export const TIER_PAY = [80, 150, 270, 460, 1400];
 export const TIER_SPACE_PCT = [38, 42, 70, 100, 100];
 export const DIFF_PCT = [0, 55, 80, 105, 135, 170];           // difficulty 1..5
 export const DIFF_NAMES = ['', 'Routine', 'Contested', 'Dangerous', 'Severe', 'Suicidal'];
+// What the stars mean, on every flagship (0.12.0, measured with test/difficulty-sim.mjs; docs/MAP-COMBAT.md section 12).
+export const DIFF_DESC = ['',
+  'No real risk: you win, and few are even hurt.',
+  'Light risk: a few lost for good, a failure almost never.',
+  'Losses you will notice, and now and then a failed mission.',
+  'Needs a plan. Careless orders fail about a third of these, at heavy cost.',
+  'Needs a careful plan. Careless orders fail half of these and lose whole units.'];
 export const DIFF_WEIGHTS = [0, 30, 30, 22, 12, 6];
 export const REWARD_PCT = [0, 170, 195, 225, 265, 320];        // credits per 100 threat points
 export const XP_PCT = 45;                                     // unit xp per 100 threat points (win); a third on a loss

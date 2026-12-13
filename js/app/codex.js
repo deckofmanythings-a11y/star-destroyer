@@ -6,7 +6,7 @@ import { ENEMIES, FACTIONS } from '../data/enemies.js';
 import { HEROES, HERO_RARITY, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
 import { HULLS, TRACKS, TRACK_BASE_COST, BOARD_BASE, MEDBAY_PCT, DEPLOY_CAP, baseBerths, maxBerths, tracksOf, trackMaxOf, FLAGSHIP, TURBO_ATK_PCT, SHIELD_ARMOR, FLAG_REPAIR_PCT, FLAG_REPAIR_MISSIONS, FLAG_REPAIR_MIN, FLAG_LOSS } from '../data/hulls.js';
 import { ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS, MIN_DEATH_PCT } from '../data/combat.js';
-import { THEATERS, ARMS, MAX_ROUNDS, VET_XP, VET_NAMES, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, DEATH_PCT, LEADER_HIT_CAP, LEADER_DEATH_PCT } from '../data/combat.js';
+import { THEATERS, ARMS, MAX_ROUNDS, VET_XP, VET_NAMES, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, DEATH_PCT, WIPED_DEATH_PCT, LEADER_HIT_CAP, LEADER_DEATH_PCT } from '../data/combat.js';
 import * as E from '../data/economy.js';
 import { TEMPLATES, ARCS, ENVIRONMENTS, PLANET_ENV } from '../data/missions.js';
 import { GEAR_SLOTS, SLOT_NAMES, RARITIES, ITEMS, AFFIXES } from '../data/gear.js';
@@ -48,6 +48,7 @@ function mapBattleHtml() {
     <ul>
       <li>Turbolaser Batteries add ${TURBO_ATK_PCT}% to her attack per level; Deflector Shields add ${SHIELD_ARMOR} armor per level; Flight Control launches one more squadron a turn per level.</li>
       <li>Point-Defense Batteries: once a turn she fires at an enemy starfighter that comes within ${MS.PD_RANGE} tiles of her (more on the larger maps), all round and with no line of sight needed: attack ${MS.PD_ATK} per level.</li>
+      <li>She cannot hold the sky alone: once no squadron is left (on the map or in her hangar) she fights on for ${MS.FLAG_ALONE_TURNS} more turns at most, then breaks off and the Space Battle is lost.</li>
       <li>Your starfighters launch from her hangar: as many as she launches a turn start on the map, the rest come out from turn 2, that many a turn, on the free tiles nearest her. You set the order on the deploy screen.</li>
       <li>Her hull damage carries over to the next stage and the next mission. Every completed mission patches ${FLAG_REPAIR_PCT}% of her hull (more with the Medbay & Repair Bays).</li>
       <li><b>Crippled</b>: if her hull reaches 0 the mission is lost on the spot. She goes in for repairs for ${FLAG_REPAIR_MISSIONS} missions (at least ${FLAG_REPAIR_MIN}, fewer with the Medbay), during which she fights at half attack and with half her hull at most, and the damage destroys ${[...new Set(FLAG_LOSS)].join(' or ')} levels of her systems (${HULLS.map((h, i) => `${esc(h.short)} ${FLAG_LOSS[i]}`).join(', ')}), never one that would leave a unit without a berth. A flagship crippled again while still under repair loses nothing more. She limps home with a quarter of her hull, so the next Space Battle finds her fragile.</li>
@@ -111,7 +112,8 @@ export function renderCodex(panel) {
     <h2>Missions</h2>
     <p>The board holds ${BOARD_BASE} missions plus one per Bridge level (at most 9) and is redealt every ${min(E.BOARD_MS)}; you can pay to redeal it sooner. A board mission is gone once you attempt it, win or lose. Special Orders (cards) stay in your hand until you win them.</p>
     ${table(['Mission', 'Stages', 'From', 'Against'], TEMPLATES.map(t => [`<b>${esc(t.name)}</b><div class="small dim">${esc(t.text)}</div>`, t.stages.map(s => THEATERS[s].name).join(' → '), esc(HULLS[t.minTier].short), t.factions.map(f => FACTIONS[f].short).join(', ') + (t.heroOnly ? ' <span class="small dim">(only offered once you have a hero)</span>' : '')]))}
-    ${table(['Difficulty', 'Enemy strength', 'Pay per 100 threat', 'How often', 'Special Order drop on a win'], E.DIFF_NAMES.slice(1).map((n, i) => [`${i + 1}. ${n}`, `${E.DIFF_PCT[i + 1]}%`, `${E.REWARD_PCT[i + 1]} cr`, pct(E.DIFF_WEIGHTS[i + 1], dsum), `${E.CARD_DROP_PCT[i + 1]}%`]))}
+    ${table(['Difficulty', 'What to expect', 'Enemy strength', 'Pay per 100 threat', 'How often', 'Special Order drop on a win'], E.DIFF_NAMES.slice(1).map((n, i) => [`${i + 1}. ${n}`, esc(E.DIFF_DESC[i + 1]), `${E.DIFF_PCT[i + 1]}%`, `${E.REWARD_PCT[i + 1]} cr`, pct(E.DIFF_WEIGHTS[i + 1], dsum), `${E.CARD_DROP_PCT[i + 1]}%`]))}
+    <p>The stars mean the same on every flagship: the enemy is scaled to the ship you command, the mission's stages and the faction you face. From four stars on, how you fight matters as much as what you send: doctrine and fire orders, stances (overwatch for long guns, escorts for walkers), the bombardment plan, the support you buy, the flagship's station and the order your squadrons launch in, and when to withdraw.</p>
     <p>Win: the full reward, and every surviving unit gains the mission's xp. Lose or withdraw: no credits, a third of the xp. Special Operations pay ${E.CARD_REWARD_PCT}% of a normal mission. Each win also has a ${E.ARC_DROP_PCT}% chance to start a story arc you haven't begun; winning a chapter deals the next one.</p>
     <h3>Story arcs</h3>
     <ul>${ARCS.map(a => `<li><b>${esc(a.name)}</b> (${esc(FACTIONS[a.faction].name)}): ${a.chapters.map(c => esc(c.name)).join(' → ')}</li>`).join('')}</ul>
@@ -134,8 +136,8 @@ export function renderCodex(panel) {
     ${table(['Order', 'Meaning'], Object.values(RETREAT).map(r => [esc(r.name), esc(r.desc)]))}
 
     <h2>Losses</h2>
-    <p>After the battle, every member put out of action is either lost for good or comes back after a while. Losing the mission makes it worse. A unit reduced to nobody is destroyed and goes on the Memorial. In a named unit the battle picks who was hit, by designation; the dead go on the Memorial by name, the wounded go to the medbay one by one.</p>
-    ${table(['Arm', 'Lost for good (mission won)', '(mission lost)'], deathRows)}
+    <p>After the battle, every member put out of action is either lost for good or comes back after a while. Losing the mission makes it worse, and a unit <b>wiped out</b> (nobody of those who went is standing at the end) loses far more: each of its fallen is lost for good ${WIPED_DEATH_PCT[0]}% of the time on a won mission, ${WIPED_DEATH_PCT[1]}% on a lost or withdrawn one, whatever the arm. A unit with nobody left, aboard or recovered, is <b>destroyed for good</b>: it goes on the Memorial, its berth is free, its veterancy is gone, an officer leading it is relieved, and its gear is lost (some salvaged on a win). In a named unit the battle picks who was hit, by designation; the dead go on the Memorial by name, the wounded go to the medbay one by one.</p>
+    ${table(['Arm', 'Lost for good (mission won)', '(mission lost)'], [...deathRows, ['<b>Unit wiped out</b>', `${WIPED_DEATH_PCT[0]}%`, `${WIPED_DEATH_PCT[1]}%`]])}
     <p>A hero leading a unit is hit with a chance equal to the unit's losses (at most ${LEADER_HIT_CAP}%, or certain if the unit is wiped out); a hit hero dies ${LEADER_DEATH_PCT[0]}% of the time on a won mission, ${LEADER_DEATH_PCT[1]}% on a lost one, ${LEADER_DEATH_PCT[2]}% if the unit was wiped out. Otherwise they are wounded.</p>
 
     <h2>Timers</h2>

@@ -6,7 +6,7 @@ import { esc, timeLeft, credits } from './ui.js';
 import { UNIT_BY_ID, RANKS, slackFor } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { THEATERS, ARMS, VET_NAMES, VET_XP, vetOf, efficacy, LEAD_ATK, LEAD_ARMOR } from '../data/combat.js';
-import { DIFF_NAMES, materielFor, START_FORCE } from '../data/economy.js';
+import { DIFF_NAMES, DIFF_DESC, materielFor, START_FORCE } from '../data/economy.js';
 import { objectiveText } from '../game/gambits.js';
 import { ARC_BY_ID, ENVIRONMENTS, envOf } from '../data/missions.js';
 
@@ -104,7 +104,7 @@ export function envTag(env) {
 }
 
 export const factionTag = (id) => `<span class="fac" style="--c:${FACTIONS[id].color}">${esc(FACTIONS[id].name)}</span>`;
-export const diffTag = (d) => `<span class="diff d${d}" title="Difficulty ${d} of 5">${'◆'.repeat(d)}${'◇'.repeat(5 - d)} ${esc(DIFF_NAMES[d])}</span>`;
+export const diffTag = (d) => `<span class="diff d${d}" title="Difficulty ${d} of 5. ${esc(DIFF_DESC[d] || '')}">${'◆'.repeat(d)}${'◇'.repeat(5 - d)} ${esc(DIFF_NAMES[d])}</span>`;
 export const theaterChips = (stages) =>
   `<span class="chips">${stages.map((s, i) => `<span class="chip th-${s.theater}">${i + 1}. ${esc(THEATERS[s.theater].name)}</span>`).join('<span class="arrow">›</span>')}</span>`;
 
@@ -136,6 +136,7 @@ export function missionCard(m, opts = {}) {
     <div class="mrow">${theaterChips(m.stages)}</div>
     <div class="small dim">Needs: ${armsNeeded(m.stages)}</div>
     <div class="small dim">Enemy units: ${m.stages.map(s => s.enemies.length).join(' / ')}</div>
+    <div class="small diffdesc d${m.diff}">${esc(DIFF_DESC[m.diff] || '')}</div>
     <p class="flav">${esc(m.text)}</p>
     ${m.gambit && !opts.run ? `<div class="gtag" title="${esc(m.gambit.objs.map(objectiveText).join(' · '))}">◆ Gambit: ${esc(m.gambit.name)} · ${m.gambit.objs.length} objective${m.gambit.objs.length === 1 ? '' : 's'}</div>` : ''}
     <div class="spread reward"><span><b>${credits(m.credits)}</b> cr</span>${opts.run ? '' : `<span class="matc"><b>${credits(materielFor(m.credits))}</b> materiel</span>`}<span><b>${m.xp}</b> xp</span></div>

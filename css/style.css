@@ -105,6 +105,7 @@ table.rep th { font: 600 11px Rajdhani, sans-serif; letter-spacing: .15em; text-
 .fac { color: var(--c); font-weight: 600; }
 .diff { font: 600 12px Rajdhani, sans-serif; letter-spacing: .06em; color: var(--warn); white-space: nowrap; }
 .diff.d1, .diff.d2 { color: var(--good); } .diff.d4 { color: #ff9a5a; } .diff.d5 { color: var(--bad); }
+.diffdesc { color: var(--dim, #9aa); } .diffdesc.d4 { color: #ff9a5a; } .diffdesc.d5 { color: var(--bad); }
 
 /* Mission cards */
 .mission { border-top: 2px solid var(--c); display: flex; flex-direction: column; gap: 6px; }
