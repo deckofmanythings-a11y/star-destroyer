@@ -37,7 +37,7 @@ import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
 import { UNITS, UNIT_BY_ID, NAMES, BERTH_SEATS, berthSize, canCarry, isNamed, RANK_WEIGHTS, MEMBER_NAME_MAX } from '../data/units.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
-import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed, deployCap, DEPLOY_CAP, baseBerths, maxBerths, FLAG_LOSS, hullRepairPct, repairMissions } from '../data/hulls.js';
+import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed, deployCap, DEPLOY_CAP, baseBerths, maxBerths, FLAG_LOSS, FLAG_CRIPPLED_PCT, hullRepairPct, repairMissions } from '../data/hulls.js';
 import { THEATERS, RETREAT, VET_XP, VET_ATK, vetOf } from '../data/combat.js';
 import { ARCS, ARC_BY_ID, envOf } from '../data/missions.js';
 import { GEAR_SLOTS, RARITIES, RARITY_BY_ID, RARITY_ORDER, ITEMS, ITEM_BY_ID, AFFIXES, gearMods, itemName, itemScore } from '../data/gear.js';
@@ -777,7 +777,7 @@ function flagshipAfter(g, input, battle) {
   if (fs) {
     Object.assign(out, { max: fs.max, start: fs.start, left: fs.left, crippled: !!fs.crippled });
     const base = Math.floor((fs.max * ship.hullPct) / 100), hp = base - Math.max(0, fs.start - fs.left);
-    ship.hullPct = fs.crippled ? 0 : Math.max(1, Math.min(100, Math.floor((hp * 100) / fs.max)));
+    ship.hullPct = fs.crippled ? FLAG_CRIPPLED_PCT : Math.max(1, Math.min(100, Math.floor((hp * 100) / fs.max)));
   }
   if (out.crippled) {
     const was = ship.repair;

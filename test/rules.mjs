@@ -683,7 +683,7 @@ console.log('scale ok');
     assert.ok(crip, 'a flagship at 2% hull gets crippled in a hard space battle (' + tries + ' tries)');
     const { m, before } = crip, rep = m.report.flagship;
     assert.equal(m.report.result, 'loss', 'a crippled flagship loses the mission');
-    assert.equal(x.ship.hullPct, 0); assert.equal(x.ship.repair, repairMissions(x.ship)); assert.ok(x.ship.repair >= 2 && x.ship.repair <= 4);
+    assert.equal(x.ship.hullPct, 25); assert.equal(x.ship.repair, repairMissions(x.ship)); assert.ok(x.ship.repair >= 2 && x.ship.repair <= 4);
     assert.equal(rep.lost.length, FLAG_LOSS[3], 'two upgrade levels destroyed on an Imperial');
     for (const l of rep.lost) assert.ok(l.to === l.from - 1 && before[l.track] >= l.from, 'each loss is one level of a system that had it');
     const tot = (t) => Object.values(t).reduce((a, b) => a + b, 0);
@@ -691,10 +691,10 @@ console.log('scale ok');
     const c = berths(x.ship), n = R.berthsUsed(x);
     assert.ok(n.infantry <= c.infantry && n.fighter <= c.fighter && n.armor <= c.armor && n.hero <= c.hero, 'nobody is left without a berth');
     assert.equal(simulateMap(m.report.input).hash, m.report.hash, 'the client replays the crippling');
-    // next mission: no hull points, so the flagship stays out; the repair ticks and patches the hull
+    // next mission: she limps in at a quarter hull and still fights; the repair ticks and patches the hull
     const id2 = spaceOffer(x, 9000, 1), r2 = fly(x, id2);
-    assert.ok(!r2.report.flagship.fought && !r2.battle.flagship && !r2.battle.events.some(e => e.t === 'stage' && e.flag), 'at 0% hull the flagship cannot fight');
-    assert.equal(x.ship.repair, repairMissions(x.ship) - 1); assert.equal(x.ship.hullPct, hullRepairPct(x.ship));
+    assert.ok(r2.report.flagship.fought && r2.battle.flagship.start === Math.floor(r2.battle.flagship.max * 25 / 100), 'a crippled flagship fights the next space battle at a quarter hull');
+    if (!r2.report.flagship.crippled) { assert.equal(x.ship.repair, repairMissions(x.ship) - 1); assert.ok(x.ship.hullPct > 0 && x.ship.hullPct <= Math.min(100, 25 + hullRepairPct(x.ship))); }
     // under repair it fights at half attack and half hull at most; crippled again, it loses nothing more and the repair restarts
     let again = null;
     for (let seed = 300; !again && seed < 400; seed++) {
