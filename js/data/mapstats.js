@@ -67,9 +67,9 @@ export const MAP_DIFF_PCT_V8 = [100, 100, 100, 100, 108, 106];
 // Map engine 9 (0.12.0, docs/MAP-COMBAT.md section 12): on top of MAP_FOE_PCT, by theater, flagship (Raider .. Executor)
 // and difficulty 1..5, so that the stars mean the same on every hull. Fitted with test/difficulty-fit.mjs.
 export const MAP_DIFF_PCT = {
-  space:     [[74, 81, 98, 245, 245], [115, 153, 170, 229, 192], [77, 96, 105, 142, 113], [48, 64, 87, 123, 102], [38, 60, 81, 117, 96]],
-  ground:    [[170, 209, 209, 229, 182], [153, 158, 150, 150, 145], [98, 145, 167, 188, 167], [52, 68, 89, 105, 92], [38, 58, 81, 109, 89]],
-  objective: [[93, 117, 142, 128, 113], [89, 111, 119, 117, 100], [78, 78, 98, 105, 87], [156, 213, 258, 277, 245], [78, 111, 142, 170, 142]],
+  space:     [[74, 81, 98, 245, 252], [115, 153, 170, 229, 192], [77, 96, 105, 142, 113], [48, 64, 87, 123, 102], [38, 60, 81, 117, 98]],
+  ground:    [[170, 209, 209, 229, 187], [153, 158, 150, 150, 145], [98, 145, 167, 188, 167], [52, 68, 89, 105, 92], [38, 58, 81, 109, 91]],
+  objective: [[93, 117, 142, 128, 116], [89, 111, 119, 117, 100], [78, 78, 98, 105, 87], [156, 213, 258, 277, 245], [78, 111, 142, 170, 144]],
 };
 // And by mission template, for the missions of more than one stage (by flagship): their task force is split between the
 // theaters (one deployment cap for the whole mission) and the infantry fights every surface stage, so the same enemy per
