@@ -697,7 +697,9 @@ export function runMission(g, plan, now, opts = {}) {
       const went = new Set(f.members), gain = withXp(u);
       for (const m of u.members) if (went.has(m.id)) m.xp += gain;
     } else u.xp += withXp(u);
-    if (a.dead || a.out || promoted) report.losses.push({ uid: u.uid, name: u.name, type: u.type, dead: a.dead, out: a.out, destroyed, ...(a.hit ? { hit: a.hit } : {}), ...(promoted ? { promoted } : {}) });
+    // wiped: nobody who went was standing at the end (each fallen member rolled aftermath's WIPED_DEATH_PCT); destroyed: and
+    // nobody is left aboard either, so the unit is gone for good (its berth, rank and leader freed, its gear lost or salvaged).
+    if (a.dead || a.out || promoted) report.losses.push({ uid: u.uid, name: u.name, type: u.type, dead: a.dead, out: a.out, destroyed, ...(a.wiped ? { wiped: true } : {}), ...(a.hit ? { hit: a.hit } : {}), ...(promoted ? { promoted } : {}) });
   });
   for (const hf of after.heroes) {
     const h = g.heroes.find(x => x.id === hf.id); if (!h) continue;

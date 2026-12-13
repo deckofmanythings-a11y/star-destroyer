@@ -294,12 +294,14 @@ function afterAction(ctx) {
   const promo = (l) => (l.promoted ? `<div class="small good">${esc(l.promoted.id)}${l.promoted.name ? ` “${esc(l.promoted.name)}”` : ''} promoted to ${esc(rankName(l.type, l.promoted.rank))} in the field.</div>` : '');
   const lossLine = (l) => {
     const [k, w] = isF(l.type) ? ['destroyed', 'damaged'] : ['killed', 'wounded'];
-    if (l.destroyed) return `<b>${esc(l.name)}</b>: <span class="bad">destroyed</span>${l.dead ? ` (${l.dead} ${k})` : ''}${named(l)}`;
+    if (l.destroyed) return `<b>${esc(l.name)}</b>: <span class="bad">destroyed for good</span>${l.dead ? ` (${l.dead} ${k})` : ''}. ${isRun ? 'Gone for the rest of the run.' : 'Struck from your forces: its berth is free, its rank is gone.'}${named(l)}`;
     const parts = [];
+    if (l.wiped) parts.push('<span class="bad">wiped out</span>');
     if (l.dead) parts.push(`<span class="bad">${l.dead} ${k}</span>`);
     if (l.out) parts.push(`<span class="warn">${l.out} ${w}</span>`);
-    return `<b>${esc(l.name)}</b>${parts.length ? ': ' + parts.join(', ') : ''}${named(l)}${promo(l)}`;
+    return `<b>${esc(l.name)}</b>${parts.length ? ': ' + parts.join(', ') : ''}${l.wiped ? `<div class="small dim">Survives only through those ${l.out ? 'pulled out alive' : 'left aboard'}.</div>` : ''}${named(l)}${promo(l)}`;
   };
+  const goneForGood = rep.losses.filter(l => l.destroyed);
   const destroyed = new Set(rep.losses.filter(l => l.destroyed).map(l => l.uid));
   const kia = new Set(rep.heroes.filter(h => h.fate === 'kia').map(h => h.id));
   const gained = inp.force.filter(f => (f.solo ? !kia.has(f.solo) : !destroyed.has(f.uid))).map(f => esc(f.solo ? HERO_BY_ID[f.solo].name : f.name));
@@ -326,6 +328,7 @@ function afterAction(ctx) {
       <ul class="plain gchecks">${rep.gambit.checks.map(c => `<li><span class="${c.ok ? 'good' : 'bad'}">${c.ok ? '✓' : '✕'}</span> ${esc(c.text)}</li>`).join('')}</ul>
       <p class="small">${rep.gambit.ok ? 'The bonus is in the reward below, with the item you were promised.' : rep.result === 'win' ? 'You won the mission, but the bet is lost: it pays no credits and no materiel.' : 'The mission was lost, and the bet with it.'}</p></section>` : ''}
     ${rep.gambit && !rep.gambit.taken && rep.result === 'win' ? `<p class="small dim">You left the ${esc(rep.gambit.name)} Gambit alone. ${rep.gambit.checks.every(c => c.ok) ? 'As it turned out, every objective was met.' : 'It would not have come off.'}</p>` : ''}
+    ${goneForGood.length ? `<div class="banner red"><b>Destroyed for good:</b> ${goneForGood.map(l => esc(l.name)).join(', ')}. Everyone in ${goneForGood.length === 1 ? 'that unit' : 'those units'} fell and nobody was recovered.</div>` : ''}
     ${ordersLine(inp, rep)}
     <div class="aar-grid">
       <section class="card"><h3>Reward</h3><div class="big"><b>${credits(rep.credits)}</b> cr${rep.materiel ? ` · <span class="matc"><b>${credits(rep.materiel)}</b> materiel</span>` : ''}</div>

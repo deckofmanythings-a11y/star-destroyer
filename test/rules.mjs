@@ -734,4 +734,52 @@ console.log('scale ok');
   }
   console.log('flagship ok');
 }
+
+// 0.12.0: a unit wiped out in the battle (nobody who went is standing at the end) loses far more of its fallen for good,
+// and when nobody is left at all it is destroyed: off the roster, berth free, leader relieved, kit lost or salvaged.
+{
+  const { WIPED_DEATH_PCT, DEATH_PCT } = await import('../js/data/combat.js');
+  const rate = (result, alive, o = {}) => {
+    let dead = 0, fell = 0, wipedSeen = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const inp = { seed, force: [{ uid: 'a', type: o.type || 'stormtrooper', alive: 10, gear: o.gear || [] }], ship: o.ship || {} };
+      const a = aftermath(inp, { result, units: [{ uid: 'a', start: 10 + alive, alive, lost: 10, hurt: 0 }] }).units[0];
+      dead += a.dead; fell += a.dead + a.out; wipedSeen += a.wiped ? 1 : 0;
+    }
+    return { pct: (dead * 100) / fell, wiped: wipedSeen };
+  };
+  const near = (x, want, m) => ok(Math.abs(x - want) < 3, `${m}: ${x.toFixed(1)}% (want ${want}%)`);
+  const w = rate('win', 0), l = rate('loss', 0), wd = rate('withdrawn', 0), sv = rate('win', 1), sl = rate('loss', 1);
+  near(w.pct, WIPED_DEATH_PCT[0], 'wiped unit, mission won'); near(l.pct, WIPED_DEATH_PCT[1], 'wiped unit, mission lost'); near(wd.pct, WIPED_DEATH_PCT[1], 'wiped unit, withdrawn');
+  near(sv.pct, DEATH_PCT.infantry[0], 'a unit with a survivor keeps the usual odds (won)'); near(sl.pct, DEATH_PCT.infantry[1], '(lost)');
+  ok(w.wiped === 400 && sv.wiped === 0, 'aftermath flags wiped units, and only those');
+  near(rate('win', 0, { type: 'tie_ln' }).pct, WIPED_DEATH_PCT[0], 'the same for every arm');
+  near(rate('win', 0, { ship: { survival: 20 } }).pct, WIPED_DEATH_PCT[0] - 20, 'survival (Medevac) still takes points off');
+  near(rate('loss', 0, { ship: { survival: -15 } }).pct, 95, 'never above 95%');
+
+  // Through the rules: a lone squad thrown at a hopeless objective.
+  let destroyed = 0, kept = 0, aboard = 0;
+  for (let n = 0; n < 200 && (destroyed < 5 || kept < 3 || aboard < 3); n++) {
+    const h = R.newGame(now, 'Wiped'), u = h.units[0];
+    const extra = n % 3 === 0;                                // a wounded member stays aboard: the unit cannot be destroyed
+    if (extra) u.members[0].woundedUntil = now + 1e9;
+    const hero = h.heroes[0];
+    h.board.offers = [{ id: 'ww', tpl: 'sweep', name: 'T', text: '', planet: 'Lothal', faction: 'rebels', diff: 5, credits: 10, xp: 10, threat: 100,
+      stages: [{ theater: 'objective', enemies: [{ type: 'reb_commandos', vet: 4 }, { type: 'reb_commandos', vet: 4 }, { type: 'reb_commandos', vet: 4 }, { type: 'reb_troopers', vet: 4 }] }] }];
+    const m = R.runMission(h, { mission: 'ww', units: [u.uid], retreat: 'never' }, now), a = m.after.units[0], loss = m.report.losses.find(x => x.uid === u.uid);
+    if (m.battle.units[0].alive > 0) { ok(!a.wiped && !(loss && loss.wiped), 'survivors: not wiped'); continue; }
+    ok(a.wiped && loss && loss.wiped, 'the report marks a wiped unit');
+    const left = R.unitById(h, u.uid);
+    if (extra) { aboard++; ok(left && left.members.length >= 1 && !loss.destroyed, 'a wiped unit with someone left aboard survives'); continue; }
+    if (a.out === 0) {
+      destroyed++;
+      ok(!left && loss.destroyed, 'everyone who went died and nobody is aboard: destroyed for good');
+      ok(h.memorial.some(e => e.kind === 'unit' && e.name === u.name) && h.stats.unitsLost === 1, 'it goes on the Memorial and the count');
+      ok(R.freeBerth(h, 'infantry'), 'its berth is free');
+      ok(!hero || !hero.unit || hero.unit !== u.uid, 'an officer who led it is relieved (or fell)');
+    } else { kept++; ok(left && left.members.length === a.out && !loss.destroyed, 'the few pulled out alive keep the unit'); }
+  }
+  ok(destroyed >= 5 && kept + aboard >= 3, `wiped units are destroyed often (${destroyed}) and survive sometimes (${kept} + ${aboard})`);
+  console.log('wiped units ok');
+}
 console.log(bad ? `rules: ${bad} failures` : 'rules ok'); process.exit(bad ? 1 : 0);

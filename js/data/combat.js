@@ -41,6 +41,10 @@ export const efficacy = (alive, size, slack) =>
 
 // Aftermath: chance (%) that a member put out of action is lost for good, by arm, [mission won, mission lost].
 export const DEATH_PCT = { infantry: [50, 70], fighter: [65, 80], armor: [50, 70], hero: [45, 65] };
+// A unit wiped out in the battle (nobody of those who went is still standing at the end): every member's roll uses this
+// chance instead, whatever the arm [mission won, mission lost or withdrawn] (0.12.0). Survival still takes points off,
+// never above 95% or below MIN_DEATH_PCT. A unit with nobody left aboard is destroyed for good (rules.js runMission).
+export const WIPED_DEATH_PCT = [85, 95];
 // A hero leading a unit: hit chance = the unit's loss %, capped; then this chance to die [won, lost, unit wiped out].
 export const LEADER_HIT_CAP = 90;
 export const LEADER_DEATH_PCT = [30, 50, 60];
