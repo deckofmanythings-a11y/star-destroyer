@@ -241,4 +241,6 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
 }
 console.log(`map engine: 300 battles  ${JSON.stringify(results)}  turns/stage ${(sum.turns / sum.stages).toFixed(1)}  events: ${sum.moves} moves, ${sum.shots} shots (${sum.flank} flank/rear, ${sum.cover} into cover), ${sum.beats} beats`);
 console.log('map regression hash (300 cases):', fnv1a(all));
+// Engines 7 and 8 must replay every stored battle byte for byte: this hash was taken before engine 9 existed.
+ok(fnv1a(all) === '4d09511b', 'the engine 7 regression hash is unchanged');
 console.log(bad ? `map engine: ${bad} failures` : 'map engine ok'); process.exit(bad ? 1 : 0);

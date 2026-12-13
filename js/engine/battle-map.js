@@ -106,6 +106,7 @@ export function simulateMap(input) {
     for (let r = 0; r < H && !obj; r++) for (let c = 0; c < W; c++) if (rows[r][c] === 'O') { obj = [c, r]; break; }
     const captures = !!obj && CAPTURE_THEATERS.includes(st.theater);
     const occ = new Array(N).fill(null);
+    const ver = { p: 0, e: 0 };                                                        // bumped whenever a side's tiles change
 
     // ---- the two sides
     const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0 && u.from <= i);
@@ -129,8 +130,8 @@ export function simulateMap(input) {
     // ---- geometry
     const rearOf = (c, r, f) => [c - DIR[f][0], r - DIR[f][1]];
     const tilesOf = (u) => (u.big ? [[u.c, u.r], rearOf(u.c, u.r, u.f)] : [[u.c, u.r]]);
-    const put = (u) => { for (const [c, r] of tilesOf(u)) occ[r * W + c] = u; };
-    const lift = (u) => { for (const [c, r] of tilesOf(u)) if (occ[r * W + c] === u) occ[r * W + c] = null; };
+    const put = (u) => { ver[u.side]++; for (const [c, r] of tilesOf(u)) occ[r * W + c] = u; };
+    const lift = (u) => { ver[u.side]++; for (const [c, r] of tilesOf(u)) if (occ[r * W + c] === u) occ[r * W + c] = null; };
     const bigOk = (ch) => ch === '.' || ch === '=' || ch === 'O';                       // where a walker's feet fit
     // Cost of entering a tile, in move points (STEP per point of move). 0 = cannot.
     const stepCost = (u, c, r) => {
@@ -150,20 +151,29 @@ export function simulateMap(input) {
       return cheb(c, r, b[0], b[1]) < cheb(c, r, t.c, t.r) ? b : [t.c, t.r];
     };
     // Line of sight between two tiles; a and t are the units at its ends (they do not block it).
+    // Walls never move, so whether a wall cuts the line is worked out once per pair of tiles (wallLos: 0 not yet known,
+    // 1 clear, 2 blocked). Only multi-tile units block as well, so the line is walked again only when the stage has one.
+    const wallLos = new Uint8Array(N * N);
+    const hasBig = mine.some(u => u.big) || foes.some(u => u.big);
     const los = (c0, r0, c1, r1, a, t) => {
       if (r0 > r1 || (r0 === r1 && c0 > c1)) { let x = c0; c0 = c1; c1 = x; x = r0; r0 = r1; r1 = x; }
+      const key = (r0 * W + c0) * N + r1 * W + c1;
+      let wl = wallLos[key];
+      if (wl === 2) return false;
+      if (wl === 1 && !hasBig) return true;
       const dx = Math.abs(c1 - c0), dy = r1 - r0, sx = c0 < c1 ? 1 : -1;
-      let err = dx - dy, c = c0, r = r0;
+      let err = dx - dy, c = c0, r = r0, clear = true;
       for (;;) {
-        if (c === c1 && r === r1) return true;
+        if (c === c1 && r === r1) break;
         const e2 = 2 * err;
         if (e2 > -dy) { err -= dy; c += sx; }
         if (e2 < dx) { err += dx; r += 1; }
-        if (c === c1 && r === r1) return true;
-        if (rows[r][c] === '#') return false;
-        const o = occ[r * W + c];
-        if (o && o.big && o !== a && o !== t) return false;
+        if (c === c1 && r === r1) break;
+        if (rows[r][c] === '#') { wallLos[key] = 2; return false; }
+        if (clear) { const o = occ[r * W + c]; if (o && o.big && o !== a && o !== t) clear = false; }
       }
+      wallLos[key] = 1;
+      return clear;
     };
     // Can a, standing at (c, r), shoot t?
     const canShoot = (a, c, r, t) => {
@@ -343,58 +353,101 @@ export function simulateMap(input) {
     };
 
     // ---- movement
-    // Cheapest way from u to every tile. Friends can be walked past; enemies cannot.
-    const reach = (u) => {
-      const cost = new Array(N).fill(FAR), prev = new Array(N).fill(-1), done = new Array(N).fill(false);
-      cost[u.r * W + u.c] = 0;
+    // Path searches are Dijkstra on a binary heap keyed cost * N + tile, so tiles leave the queue in exactly the
+    // order the original linear scan took them (cheapest first, then lowest index): the same costs and the same
+    // paths, ties included. Buffers are allocated once per stage (the engine also runs in a slow interpreter).
+    const heap = new Int32Array(5 * N + 8);
+    let heapN = 0;
+    const hpush = (k) => {
+      let i = heapN++;
+      while (i > 0) { const p = (i - 1) >> 1; if (heap[p] <= k) break; heap[i] = heap[p]; i = p; }
+      heap[i] = k;
+    };
+    const hpop = () => {
+      const top = heap[0], k = heap[--heapN];
+      let i = 0;
       for (;;) {
-        let at = -1;
-        for (let n = 0; n < N; n++) if (!done[n] && cost[n] < FAR && (at < 0 || cost[n] < cost[at])) at = n;
-        if (at < 0) break;
-        done[at] = true;
+        let ch = 2 * i + 1;
+        if (ch >= heapN) break;
+        if (ch + 1 < heapN && heap[ch + 1] < heap[ch]) ch++;
+        if (heap[ch] >= k) break;
+        heap[i] = heap[ch]; i = ch;
+      }
+      if (heapN > 0) heap[i] = k;
+      return top;
+    };
+    const rCost = new Int32Array(N), rPrev = new Int32Array(N), done = new Uint8Array(N);
+    // Cheapest way from u to every tile it can reach within `budget` move points (all tiles when budget is absent).
+    // Friends can be walked past; enemies cannot. Tiles beyond the budget keep a cost above it (or FAR).
+    const reach = (u, budget = FAR) => {
+      rCost.fill(FAR); rPrev.fill(-1); done.fill(0); heapN = 0;
+      const s = u.r * W + u.c;
+      rCost[s] = 0; hpush(s);
+      while (heapN) {
+        const key = hpop(), at = key % N;
+        if (done[at]) continue;
+        const ca = (key - at) / N;
+        if (ca > budget) break;
+        done[at] = 1;
         const c = at % W, r = (at - c) / W;
-        for (const d of DIR) {
-          const nc = c + d[0], nr = r + d[1], sc = stepCost(u, nc, nr);
+        for (let d = 0; d < 4; d++) {
+          const nc = c + DIR[d][0], nr = r + DIR[d][1], sc = stepCost(u, nc, nr);
           if (!sc) continue;
           const n = nr * W + nc, o = occ[n];
           if (o && o !== u && (o.side !== u.side || o.big)) continue;
-          if (cost[at] + sc < cost[n]) { cost[n] = cost[at] + sc; prev[n] = at; }
+          if (ca + sc < rCost[n]) { rCost[n] = ca + sc; rPrev[n] = at; hpush(rCost[n] * N + n); }
         }
       }
-      return { cost, prev };
+      return { cost: rCost, prev: rPrev };
     };
-    // Distance of every tile from the nearest of `sources`, for u, ignoring other units.
-    const field = (u, sources) => {
-      const cost = new Array(N).fill(FAR), done = new Array(N).fill(false);
-      for (const [c, r] of sources) if (c >= 0 && r >= 0 && c < W && r < H) cost[r * W + c] = 0;
-      for (;;) {
-        let at = -1;
-        for (let n = 0; n < N; n++) if (!done[n] && cost[n] < FAR && (at < 0 || cost[n] < cost[at])) at = n;
-        if (at < 0) break;
-        done[at] = true;
-        const c = at % W, r = (at - c) / W, here = stepCost(u, c, r) || STEP;
-        for (const d of DIR) {
-          const nc = c + d[0], nr = r + d[1];
+    // How u moves, as far as a path search cares (stepCost reads nothing else).
+    const profileOf = (u) => (u.ms.jump ? 0 : 1 + (u.def.arm === 'infantry' ? 0 : u.def.arm === 'armor' ? 2 : 4) + (u.ms.ignoreRough || u.kit ? 1 : 0));
+    // Distance of every tile from the nearest of `sources`, for u, ignoring other units. into = the array to fill.
+    const field = (u, sources, into) => {
+      const cost = into || new Int32Array(N);
+      cost.fill(FAR); done.fill(0); heapN = 0;
+      for (const [c, r] of sources) if (c >= 0 && r >= 0 && c < W && r < H) { const n = r * W + c; if (cost[n]) { cost[n] = 0; hpush(n); } }
+      while (heapN) {
+        const key = hpop(), at = key % N;
+        if (done[at]) continue;
+        done[at] = 1;
+        const c = at % W, r = (at - c) / W, here = stepCost(u, c, r) || STEP, ca = cost[at];
+        for (let d = 0; d < 4; d++) {
+          const nc = c + DIR[d][0], nr = r + DIR[d][1];
           if (!stepCost(u, nc, nr)) continue;
           const n = nr * W + nc;
-          if (cost[at] + here < cost[n]) cost[n] = cost[at] + here;
+          if (ca + here < cost[n]) { cost[n] = ca + here; hpush(cost[n] * N + n); }
         }
       }
       return cost;
     };
+    // Fields toward the enemy and toward the objective are shared by every unit that moves alike, until something on
+    // the side they lead to moves, arrives or falls (ver counts those changes per side). Same numbers, computed less often.
+    const fieldMemo = {}, scratch = new Int32Array(N);
+    const sharedField = (u, kind) => {
+      const tgtSide = u.side === 'p' ? 'e' : 'p', key = profileOf(u) + kind + u.side, v = kind === 'obj' ? 0 : ver[tgtSide];
+      let m = fieldMemo[key];
+      if (m && m.v === v) return m.cost;
+      if (!m) m = fieldMemo[key] = { v: -1, cost: new Int32Array(N) };
+      field(u, kind === 'obj' ? [obj] : foeTiles(u), m.cost);
+      m.v = v;
+      return m.cost;
+    };
     // The enemy a shows up to shoot from (c, r), or null.
     const pickTarget = (a, c, r, wantArc) => {
-      const list = others(a).filter(t => canShoot(a, c, r, t));
-      if (!list.length) return null;
-      if (a.stance === 'escort' && a.lead && a.lead.last && list.includes(a.lead.last)) return a.lead.last;
-      const key = (t) => {
-        if (a.side === 'p' && fire.id === 'focus') return hpLeft(t);
-        if (a.side === 'p' && fire.id === 'heavy') return -Math.floor((t.def.atk * t.atkPct * efficacy(t.alive, t.def.size, t.def.slack)) / Math.max(1, hpLeft(t) * (t.tough || 100)));   // the most firepower silenced per point of damage
-        const [tc, tr] = nearTile(t, c, r);
-        return cheb(c, r, tc, tr) * 4 - (wantArc ? arcOf(c, r, t, tc, tr) : 0);
-      };
-      let best = null, bk = 0;
-      for (const t of list) { const k = key(t); if (!best || k < bk || (k === bk && hpLeft(t) < hpLeft(best))) { best = t; bk = k; } }
+      const lead = a.stance === 'escort' && a.lead && a.lead.last ? a.lead.last : null;
+      const opp = others(a);
+      let best = null, bk = 0, bh = 0;
+      for (let i = 0; i < opp.length; i++) {
+        const t = opp[i];
+        if (!canShoot(a, c, r, t)) continue;
+        if (t === lead) return t;
+        let k;
+        if (a.side === 'p' && fire.id === 'focus') k = hpLeft(t);
+        else if (a.side === 'p' && fire.id === 'heavy') k = -Math.floor((t.def.atk * t.atkPct * efficacy(t.alive, t.def.size, t.def.slack)) / Math.max(1, hpLeft(t) * (t.tough || 100)));   // the most firepower silenced per point of damage
+        else { const [tc, tr] = nearTile(t, c, r); k = cheb(c, r, tc, tr) * 4 - (wantArc ? arcOf(c, r, t, tc, tr) : 0); }
+        if (!best || k < bk || (k === bk && hpLeft(t) < bh)) { best = t; bk = k; bh = hpLeft(t); }
+      }
       return best;
     };
     const foeTiles = (u) => {
@@ -433,10 +486,10 @@ export function simulateMap(input) {
           if (best < 0 || s > bs) { best = n; bs = s; }
         }
         if (best >= 0) return best;
-        return minField(field(u, foeTiles(u)));
+        return minField(sharedField(u, 'foe'));
       }
-      if (st2 === 'assault') return minField(field(u, u.side === 'p' && captures ? [obj] : foeTiles(u)));
-      if (st2 === 'escort') return minField(field(u, tilesOf(u.lead)));
+      if (st2 === 'assault') return minField(sharedField(u, u.side === 'p' && captures ? 'obj' : 'foe'));
+      if (st2 === 'escort') return minField(field(u, tilesOf(u.lead), scratch));
       if (st2 === 'flank_l' || st2 === 'flank_r') {
         const list = live(others(u));
         let col = u.side === 'p' ? 0 : W - 1;
@@ -444,7 +497,7 @@ export function simulateMap(input) {
         const row = st2 === 'flank_l' ? 0 : H - 1;
         let wp = null;                                                                 // the passable tile nearest that corner
         for (let n = 0; n < N; n++) { const c = n % W, r = (n - c) / W; if (T(c, r) !== '#' && (!wp || cheb(c, r, col, row) < cheb(wp[0], wp[1], col, row))) wp = [c, r]; }
-        const F = field(u, [wp]), n = minField(F);
+        const F = field(u, [wp], scratch), n = minField(F);
         if (F[n] <= 2 * STEP || n === own) u.turned = true;
         return n;
       }
@@ -475,7 +528,7 @@ export function simulateMap(input) {
       const holds = (u.stance === 'hold' || u.stance === 'overwatch') && !u.roused;
       const budget = holds ? 0 : u.ms.move * STEP;
       if (budget <= 0) { fireFrom(u, false); return; }
-      const R = reach(u), own = u.r * W + u.c, dest = destination(u, R, budget);
+      const R = reach(u, budget), own = u.r * W + u.c, dest = destination(u, R, budget);
       if (dest === own) { fireFrom(u, false); return; }
       const path = [];
       for (let n = dest; n !== own; n = R.prev[n]) path.unshift(n);

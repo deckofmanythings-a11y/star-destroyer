@@ -32,7 +32,7 @@ import { mapEnemies } from '../js/data/mapstats.js';
 let v6 = '', hits = 0;
 for (let s = 1; s <= 150; s++) {
   const tier = s % 5, m = genMission(s * 6007, { tier, heroes: false }), force = FORCES_V6[tier];
-  const lane = input(s, m.stages, force), map = { ...lane, engineVersion: MAP_ENGINE_VERSION, stages: m.stages.map(st => ({ ...st, enemies: mapEnemies(st.enemies, tier, st.theater) })) };
+  const lane = input(s, m.stages, force), map = { ...lane, engineVersion: 8, stages: m.stages.map(st => ({ ...st, enemies: mapEnemies(st.enemies, tier, st.theater) })) };
   for (const inp of [lane, map]) {
     const run = inp === lane ? simulate : simulateMap, a = run(inp), b = run(JSON.parse(JSON.stringify(inp)));
     ok(a.hash === b.hash, 'v6 hash stable ' + s);
@@ -50,5 +50,6 @@ for (let s = 1; s <= 150; s++) {
 }
 ok(hits > 100, 'named members get hit: ' + hits);
 console.log('v6 regression hash (300 cases):', fnv1a(v6));
+ok(fnv1a(v6) === 'fb95f6a7', 'the 0.9.0 regression hash (lane 6, map 8) is unchanged');
 console.log('regression hash (300 cases):', fnv1a(all));
 console.log(bad ? `determinism: ${bad} failures` : 'determinism ok'); process.exit(bad ? 1 : 0);
