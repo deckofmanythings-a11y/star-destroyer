@@ -17,8 +17,9 @@ export function fit(canvas, W, H, cell, theater) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { g, cell, ox: left + pad, oy: pad, W, H, cw, ch, left };
 }
-// The largest tile size (CSS px) at which a W-wide map fits in `width`.
-export const cellFor = (width, W, theater, max = 84) => Math.max(18, Math.min(max, Math.floor((width - 12) / (W + (theater === 'space' ? LEFT_SPACE : 0)))));
+// The largest tile size (CSS px) at which a W-wide map fits in `width`, between min and max. The large maps of map
+// engine 9 (up to 30 x 18) pass a smaller min so the whole field fits a phone; text on tokens is dropped below 14 px.
+export const cellFor = (width, W, theater, max = 84, min = 18) => Math.max(min, Math.min(max, Math.floor((width - 12) / (W + (theater === 'space' ? LEFT_SPACE : 0)))));
 // Canvas-relative CSS point -> tile [c, r], or null outside the map.
 export function tileAt(m, x, y) {
   const c = Math.floor((x - m.ox) / m.cell), r = Math.floor((y - m.oy) / m.cell);
@@ -61,23 +62,30 @@ function drawFlagship(m) {
   g.strokeStyle = 'rgba(143,199,255,.5)'; g.beginPath(); g.moveTo(x0 + 4, mid); g.lineTo(x1 - 8, mid); g.stroke();
 }
 // One unit token.
-//   u = { x, y (tile coordinates, fractions allowed), f, side: 'p'|'e', short, color, big, alive, size, hp (0..100), hid, dead, sel, flash (0..1), hit (0..1) }
+//   u = { x, y (tile coordinates of its front tile, fractions allowed), f, side: 'p'|'e', short, color, big, alive, size, hp (0..100), hid, dead, sel, flash (0..1), hit (0..1),
+//         len (tiles long, default 2 when big), ang (facing in radians, overrides f while a turn is animated), cap (a capital ship: drawn as a hull) }
 export function drawUnit(m, u) {
   const { g, cell } = m;
   if (u.dead) return;
-  const X = cx(m, u.x), Y = cy(m, u.y), R = cell * 0.38, d = DIR[u.f || 0];
+  const X = cx(m, u.x), Y = cy(m, u.y), R = cell * 0.38, d = u.ang !== undefined ? [Math.cos(u.ang), Math.sin(u.ang)] : DIR[u.f || 0];
+  const len = u.big ? u.len || 2 : 1, back = (len - 1) * cell;                           // a long unit runs back from its front tile
   g.save();
   if (u.hid) g.globalAlpha = u.side === 'p' ? 0.55 : 0.8;
   const body = () => {
     g.beginPath();
-    if (u.big) { const bx = X - d[0] * cell, by = Y - d[1] * cell, x0 = Math.min(X, bx) - R, y0 = Math.min(Y, by) - R; g.roundRect(x0, y0, Math.abs(X - bx) + 2 * R, Math.abs(Y - by) + 2 * R, R); }
+    if (u.cap) {                                                                         // a hull: blunt stern, pointed bow
+      const bx = X - d[0] * back, by = Y - d[1] * back, w = R * 0.78, nx = -d[1] * w, ny = d[0] * w;
+      g.moveTo(X + d[0] * R * 1.1, Y + d[1] * R * 1.1);
+      g.lineTo(X + nx - d[0] * R * 0.2, Y + ny - d[1] * R * 0.2); g.lineTo(bx + nx - d[0] * R * 0.85, by + ny - d[1] * R * 0.85);
+      g.lineTo(bx - nx - d[0] * R * 0.85, by - ny - d[1] * R * 0.85); g.lineTo(X - nx - d[0] * R * 0.2, Y - ny - d[1] * R * 0.2); g.closePath();
+    } else if (u.big) { const bx = X - d[0] * back, by = Y - d[1] * back, x0 = Math.min(X, bx) - R, y0 = Math.min(Y, by) - R; g.roundRect(x0, y0, Math.abs(X - bx) + 2 * R, Math.abs(Y - by) + 2 * R, R); }
     else g.arc(X, Y, R, 0, 7);
   };
   body(); g.fillStyle = u.side === 'p' ? '#0d1520' : '#1a0d10'; g.fill();
   if (u.hit > 0) { body(); g.fillStyle = `rgba(255,84,104,${0.55 * u.hit})`; g.fill(); }
   if (u.flash > 0) { body(); g.fillStyle = `rgba(255,255,255,${0.5 * u.flash})`; g.fill(); }
   body(); g.lineWidth = u.sel ? 3.5 : 2; g.strokeStyle = u.sel ? '#fff' : u.color; g.globalAlpha *= u.sel ? 1 : 0.45; g.stroke(); g.globalAlpha = u.hid ? (u.side === 'p' ? 0.55 : 0.8) : 1;
-  if (!u.big && !(u.hid && u.side === 'e')) {                                            // strength: the bright part of the ring
+  if (!u.big && !u.cap && !(u.hid && u.side === 'e')) {                                  // strength: the bright part of the ring
     const frac = Math.max(0, Math.min(1, u.alive / u.size));
     g.beginPath(); g.arc(X, Y, R, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); g.lineWidth = 3; g.strokeStyle = u.color; g.stroke();
   }
@@ -93,7 +101,8 @@ export function drawUnit(m, u) {
   g.lineTo(X + d[0] * (R - 1) - d[1] * cell * 0.09, Y + d[1] * (R - 1) + d[0] * cell * 0.09);
   g.lineTo(X + d[0] * (R - 1) + d[1] * cell * 0.09, Y + d[1] * (R - 1) - d[0] * cell * 0.09);
   g.closePath(); g.fill();
-  const tx = u.big ? X - d[0] * cell / 2 : X, ty = u.big ? Y - d[1] * cell / 2 : Y;
+  const tx = X - d[0] * back / 2, ty = Y - d[1] * back / 2;
+  if (cell < 14) { if (u.big || u.size === 1) { const w = cell * 0.6; g.fillStyle = u.color; g.fillRect(tx - w / 2, ty + R - 2, w * Math.max(0, u.hp) / 100, 2); } g.restore(); return; }   // too small for text
   const fs = Math.max(8, Math.round(cell * (u.short.length > 4 ? 0.2 : u.short.length > 3 ? 0.24 : 0.28)));
   g.fillStyle = '#e8eef4'; g.font = `700 ${fs}px Rajdhani, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(u.short, tx, ty - (cell >= 40 ? cell * 0.06 : 0));

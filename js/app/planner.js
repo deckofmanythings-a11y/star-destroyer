@@ -24,8 +24,8 @@ import { DOCTRINES, FIRE_ORDERS, ORBITAL_PLANS, SUPPORTS, DOCTRINE_BY_ID, FIRE_B
 import { roomBonus } from '../data/run.js';
 import { MAPMODE } from './api.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
-import { stageMap, MAP_BY_ID, deployCols } from '../data/maps.js';
-import { STANCES, STANCE_BY_ID, mapStat, mapEnemies, MAP_ORDER_DESC } from '../data/mapstats.js';
+import { stageMap, MAP_BY_ID, deployCols, mapClassFor } from '../data/maps.js';
+import { STANCES, STANCE_BY_ID, mapStat, mapEnemies, MAP_ORDER_DESC, MAP_CLASS, scaleTiles } from '../data/mapstats.js';
 import { gambitForMap } from '../game/gambits.js';
 import { tier as tierOf } from '../game/rules.js';
 import { fit, cellFor, tileAt, drawTerrain, drawUnit, ARM_COLOR } from './map-draw.js';
@@ -121,14 +121,16 @@ export function renderPlanner(panel, outer) {
     }
     const lanes = line.slice(0, th.width), res = line.slice(th.width);
     if (MAPMODE) {
-      const mp = MAP_BY_ID[stageMap(m.id, i, st.theater).id], strafes = st.theater === 'ground' && m.stages.slice(0, i).some(x => x.theater === 'space') && sent.has('fighter');
+      // Map engine 9: the flagship's size class picks the map, scales move and range, and sets how many rows a strafing run covers.
+      const mc = mapClassFor(tierOf(save)), KC = MAP_CLASS[mc], band = KC.band;
+      const mp = MAP_BY_ID[stageMap(m.id, i, st.theater, mc).id], strafes = st.theater === 'ground' && m.stages.slice(0, i).some(x => x.theater === 'space') && sent.has('fighter');
       return `<div class="card stagecard th-${st.theater}">
         <div class="spread"><h3>${i + 1}. ${esc(th.name)}</h3><span class="small dim">${esc(mp.name)} · ${th.arms.map(a => ARM_WORD[a]).join(', ')}</span></div>
         <div class="mapwrap"><canvas class="stagemap" data-stage="${i}"></canvas></div>
         <div class="small spread maptools"><span class="dim">${plan.sel && plan.sel.stage === i ? 'Now click a tile in the blue columns.' : line.length ? 'Click one of your units, then a tile in the blue columns, to place it.' : 'Commit units to place them.'}</span>
           <button class="mini" data-auto="${i}" ${plan.place[i] && Object.keys(plan.place[i]).length ? '' : 'disabled'}>Auto-place</button></div>
-        ${strafes ? `<label class="small airrow">If you win the sky, strafe <select data-air="${i}"><option value="-1">the fullest row</option>${mp.rows.map((_, r) => `<option value="${r}" ${plan.airRow[i] === r ? 'selected' : ''}>row ${r + 1}</option>`).join('')}</select></label>` : ''}
-        <div class="enemies">${mapEnemies(st.enemies, tierOf(save), st.theater).map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'} · move ${mapStat(d).move} · range ${mapStat(d).range}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
+        ${strafes ? `<label class="small airrow">If you win the sky, strafe <select data-air="${i}"><option value="-1">the fullest row</option>${mp.rows.slice(0, mp.rows.length - band + 1).map((_, r) => `<option value="${r}" ${plan.airRow[i] === r ? 'selected' : ''}>${band > 1 ? `rows ${r + 1} to ${r + band}` : `row ${r + 1}`}</option>`).join('')}</select></label>` : ''}
+        <div class="enemies">${mapEnemies(st.enemies, tierOf(save), st.theater).map(e => { const d = ENEMY_BY_ID[e.type]; return `<div class="erow">${enemyToken(e.type)}<span>${esc(d.name)}</span><span class="small dim">${d.size} ${d.size === 1 ? 'unit' : 'members'} · move ${scaleTiles(mapStat(d).move, KC.move)} · range ${scaleTiles(mapStat(d).range, KC.range)}</span>${e.vet ? `<span class="vet v${e.vet}">${VET_NAMES[e.vet]}</span>` : ''}</div>`; }).join('')}</div>
         ${hostile && ENV_THEATERS.includes(st.theater) ? `<div class="small envline">${envTag(envId)} Infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack and are slowed by rough ground.</div>` : ''}
         ${i > 0 ? '<div class="small dim">Only units that survive the earlier stages fight here.</div>' : ''}
         ${warn}
@@ -305,17 +307,18 @@ export function renderPlanner(panel, outer) {
     // Each stage's map: where the enemy starts, and where your units will (placed by you, or automatically).
     const entries = [...chosen.map(u => ({ uid: u.uid, type: u.type, name: u.name, alive: active(u, now), size: sizeOf(save, u), vet: 0, arm: UNIT_BY_ID[u.type].arm })), ...soloHeroes.map(h => ({ uid: h.uid, solo: h.id, name: HERO_BY_ID[h.id].name, alive: 1, vet: 0, arm: 'hero' }))];
     const paintStage = (cv) => {
-      const i = +cv.dataset.stage, st = m.stages[i], th = THEATERS[st.theater], mp = stageMap(m.id, i, st.theater);
+      const i = +cv.dataset.stage, st = m.stages[i], th = THEATERS[st.theater], mc = mapClassFor(tierOf(save)), mp = stageMap(m.id, i, st.theater, mc);
       const force = entries.filter(f => th.arms.includes(f.arm) && heldTo(f.uid, f.arm) <= i);
       // The engine's own placement, by running just this stage's setup.
-      const lay = simulateMap({ engineVersion: MAP_ENGINE_VERSION, seed: 1, env: envId, stages: [{ ...st, enemies: mapEnemies(st.enemies, tierOf(save), st.theater), map: mp }], force: force.length ? force : [], ship: { turbo: 0 }, retreat: 'never', place: [plan.place[i] || {}] }).events.find(e => e.t === 'stage');
+      const lay = simulateMap({ engineVersion: MAP_ENGINE_VERSION, mapClass: mc, seed: 1, env: envId, stages: [{ ...st, enemies: mapEnemies(st.enemies, tierOf(save), st.theater), map: mp }], force: force.length ? force : [], ship: { turbo: 0 }, retreat: 'never', place: [plan.place[i] || {}] }).events.find(e => e.t === 'stage');
       const rows = mp.flip ? MAP_BY_ID[mp.id].rows.slice().reverse() : MAP_BY_ID[mp.id].rows;
-      const mt = fit(cv, lay.w, lay.h, cellFor(Math.max(260, cv.parentElement.clientWidth || 360), lay.w, st.theater, 46), st.theater);
+      const mt = fit(cv, lay.w, lay.h, cellFor(Math.max(260, cv.parentElement.clientWidth || 360), lay.w, st.theater, 46, lay.w > 10 ? 9 : 18), st.theater);   // a large map shrinks to fit a phone (9 px tiles at 30 wide)
       drawTerrain(mt, rows, st.theater, { zone: true });
-      lay.e.forEach((x) => { if (x.c < 0) return; const d = ENEMY_BY_ID[x.type]; drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'e', short: d.short, color: FACTIONS[d.faction].color, big: false, alive: x.alive, size: d.size, hp: 100, hid: !!x.hid }); });
+      lay.e.forEach((x) => { if (x.c < 0) return; const d = ENEMY_BY_ID[x.type]; drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'e', short: d.short, color: FACTIONS[d.faction].color, big: (x.len || 1) > 1, len: x.len, cap: lay.cls !== undefined && d.arm === 'capital', alive: x.alive, size: d.size, hp: 100, hid: !!x.hid }); });
       const at = {};
-      lay.p.forEach((x) => { const f = force[x.u], def = f.solo ? { arm: 'hero' } : UNIT_BY_ID[f.type], ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null); at[x.c + ',' + x.r] = f.uid; if (ms.big) at[(x.c - 1) + ',' + x.r] = f.uid;
-        drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'p', short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[f.arm], big: !!ms.big, alive: f.alive, size: f.solo ? 1 : f.size || def.size, hp: 100, hid: false, sel: !!plan.sel && plan.sel.stage === i && plan.sel.uid === f.uid }); });
+      lay.p.forEach((x) => { const f = force[x.u], def = f.solo ? { arm: 'hero' } : UNIT_BY_ID[f.type], ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null); const len = x.len || (ms.big ? 2 : 1), D4 = [[1, 0], [0, 1], [-1, 0], [0, -1]][x.f || 0];
+        for (let k = 0; k < len; k++) at[(x.c - D4[0] * k) + ',' + (x.r - D4[1] * k)] = f.uid;
+        drawUnit(mt, { x: x.c, y: x.r, f: x.f, side: 'p', short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[f.arm], big: len > 1, len, alive: f.alive, size: f.solo ? 1 : f.size || def.size, hp: 100, hid: false, sel: !!plan.sel && plan.sel.stage === i && plan.sel.uid === f.uid }); });
       cv.onclick = (ev) => {
         const box = cv.getBoundingClientRect(), t = tileAt(mt, ev.clientX - box.left, ev.clientY - box.top); if (!t) return;
         const here = at[t[0] + ',' + t[1]];

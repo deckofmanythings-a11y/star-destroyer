@@ -23,7 +23,8 @@ const mapDesc = (d) => (MAPMODE && MS.MAP_ORDER_DESC[d.id]) || d.desc;
 // The Battle section when missions are fought on maps (docs/MAP-COMBAT.md).
 function mapBattleHtml() {
   return `<p>A mission is a sequence of stages, each fought in one theater on its own map: a square grid you see before you commit. You deploy in the left-hand columns, the enemy in the right-hand ones. You place your units and give each a stance, then watch: once the battle starts every unit follows its stance on its own. Units that do not fit in the deploy zone wait in reserve and come on as room opens.</p>
-    <p>Each turn every unit, fastest first, moves and then shoots one enemy it can see within its range. Walls, cliffs and asteroids block movement and line of sight. A stage not won in ${MS.MAX_TURNS} turns is lost.</p>
+    <p>Each turn every unit, fastest first, moves and then shoots one enemy it can see within its range. Walls, cliffs and asteroids block movement and line of sight. A stage not won in ${MS.MAP_CLASS[1].turns} turns is lost (${MS.MAP_CLASS[2].turns} on the largest maps).</p>
+    <p>The bigger the flagship, the bigger the battlefield: a Raider or Arquitens fights on maps twice the old size, a Victory, Imperial or Executor on maps three times the size. On the larger maps every unit moves and shoots farther in proportion (half as far again on the middle size, twice as far on the largest), so a battle lasts about as many turns as before.</p>
     ${table(['Theater', 'Who fights'], Object.values(THEATERS).map(t => [`<b>${t.name}</b>`, t.arms.map(a => ARM_WORD[a]).join(', ')]))}
     <h3>Terrain and position</h3>
     ${table(['What', 'Effect'], [
@@ -33,13 +34,14 @@ function mapBattleHtml() {
       ['Flank shot', `+${MS.FLANK_PCT}% damage, from the side of the target's facing. Cover does not help.`],
       ['Rear shot', `+${MS.REAR_PCT}% damage, from behind. Cover does not help.`],
       ['Point blank', `Infantry and officers do +${MS.ADJ_PCT}% to an adjacent target.`],
-      ['Hidden units', `Some enemies start hidden and show themselves when they fire or when one of yours comes within ${MS.REVEAL_RANGE} tiles.`],
+      ['Hidden units', `Some enemies start hidden and show themselves when they fire or when one of yours comes within ${MS.scaleTiles(MS.REVEAL_RANGE, MS.MAP_CLASS[1].range)} tiles (${MS.scaleTiles(MS.REVEAL_RANGE, MS.MAP_CLASS[2].range)} on the largest maps).`],
     ])}
     <h3>Objectives</h3>
-    <p>In Ground Assault and Objective stages, a unit of yours standing on the objective for ${MS.HOLD_TURNS} turns running, with no enemy within ${MS.HOLD_CLEAR} tiles, wins the stage outright. Destroying every enemy also wins it.</p>
+    <p>In Ground Assault and Objective stages, a unit of yours standing on the objective for ${MS.HOLD_TURNS} turns running, with no enemy within ${MS.scaleTiles(MS.HOLD_CLEAR, MS.MAP_CLASS[1].move)} tiles (${MS.scaleTiles(MS.HOLD_CLEAR, MS.MAP_CLASS[2].move)} on the largest maps), wins the stage outright. Destroying every enemy also wins it.</p>
     <h3>Stances</h3>
     ${table(['Stance', 'What the unit does'], MS.STANCES.map(s => [`<b>${esc(s.name)}</b>`, esc(s.desc)]))}
     <p>The AT-AT takes two tiles, never counts as in cover, and only steps forward or pivots. Unless ordered to hold, it presses one tile ahead every turn when the ground takes its feet, firing as steadily as if it stood; friendly troops in its way pass beneath it and come out behind its rear legs, in its cover.</p>
+    <p>Capital ships take as many tiles as their length on the map's scale and turn slowly: at most a quarter turn a turn, about their middle, and otherwise only straight ahead. They fire from amidships into their front and side arcs, never astern, so a starfighter behind one is safe from its guns.</p>
     <h3>Watching the battle</h3>
     <p>Cinematic view follows the key moments with the camera; Tactical view shows the whole field, top down. Both show the same battle.</p>`;
 }

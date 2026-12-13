@@ -19,6 +19,11 @@ const SUP = { air: 'Strafing run', orb: 'Orbital bombardment', strafe: 'Enemy st
 const STAGE_R = { won: ['Won', 'good'], lost: ['Lost', 'bad'], withdrawn: ['Withdrawn', 'warn'] };
 const CAM_KEY = 'sd.cam';
 const RATE = { wide: 1.6, pull: 2.2, push: 0.9, track: 5, whip: 14, orbit: 1.2 };       // how fast the camera eases, per second
+const ANG = [0, Math.PI / 2, Math.PI, -Math.PI / 2];                                  // facing f as an angle on screen
+// Engine 9 capital ships fire from their middle tile; u.x, u.y is the front tile.
+const gunAt = (u) => { if (!u.cap || !(u.len > 1)) return [u.x, u.y]; const h = (u.len - 1) >> 1, a = u.ang !== undefined ? u.ang : ANG[u.f]; return [u.x - Math.cos(a) * h, u.y - Math.sin(a) * h]; };
+// The middle of a unit's footprint, where the camera and the damage numbers look.
+const midAt = (u) => { if (!u.big) return [u.x, u.y]; const b = ((u.len || 2) - 1) / 2, a = u.ang !== undefined ? u.ang : ANG[u.f]; return [u.x - Math.cos(a) * b, u.y - Math.sin(a) * b]; };
 const portrait = (id) => { const ph = PHOTOS[id]; if (!ph) return null; const im = new Image(); im.src = ph.src; return im; };
 const FLAGS = [[1, 'flank'], [2, 'rear'], [4, 'into cover'], [8, 'from high ground'], [16, 'point blank'], [32, 'overwatch']];
 class Stop extends Error {}
@@ -61,7 +66,7 @@ export function playMapBattle(panel, c) {
     const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : UNIT_BY_ID[f.type];
     const ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null);
     return { side: 'p', idx, name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[def.arm] || '#e6ecf2', img: portrait(f.solo || f.type),
-      big: !!ms.big, size: !f.solo && f.size > 0 ? f.size : def.size, mhp: def.mhp, alive: Math.max(0, Math.min(!f.solo && f.size > 0 ? f.size : def.size, f.alive | 0)), dmg: 0, x: 0, y: 0, f: 0, on: false, hid: false, flash: 0, hit: 0 };
+      big: !!ms.big, len: ms.big ? 2 : 1, cap: false, size: !f.solo && f.size > 0 ? f.size : def.size, mhp: def.mhp, alive: Math.max(0, Math.min(!f.solo && f.size > 0 ? f.size : def.size, f.alive | 0)), dmg: 0, x: 0, y: 0, f: 0, on: false, hid: false, flash: 0, hit: 0 };
   });
   let foes = [], rows = null, theater = 'ground', stageW = 10, stageH = 6;
   const unitOf = (s, i) => (s === 'p' ? ours[i] : foes[i]);
@@ -92,7 +97,7 @@ export function playMapBattle(panel, c) {
     if (!c.cine || !shot || shot.style === 'pull') return mid;
     const px = (cc) => m.ox + (cc + 0.5) * m.cell, py = (r) => m.oy + (r + 0.5) * m.cell;
     let pts = shot.frame, t = { ...mid, rate: RATE[shot.style] || 3 };
-    if (shot.follow) { const u = unitOf(shot.follow[0], shot.follow[1]); if (u && u.on) pts = [[u.x, u.y]]; }
+    if (shot.follow) { const u = unitOf(shot.follow[0], shot.follow[1]); if (u && u.on) pts = [midAt(u)]; }
     if (shot.style === 'wide' || !pts.length) {                       // general action: drift over where the fighting is
       const live = foes.concat(ours).filter(u => u.on && u.alive > 0);
       if (!live.length) return mid;
@@ -130,7 +135,7 @@ export function playMapBattle(panel, c) {
     if (!alive || !canvas.isConnected) { alive = false; return; }
     const dt = advance();
     if (rows) {
-      const m = fit(canvas, stageW, stageH, cellFor(canvas.parentElement.clientWidth, stageW, theater), theater);
+      const m = fit(canvas, stageW, stageH, cellFor(canvas.parentElement.clientWidth, stageW, theater, 84, stageW > 10 ? 8 : 18), theater);
       moveCam(m);
       drawTerrain(m, rows, theater);
       for (const f of fx) if (f.kind === 'blast') drawBlast(m, f.tiles, Math.min(1, (clock - f.t0) / f.dur), f.color);
@@ -167,7 +172,7 @@ export function playMapBattle(panel, c) {
     const tc = $('tc'); tc.className = 'titlecard ' + cls; tc.innerHTML = text; tc.hidden = false;
     try { await wait(ms); } finally { tc.hidden = true; }
   }
-  const float = (u, text, color) => fx.push({ kind: 'float', t0: clock, dur: 900, at: [u.x, u.y], text, color });
+  const float = (u, text, color) => fx.push({ kind: 'float', t0: clock, dur: 900, at: midAt(u), text, color });
   const hitLine = (ts, h) => `${nameOf(ts, h.u)} ${h.dmg}${h.down ? ` · ${h.down} down` : ''}${h.alive <= 0 ? ` · <b>${ts === 'p' ? 'lost' : 'destroyed'}</b>` : ''}`;
 
   async function play() {
@@ -185,8 +190,10 @@ export function playMapBattle(panel, c) {
         const th = THEATERS[e.theater], map = MAP_BY_ID[e.map];
         rows = e.flip ? map.rows.slice().reverse() : map.rows; theater = e.theater; stageW = e.w; stageH = e.h; fx.length = 0;
         for (const u of ours) u.on = false;
-        for (const x of e.p) Object.assign(ours[x.u], { x: x.c, y: x.r, f: x.f, on: true, hid: !!x.hid });
-        foes = e.e.map((x, idx) => { const d = ENEMY_BY_ID[x.type], ms = mapStat(d, null); return { side: 'e', idx, img: portrait(x.type), name: d.name, short: d.short, color: FACTIONS[d.faction].color, big: !!ms.big, size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, x: x.c, y: x.r, f: x.f, on: !e.res.e.includes(idx), hid: !!x.hid, flash: 0, hit: 0 }; });
+        for (const x of e.p) Object.assign(ours[x.u], { x: x.c, y: x.r, f: x.f, on: true, hid: !!x.hid, ang: undefined }, x.len ? { len: x.len, big: true } : {});
+        // Engine 9 logs each multi-tile unit's length (len) and fights capital ships by its turning rules (cap).
+        const v9 = e.cls !== undefined;
+        foes = e.e.map((x, idx) => { const d = ENEMY_BY_ID[x.type], ms = mapStat(d, null), len = x.len || (ms.big ? 2 : 1); return { side: 'e', idx, img: portrait(x.type), name: d.name, short: d.short, color: FACTIONS[d.faction].color, big: len > 1, len, cap: v9 && d.arm === 'capital', size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, x: x.c, y: x.r, f: x.f, on: !e.res.e.includes(idx), hid: !!x.hid, flash: 0, hit: 0 }; });
         const envHere = env.kit && ENV_THEATERS.includes(e.theater) ? env : null;
         $('stg').textContent = `Stage ${e.i + 1}/${total} · ${th.name} · ${map.name}${envHere ? ` · ${envHere.name}` : ''}`; $('rnd').textContent = ''; $('sup').textContent = '';
         log(`<span class="lbl">Stage ${e.i + 1} · ${esc(th.name)} · ${esc(map.name)}</span>${envHere ? ` ${envTag(inp.env)}` : ''}`, 'stagehead');
@@ -198,26 +205,37 @@ export function playMapBattle(panel, c) {
         $('rnd').textContent = `Turn ${e.n}`; $('sup').textContent = '';
         await wait(T.turn);
       } else if (e.t === 'arrive') {
-        Object.assign(unitOf(e.s, e.u), { x: e.c, y: e.r, f: e.f, on: true });
+        Object.assign(unitOf(e.s, e.u), { x: e.c, y: e.r, f: e.f, on: true }, e.len ? { len: e.len, big: true } : {});
         log(`${nameOf(e.s, e.u)} comes on from reserve.`, 'dim');
         await wait(T.arrive);
       } else if (e.t === 'move') {
         const u = unitOf(e.s, e.u);
         for (const [tc, tr] of e.path) {
           const x0 = u.x, y0 = u.y;
-          if (!u.big) u.f = Math.abs(tc - x0) >= Math.abs(tr - y0) ? (tc >= x0 ? 0 : 2) : tr > y0 ? 1 : 3;
+          if (!u.big && !u.cap) u.f = Math.abs(tc - x0) >= Math.abs(tr - y0) ? (tc >= x0 ? 0 : 2) : tr > y0 ? 1 : 3;
           await wait(T.step, (k) => { u.x = x0 + (tc - x0) * k; u.y = y0 + (tr - y0) * k; });
           u.x = tc; u.y = tr;
         }
         u.f = e.f;
       } else if (e.t === 'turnTo') {
-        unitOf(e.s, e.u).f = e.f;
+        const u = unitOf(e.s, e.u);
         log(`${nameOf(e.s, e.u)} turns.`, 'dim');
-        await wait(T.turnTo);
+        if (u.cap) {
+          // A capital ship swings a quarter turn about its middle tile; the engine gives the front tile it ends on.
+          const a0 = ANG[u.f], a1 = a0 + ((e.f - u.f + 4) % 4 === 1 ? Math.PI / 2 : -Math.PI / 2), h = ((u.len || 1) - 1) >> 1;
+          const px = u.x - Math.cos(a0) * h, py = u.y - Math.sin(a0) * h;
+          await wait(T.turnTo, (k) => { const a = a0 + (a1 - a0) * k; u.ang = a; u.x = px + Math.cos(a) * h; u.y = py + Math.sin(a) * h; });
+          u.ang = undefined; u.f = e.f;
+          if (e.c !== undefined) { u.x = e.c; u.y = e.r; }
+        } else {
+          u.f = e.f;
+          if (e.c !== undefined) { u.x = e.c; u.y = e.r; }
+          await wait(T.turnTo);
+        }
       } else if (e.t === 'shot') {
         const ts = e.s === 'p' ? 'e' : 'p', a = unitOf(e.s, e.u), t = unitOf(ts, e.to);
         a.flash = 1;
-        fx.push({ kind: 'tracer', t0: clock, dur: 360, a: [a.x, a.y], b: [t.x, t.y], color: e.s === 'p' ? '#7dffb0' : '#ff5468' });
+        fx.push({ kind: 'tracer', t0: clock, dur: 360, a: gunAt(a), b: midAt(t), color: e.s === 'p' ? '#7dffb0' : '#ff5468' });
         await wait(T.shot * 0.4);
         applyHit(t, e.dmg, e.alive);
         float(t, `-${e.dmg}${e.down ? ` ✕${e.down}` : ''}`, e.s === 'p' ? '#ffd27a' : '#ff8a98');
