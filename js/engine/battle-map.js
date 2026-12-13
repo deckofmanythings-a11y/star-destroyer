@@ -31,6 +31,31 @@
 //   { t:'stageEnd', i, r:'won'|'lost'|'withdrawn' }
 //   { t:'end', result }
 //   { t:'beat', k, w, at:[c,r], who:[[s,u]...] }     a key moment for the director; changes nothing in the battle
+//
+// Engine 9 additions (docs/MAP-COMBAT.md sections 10 and 11; none of them appear on engines 7 and 8):
+//   input.mapClass                   1 or 2: the size class the stage maps are drawn from
+//   input.ship = { turbo, survival, hull, tracks: { turbo, shields, pd, flight }, hullPct, repair, stance }
+//                                    hull names the flagship: with it, the flagship fights every Space Battle the
+//                                    Captain sends starfighters to (hullPct 0..100 = hull points it starts with,
+//                                    default 100; repair > 0 = under repair: half attack, half its hull points at most;
+//                                    stance 'hold' (default) | 'advance'). No hull, or no hull points: no flagship.
+//   input.place[i].flagship = [c, r] its bow tile in the deploy zone, facing east (absent or invalid: stern on column 0,
+//                                    middle row)
+//   input.launch = [ per stage: [uid...] ]   the order squadrons leave the hangar (absent or invalid: force order)
+//   stage   + cls, mpt, turns; p[].len, e[].len (when > 1)
+//           + flag: { u, c, r, f, len, vlen, hp, max, stance }   the flagship: u = its index (input.force.length), front
+//             tile c, r, facing f, len tiles in play, vlen tiles it looks (drawn to scale, the stern overhanging), hp left
+//           + launch: { per, q:[u...] }   squadrons launched each turn from turn 2, and the hangar queue in launch order
+//   arrive  + len (when > 1); from:'hangar' for a squadron launched from the flagship (it appears on the free tile
+//             nearest the flagship's middle tile)
+//   turnTo  + c, r (the front tile after the turn)
+//   shot    k bit 64: a Point-Defense Batteries reaction shot by the flagship (all round, no line of sight needed)
+//   { t:'crippled', u, c, r }        the flagship's hull points reach 0: it leaves the map and the mission is lost
+//   { t:'flee', s:'e', u, c, r }     a hyperspace-capable enemy jumps out (gone, not destroyed)
+//   beats   + 'crippled' (10), 'flee' (7, the first jump of a stage)
+// Result additions (engine 9): flagship: { max, start, left, crippled } when it fought (hull points: full, at the start, left); fledPct = % of the
+//   threat points of every Space Battle fought that fled; stages[i].fled = [enemy index...] and stages[i].fledPct
+//   on a stage where any fled.
 import { createRng, fnv1a } from './rng.js';
 import { playerUnit, enemyUnit, hpLeft } from './battle.js';
 import { HERO_BY_ID } from '../data/heroes.js';
@@ -38,6 +63,7 @@ import { THEATERS, RETREAT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, 
 import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, DANGER_CLOSE_ATK } from '../data/orders.js';
 import { MAPS_BY_CLASS, MAP_BY_ID, deployCols, CAPTURE_THEATERS } from '../data/maps.js';
 import * as MS from '../data/mapstats.js';
+import { FLAGSHIP, TURBO_ATK_PCT, SHIELD_ARMOR, HULL_BY_ID } from '../data/hulls.js';
 
 // 7 (0.9.0): berth size and leader bonus reach the fight. Lane battles are ENGINE_VERSION 6 now, so the map engine moved up too.
 // 8 (0.11.0): an AT-AT that has a target still walks one tile straight ahead before it fires, when the way is clear
@@ -81,6 +107,27 @@ export function simulateMap(input) {
     u.escortUid = f.escort || null;
   });
   const turbo = Math.max(0, (input.ship && input.ship.turbo) | 0);
+  // Engine 9: the Captain's flagship, a capital ship on side 'p' for the Space Battles (force index input.force.length).
+  // It is not in force (nor in the returned units); its hull points carry from one space stage to the next.
+  let flag = null;
+  {
+    const sh = input.ship || {}, FS = v9 && typeof sh.hull === 'string' && FLAGSHIP[sh.hull] ? FLAGSHIP[sh.hull] : null;
+    if (FS) {
+      const lv = sh.tracks || {}, lvl = (k) => Math.max(0, lv[k] | 0), under = (sh.repair | 0) > 0;
+      const pct = Number.isInteger(sh.hullPct) ? Math.max(0, Math.min(100, sh.hullPct)) : 100;
+      let hp = Math.floor((FS.hp * pct) / 100);
+      if (under) hp = Math.min(hp, FS.hp >> 1);
+      if (hp > 0) flag = {
+        side: 'p', idx: input.force.length, uid: 'flagship', flag: true, alive: 1, start: 1, dmg: FS.hp - hp,
+        def: { id: 'flagship', arm: 'capital', size: 1, slack: 0, mhp: FS.hp, atk: under ? FS.atk >> 1 : FS.atk, armor: FS.armor + SHIELD_ARMOR * lvl('shields'), spd: FS.spd, meters: HULL_BY_ID[sh.hull].meters, vs: {} },
+        atkPct: 100 + TURBO_ATK_PCT * lvl('turbo'), armorAdd: 0, envs: [], pen: 100, from: 0, solo: false, led: false,
+        msBase: { move: MS.FLAG_MOVE, range: MS.FLAG_RANGE, stance: 'hold' }, stance0: sh.stance === 'advance' ? 'advance' : 'hold', escortUid: null,
+        shots: FS.shots, pd: lvl('pd'), per: FS.launch + lvl('flight'), crippled: false, fought: false, dmg0: FS.hp - hp,
+      };
+      if (flag) flag.ms = flag.msBase;
+    }
+  }
+  let sFled = null;                                    // the stage being fought: { idx: [enemy index...], pts, of } (engine 9)
   const retreatPct = (RETREAT[input.retreat] || RETREAT.never).pct;
   const env = input.env || 'temperate';
   const DMG = Number.isInteger(input.dmgPct) ? input.dmgPct : MS.MAP_DMG_PCT;   // input.dmgPct is for the simulators only
@@ -100,6 +147,7 @@ export function simulateMap(input) {
 
   function runStage(st, i, space) {
     const th = THEATERS[st.theater];
+    sFled = { idx: [], pts: 0, of: 0 };
     // ---- the map
     let map, flip;
     const given = st.map && MAP_BY_ID[st.map.id];
@@ -121,10 +169,18 @@ export function simulateMap(input) {
     for (let r = 0; r < H && !obj; r++) for (let c = 0; c < W; c++) if (rows[r][c] === 'O') { obj = [c, r]; break; }
     const captures = !!obj && CAPTURE_THEATERS.includes(st.theater);
     const occ = new Array(N).fill(null);
+    // Engine 9: walkers stand on a layer of their own (occW), over infantry and officers (soft units), who may share
+    // their tiles. Before 9 walkers are in occ like everyone else and occW is never written.
+    const occW = v9 ? new Array(N).fill(null) : null;
+    const soft = (u) => u.def.arm === 'infantry' || u.def.arm === 'hero';
     const ver = { p: 0, e: 0 };                                                        // bumped whenever a side's tiles change
 
     // ---- the two sides
     const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0 && u.from <= i);
+    const squad = mine.slice();                                                        // the force's own units (no flagship)
+    // Engine 9: the flagship fights a Space Battle the Captain sends starfighters to.
+    let fl = flag && st.theater === 'space' && !flag.crippled && mine.length ? flag : null;
+    if (fl) mine.push(fl);
     const fp = input.foePct && Number.isInteger(input.foePct[i]) && input.foePct[i] > 0 ? input.foePct[i] : 100;
     const foes = st.enemies.map((e, idx) => { const u = enemyUnit(e, idx); u.ms = u.msBase = MS.mapStat(u.def, null); u.stance0 = u.ms.stance; u.atkPct = Math.floor((u.atkPct * fp) / 100); u.tough = fp; return u; });
     const hostile = env !== 'temperate' && ENV_THEATERS.includes(st.theater);
@@ -144,7 +200,7 @@ export function simulateMap(input) {
     const others = (u) => (u.side === 'p' ? foes : mine);
     const friends = (u) => (u.side === 'p' ? mine : foes);
     const live = (list) => list.filter(u => u.alive > 0 && u.on);
-    const anyAlive = (list) => list.some(u => u.alive > 0);
+    const anyAlive = (list) => list.some(u => u.alive > 0 && !u.gone);                 // gone: jumped to hyperspace (engine 9)
 
     // ---- geometry
     const rearOf = (c, r, f) => [c - DIR[f][0], r - DIR[f][1]];
@@ -156,8 +212,18 @@ export function simulateMap(input) {
       for (let k = 0; k < u.len; k++) out.push([u.c - d[0] * k, u.r - d[1] * k]);
       return out;
     };
-    const put = (u) => { ver[u.side]++; for (const [c, r] of tilesOf(u)) occ[r * W + c] = u; };
-    const lift = (u) => { ver[u.side]++; for (const [c, r] of tilesOf(u)) if (occ[r * W + c] === u) occ[r * W + c] = null; };
+    const layer = (u) => (occW && u.walker ? occW : occ);
+    const put = (u) => { ver[u.side]++; const L = layer(u); for (const [c, r] of tilesOf(u)) L[r * W + c] = u; };
+    const lift = (u) => { ver[u.side]++; const L = layer(u); for (const [c, r] of tilesOf(u)) if (L[r * W + c] === u) L[r * W + c] = null; };
+    // Engine 9: is tile n taken, for u (u itself never counts)? A walker is kept off by other walkers and by every
+    // unit that is not soft; a soft unit only by other units on the ground layer; anything else by both layers.
+    const takenFor = (u, n) => {
+      const o = occ[n];
+      if (u.walker) { const w = occW[n]; return (!!w && w !== u) || (!!o && o !== u && !soft(o)); }
+      if (o && o !== u) return true;
+      if (soft(u)) return false;
+      const w = occW[n]; return !!w && w !== u;
+    };
     const bigOk = (ch) => ch === '.' || ch === '=' || ch === 'O';                       // where a walker's feet fit
     // Cost of entering a tile, in move points (STEP per point of move). 0 = cannot.
     const stepCost = (u, c, r) => {
@@ -198,7 +264,10 @@ export function simulateMap(input) {
         if (e2 < dx) { err += dx; r += 1; }
         if (c === c1 && r === r1) break;
         if (rows[r][c] === '#') { wallLos[key] = 2; return false; }
-        if (clear) { const o = occ[r * W + c]; if (o && o.big && o !== a && o !== t) clear = false; }
+        if (clear) {
+          const o = occ[r * W + c]; if (o && o.big && o !== a && o !== t) clear = false;
+          if (occW) { const w = occW[r * W + c]; if (w && w !== a && w !== t) clear = false; }   // engine 9: walkers block from their own layer
+        }
       }
       wallLos[key] = 1;
       return clear;
@@ -229,8 +298,9 @@ export function simulateMap(input) {
     const inArc = (a, c, r, f, t) => { if (!a.cap) return true; const [tc, tr] = nearTile(t, c, r); return sideOf(f, tc - c, tr - r) !== 2; };
     // Can a shoot t from where it stands, as it faces now?
     const canHit = (a, t) => { const [c, r] = gunOf(a); return canShoot(a, c, r, t) && inArc(a, c, r, a.f, t); };
-    // Infantry directly behind a walker of their own side are covered by it.
-    const behindWalker = (t) => friends(t).some(w => w.walker && w.alive > 0 && w.on && w !== t && w.c - DIR[w.f][0] * w.len === t.c && w.r - DIR[w.f][1] * w.len === t.r);
+    // Infantry directly behind a walker of their own side are covered by it (engine 9: and those standing under it).
+    const behindWalker = (t) => friends(t).some(w => w.walker && w.alive > 0 && w.on && w !== t && ((w.c - DIR[w.f][0] * w.len === t.c && w.r - DIR[w.f][1] * w.len === t.r)
+      || (occW && ((w.c === t.c && w.r === t.r) || (w.c - DIR[w.f][0] === t.c && w.r - DIR[w.f][1] === t.r)))));
 
     const beat = (k, w, at, who) => ev.push({ t: 'beat', k, w, at, who });
     const seen = {};                                                                   // once-per-stage beats
@@ -245,9 +315,15 @@ export function simulateMap(input) {
     const fallen = (t, by) => {
       if (t.alive > 0) return;
       lift(t);
+      if (t.flag) {                                                                    // the flagship is crippled, never destroyed
+        t.crippled = true;
+        ev.push({ t: 'crippled', u: t.idx, c: t.c, r: t.r });
+        beat('crippled', 10, [t.c, t.r], by ? [['p', t.idx], [by.side, by.idx]] : [['p', t.idx]]);
+        return;
+      }
       if (t.side === 'p' && (t.solo || t.led)) beat('officer', 10, [t.c, t.r], [['p', t.idx]]);
       else beat('wipe', t.side === 'p' ? 8 : 6, [t.c, t.r], by ? [[t.side, t.idx], [by.side, by.idx]] : [[t.side, t.idx]]);
-      const left = live(mine);
+      const left = fl ? live(squad) : live(mine);
       if (left.length === 1 && live(foes).length >= 3 && once('laststand')) beat('laststand', 9, [left[0].c, left[0].r], [['p', left[0].idx]]);
     };
 
@@ -279,7 +355,8 @@ export function simulateMap(input) {
       if (a.walker) beat('walker', 6, [a.c, a.r], [[a.side, a.idx]]);
       if (a.side === 'p' && (k & 3) && once('flank')) beat('flank', 7, [a.c, a.r], [[a.side, a.idx], [t.side, t.idx]]);
       // A unit told to hold that is being shot by something it cannot answer goes after it.
-      if (t.alive > 0 && (t.stance === 'hold' || t.stance === 'overwatch') && t.ms.move > 0 && !canHit(t, a)) t.roused = true;
+      // (Not the flagship: its stance is the Captain's order and stays so.)
+      if (t.alive > 0 && (t.stance === 'hold' || t.stance === 'overwatch') && t.ms.move > 0 && !t.flag && !canHit(t, a)) t.roused = true;
       fallen(t, a);
     };
 
@@ -287,10 +364,10 @@ export function simulateMap(input) {
     const zone = (side) => (side === 'p' ? [0, D - 1] : [W - D, W - 1]);
     // Does u fit with its front tile at (c, r), facing f? (u itself must be lifted off the map first.)
     const fits = (u, c, r, f = u.f) => {
-      if (T(c, r) === '#' || occ[r * W + c]) return false;
+      if (T(c, r) === '#' || (occW ? takenFor(u, r * W + c) : occ[r * W + c])) return false;
       if (!u.big) return true;
       const d = DIR[f];
-      for (let k = 0; k < u.len; k++) { const x = c - d[0] * k, y = r - d[1] * k; if (!bigOk(T(x, y)) || (k && occ[y * W + x])) return false; }
+      for (let k = 0; k < u.len; k++) { const x = c - d[0] * k, y = r - d[1] * k; if (!bigOk(T(x, y)) || (k && (occW ? takenFor(u, y * W + x) : occ[y * W + x]))) return false; }
       return true;
     };
     const reserves = { p: [], e: [] };
@@ -324,10 +401,30 @@ export function simulateMap(input) {
       }
     };
     placeSide(foes, 'e', null);
-    placeSide(mine, 'p', input.place && input.place[i]);
+    // Engine 9: the flagship goes first, facing east with its bow in the deploy zone: where the Captain put it, else
+    // with its stern on column 0 in the middle row (the nearest row that takes it, alternating below and above), else
+    // the first place in the zone that takes it (column by column from the back, rows top down). Nowhere: it stays out.
+    let hangar = [], first = mine;
+    if (fl) {
+      const [z0, z1] = zone('p'), back = z0 + fl.len - 1, want = input.place && input.place[i] && input.place[i].flagship;
+      const okAt = (c, r) => Number.isInteger(c) && Number.isInteger(r) && c >= back && c <= z1 && r >= 0 && r < H && fits(fl, c, r, 0);
+      let at = Array.isArray(want) && okAt(want[0], want[1]) ? [want[0], want[1]] : null;
+      for (let k = 0; k < H && !at; k++) { const r = ((H - 1) >> 1) + (k % 2 ? (k + 1) >> 1 : -(k >> 1)); if (okAt(back, r)) at = [back, r]; }
+      for (let c = back; c <= z1 && !at; c++) for (let r = 0; r < H && !at; r++) if (okAt(c, r)) at = [c, r];
+      if (at) { fl.f = 0; fl.c = at[0]; fl.r = at[1]; fl.on = true; fl.fought = true; put(fl); }
+      else { mine.pop(); fl = null; }
+    }
+    if (fl) {
+      // Squadrons launch over turns: the first fl.per (in launch order) start on the map, the rest wait in the hangar.
+      const order = [], want = input.launch && Array.isArray(input.launch[i]) ? input.launch[i] : [];
+      for (const uid of want) { const u = squad.find(x => x.uid === uid); if (u && !order.includes(u)) order.push(u); }
+      for (const u of squad) if (!order.includes(u)) order.push(u);
+      first = order.slice(0, fl.per); hangar = order.slice(fl.per);
+    }
+    placeSide(first.filter(u => !u.flag), 'p', input.place && input.place[i]);
     const sev = {
       t: 'stage', i, theater: st.theater, map: map.id, flip, w: W, h: H,
-      p: mine.filter(u => u.on).map(u => ({ u: u.idx, c: u.c, r: u.r, f: u.f, hid: u.hid ? 1 : 0 })),
+      p: squad.filter(u => u.on).map(u => ({ u: u.idx, c: u.c, r: u.r, f: u.f, hid: u.hid ? 1 : 0 })),
       e: foes.map(u => ({ type: u.def.id, vet: st.enemies[u.idx].vet || 0, alive: u.alive, c: u.c, r: u.r, f: u.f, hid: u.hid ? 1 : 0 })),
       pen: mine.filter(u => u.pen < 100).map(u => u.idx), res: { p: reserves.p.map(u => u.idx), e: reserves.e.map(u => u.idx) },
     };
@@ -336,11 +433,18 @@ export function simulateMap(input) {
       sev.cls = K; sev.mpt = KC.mpt; sev.turns = LAST_TURN;
       sev.p.forEach((x) => { const u = force[x.u]; if (u.len > 1) x.len = u.len; });
       sev.e.forEach((x, n) => { if (foes[n].len > 1) x.len = foes[n].len; });
+      if (fl) {
+        sev.flag = { u: fl.idx, c: fl.c, r: fl.r, f: fl.f, len: fl.len, vlen: MS.visualLen(fl.def.meters, K), hp: hpLeft(fl), max: fl.def.mhp, stance: fl.stance };
+        sev.launch = { per: fl.per, q: hangar.map(u => u.idx) };
+      }
     }
     ev.push(sev);
     beat('open', 6, [D, (H - 1) >> 1], []);
     if (!mine.length) return 'lost';
-    const startHp = mine.reduce((n, u) => n + u.start * u.def.mhp, 0);
+    // The flagship's hull points stay out of the withdrawal sums (squad = everyone but the flagship).
+    const startHp = squad.reduce((n, u) => n + u.start * u.def.mhp, 0);
+    const foeHp0 = foes.reduce((n, u) => n + u.start * u.def.mhp, 0);
+    if (v9 && st.theater === 'space') for (const u of foes) sFled.of += u.def.pts | 0;
     revealNear();
 
     // ---- support fire
@@ -449,6 +553,7 @@ export function simulateMap(input) {
           if (!sc) continue;
           const o = occ[n];
           if (o && o !== u && (o.side !== u.side || o.big)) continue;
+          if (occW && occW[n] && occW[n] !== u && !soft(u)) continue;                // engine 9: only the soft walk under a walker
           const g = rGen[n];
           if (g === -gen) continue;
           if (g !== gen || ca + sc < rCost[n]) { rCost[n] = ca + sc; rPrev[n] = at; rGen[n] = gen; hpush(rCost[n] * N + n); }
@@ -571,6 +676,7 @@ export function simulateMap(input) {
     };
     // Enemy reaction fire as u passes (c, r).
     const reactions = (u) => {
+      if (fl) pointDefense(u);
       for (const w of others(u)) {
         if (u.alive <= 0) return;
         if (w.alive <= 0 || !w.on || w.reacted || w.stance !== 'overwatch' || w.roused) continue;
@@ -590,6 +696,20 @@ export function simulateMap(input) {
       const [gc, gr] = gunOf(u);
       const t = pickTarget(u, gc, gr, u.ms.pass || u.turned, u.cap ? u.f : -1);
       if (t) shoot(u, t, moved || u.ms.pass ? 100 : 100 + (u.ms.setPct || MS.SET_PCT), false);
+      // The flagship fires u.shots times an activation, each shot at a target picked afresh.
+      if (t && u.flag) for (let k = 1; k < u.shots; k++) { const t2 = pickTarget(u, gc, gr, false, u.f); if (!t2) break; shoot(u, t2, moved ? 100 : 100 + MS.SET_PCT, false); }
+    };
+    // Engine 9: Point-Defense Batteries. Once a turn, an enemy starfighter that moves within PD_R of any of the
+    // flagship's tiles draws a free shot (all round: no arc, no line of sight).
+    const PD_R = tiles(MS.PD_RANGE);
+    const pointDefense = (u) => {
+      if (!fl || !fl.pd || fl.pdUsed || fl.alive <= 0 || u.side !== 'e' || u.def.arm !== 'fighter' || u.alive <= 0) return;
+      const [nc, nr] = nearTile(fl, u.c, u.r);
+      if (cheb(nc, nr, u.c, u.r) > PD_R) return;
+      fl.pdUsed = true;
+      const d = hit(MS.PD_ATK, 100, 100, 100, MS.PD_PCT * fl.pd, u), down = wound(u, d);
+      ev.push({ t: 'shot', s: 'p', u: fl.idx, to: u.idx, dmg: d, down, alive: u.alive, k: 64 });
+      fallen(u, fl);
     };
     const activate = (u) => {
       const holds = (u.stance === 'hold' || u.stance === 'overwatch') && !u.roused;
@@ -623,7 +743,7 @@ export function simulateMap(input) {
     // The AT-AT: one action per point of move: step forward, or pivot (which ends its move).
     const bigNext = (u) => {                                                           // -> 'fwd' | 'left' | 'right' | null
       const seenS = new Set(), key = (c, r, f) => (r * W + c) * 4 + f;
-      const free = (c, r) => bigOk(T(c, r)) && (!occ[r * W + c] || occ[r * W + c] === u);
+      const free = (c, r) => bigOk(T(c, r)) && (occW ? !takenFor(u, r * W + c) : !occ[r * W + c] || occ[r * W + c] === u);
       let frontier = [[u.c, u.r, u.f, null]];
       seenS.add(key(u.c, u.r, u.f));
       const goal = live(others(u));
@@ -651,6 +771,13 @@ export function simulateMap(input) {
       const press = () => {
         const c = u.c + DIR[u.f][0], r = u.r + DIR[u.f][1];
         if (c < 0 || r < 0 || c >= W || r >= H || !bigOk(T(c, r))) return false;
+        if (occW) {                                                                    // engine 9: it walks over soft units, which stay put
+          if (takenFor(u, r * W + c)) return false;
+          lift(u); u.c = c; u.r = r; put(u);
+          ev.push({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
+          reactions(u); afterMove(u);
+          return true;
+        }
         const o = occ[r * W + c];
         if (o && (o.side !== u.side || o.big)) return false;
         const front = [u.c, u.r], rear = rearOf(u.c, u.r, u.f);
@@ -749,11 +876,40 @@ export function simulateMap(input) {
         }
       }
     };
+    // Engine 9: fl.per squadrons leave the hangar at the start of every turn after the first, each on the free tile
+    // nearest the flagship's middle tile (nearest by tiles, then the lowest tile index). Waiting there, they cannot be hurt.
+    const launches = () => {
+      if (fl.alive <= 0) return;
+      const [mc, mr] = gunOf(fl);
+      for (let k = 0; k < fl.per && hangar.length; k++) {
+        const u = hangar[0];
+        let best = -1, bd = FAR;
+        for (let n = 0; n < N; n++) { const c = n % W, r = (n - c) / W, d = cheb(c, r, mc, mr); if (d < bd && fits(u, c, r)) { best = n; bd = d; } }
+        if (best < 0) break;
+        hangar.shift();
+        u.c = best % W; u.r = (best - u.c) / W; u.f = 0; u.on = true; put(u);
+        ev.push({ t: 'arrive', s: 'p', u: u.idx, c: u.c, r: u.r, f: u.f, from: 'hangar' });
+      }
+    };
+    // Engine 9: hyperspace-capable enemies jump out of a losing Space Battle (data/mapstats.js FLEE_*). Fixed order: by index.
+    const flee = () => {
+      let left = 0;
+      for (const u of foes) if (!u.gone) left += hpLeft(u);
+      if (left * 100 >= foeHp0 * MS.FLEE_HP_PCT) return;
+      for (const u of foes) {
+        if (u.alive <= 0 || !u.on || u.gone || !u.def.hyper || !rng.roll(MS.FLEE_PCT)) continue;
+        lift(u); u.gone = true; u.on = false;
+        sFled.idx.push(u.idx); sFled.pts += u.def.pts | 0;
+        ev.push({ t: 'flee', s: 'e', u: u.idx, c: u.c, r: u.r });
+        if (once('flee')) beat('flee', 7, [u.c, u.r], [['e', u.idx]]);
+      }
+    };
     for (const u of mine) u.lead = u.escortUid ? mine.find(x => x.uid === u.escortUid && x !== u) || null : null;
     let held = 0;
     for (let turn = 1; turn <= LAST_TURN; turn++) {
       ev.push({ t: 'turn', n: turn });
       arrivals();
+      if (fl) { fl.pdUsed = false; if (turn > 1) launches(); }
       turnSupport(turn);
       revealNear();
       const order = [];
@@ -762,9 +918,12 @@ export function simulateMap(input) {
       for (const o of order) {
         if (o.u.alive <= 0) continue;
         if (o.u.cap) activateCapital(o.u); else if (o.u.walker) activateBig(o.u); else activate(o.u);
+        if (fl && fl.crippled) return 'lost';                                          // a crippled flagship loses the stage at once
       }
+      if (v9 && st.theater === 'space' && turn >= MS.FLEE_FROM_TURN) flee();
       if (captures) {
-        const o = occ[obj[1] * W + obj[0]];
+        // Engine 9: the ground layer decides; a walker holds the objective only with nobody under it.
+        const o = occ[obj[1] * W + obj[0]] || (occW && occW[obj[1] * W + obj[0]]);
         const clear = o && o.side === 'p' && o.alive > 0 && !live(foes).some(f => cheb(obj[0], obj[1], ...nearTile(f, obj[0], obj[1])) <= HOLD_R);
         if (clear) { held++; ev.push({ t: 'hold', n: held }); if (held === 1) beat('objective', 8, obj, [['p', o.idx]]); }
         else if (held) { held = 0; ev.push({ t: 'hold', n: 0 }); }
@@ -772,13 +931,13 @@ export function simulateMap(input) {
       }
       if (!anyAlive(foes)) return 'won';
       if (!anyAlive(mine)) return 'lost';
-      if (retreatPct > 0 && mine.reduce((n, u) => n + hpLeft(u), 0) * 100 < startHp * retreatPct) { ev.push({ t: 'withdraw' }); return 'withdrawn'; }
+      if (retreatPct > 0 && squad.reduce((n, u) => n + hpLeft(u), 0) * 100 < startHp * retreatPct) { ev.push({ t: 'withdraw' }); return 'withdrawn'; }
     }
     ev.push({ t: 'stall' });
     return 'lost';
   }
 
-  let space = 'none', result = 'win';
+  let space = 'none', result = 'win', fledPts = 0, spacePts = 0;
   const stages = [];
   const last = input.stages.length - 1;
   for (let i = 0; i <= last; i++) {
@@ -786,6 +945,9 @@ export function simulateMap(input) {
     const r = runStage(st, i, space);
     ev.push({ t: 'stageEnd', i, r });
     stages.push({ theater: st.theater, result: r });
+    if (sFled.idx.length) { stages[i].fled = sFled.idx; stages[i].fledPct = sFled.of ? Math.floor((sFled.pts * 100) / sFled.of) : 0; }
+    fledPts += sFled.pts; spacePts += sFled.of;
+    if (flag && flag.crippled) { result = 'loss'; break; }                            // engine 9: the mission is lost with the flagship
     if (r === 'withdrawn') { result = 'withdrawn'; break; }
     if (st.theater === 'space' && i < last) { space = r; continue; }
     if (r === 'lost') { result = 'loss'; break; }
@@ -798,5 +960,8 @@ export function simulateMap(input) {
     hurt: u.alive > 0 && u.dmg * 2 >= u.def.mhp ? 1 : 0,
   }));
   const hash = fnv1a(JSON.stringify(ev) + '|' + JSON.stringify(units));
-  return { result, space, stages, units, events: ev, hash };
+  const out = { result, space, stages, units, events: ev, hash };
+  if (flag && flag.fought) out.flagship = { max: flag.def.mhp, start: flag.def.mhp - flag.dmg0, left: hpLeft(flag), crippled: flag.crippled };
+  if (v9 && spacePts) out.fledPct = Math.floor((fledPts * 100) / spacePts);
+  return out;
 }

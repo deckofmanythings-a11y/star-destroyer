@@ -10,15 +10,16 @@ import { mapStat, MAX_TURNS, MAP_CLASS, scaleTiles } from '../js/data/mapstats.j
 import { fnv1a } from '../js/engine/rng.js';
 import { f, input, FORCES, FORCES_V6 } from './fixtures.mjs';
 import { mapClassFor, MAP_SIZE } from '../js/data/maps.js';
-import { mapEnemies, footprint } from '../js/data/mapstats.js';
+import { mapEnemies, footprint, FLAG_RANGE, PD_RANGE, FLEE_FROM_TURN, FLEE_HP_PCT } from '../js/data/mapstats.js';
 
+const FLAG_PIN = 'e36e2ae1';
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; if (bad < 40) console.log('FAIL', m); } };
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
 
 // Replays a log, checking it. Returns totals.
 function replay(inp, out, tag) {
-  const tot = { shots: 0, moves: 0, turns: 0, flank: 0, cover: 0, beats: 0, stages: 0, capTurns: 0, capShots: 0 };
+  const tot = { shots: 0, moves: 0, turns: 0, flank: 0, cover: 0, beats: 0, stages: 0, capTurns: 0, capShots: 0, flagShots: 0, pdShots: 0, launches: 0, fled: 0, crippled: 0, shared: 0 };
   const alive = inp.force.map(x => x.alive);
   let S = null;
   const v9 = inp.engineVersion >= 9;
@@ -31,10 +32,14 @@ function replay(inp, out, tag) {
   const gun = (x) => { const h = x.cap ? ((x.len || 1) - 1) >> 1 : 0; return [x.c - DIR[x.f][0] * h, x.r - DIR[x.f][1] * h]; };
   const sideOf = (f, dx, dy) => { const d = DIR[f], dot = dx * d[0] + dy * d[1], cross = Math.abs(dx * d[1] - dy * d[0]); return dot >= cross ? 0 : -dot > cross ? 2 : 1; };
   const posOf = (s, u) => (s === 'p' ? S.p[u] : S.e[u]);
-  const occupied = (c, r, but) => {
+  // Engine 9: a walker and a soft unit (infantry, officer) may share a tile; nothing else ever does.
+  const softOf = (s, u) => { if (s === 'e') return ['infantry', 'hero'].includes(ENEMY_BY_ID[S.e[u].type].arm); const fi = inp.force[u]; return !!fi && (!!fi.solo || UNIT_BY_ID[fi.type].arm === 'infantry'); };
+  const walkerOf = (s, u) => !!statOf(s, u).big;
+  const mayShare = (a, b) => v9 && ((walkerOf(...a) && softOf(...b)) || (walkerOf(...b) && softOf(...a)));
+  const occupied = (c, r, but, who) => {
     for (const [s, list] of [['p', Object.entries(S.p)], ['e', S.e.map((x, i) => [i, x])]]) for (const [u, x] of list) {
       if (x === but || !x.on || x.alive <= 0) continue;
-      if (tiles(x, bigOf(s, +u)).some(t => t[0] === c && t[1] === r)) return true;
+      if (tiles(x, bigOf(s, +u)).some(t => t[0] === c && t[1] === r) && !(who && mayShare(who, [s, +u]))) return true;
     }
     return false;
   };
@@ -44,7 +49,7 @@ function replay(inp, out, tag) {
       tot.stages++;
       const map = MAP_BY_ID[e.map]; ok(!!map && map.theater === e.theater, tag + ' map fits theater');
       const rows = e.flip ? map.rows.slice().reverse() : map.rows;
-      S = { w: e.w, h: e.h, rows, p: {}, e: [], pstat: {}, turn: 0, cls: e.cls || 0, turns: e.turns || MAX_TURNS };
+      S = { w: e.w, h: e.h, rows, p: {}, e: [], pstat: {}, turn: 0, cls: e.cls || 0, turns: e.turns || MAX_TURNS, flag: null };
       ok(rows.length === e.h && rows[0].length === e.w, tag + ' map size');
       ok(v9 ? e.cls === map.cls && e.turns === MAP_CLASS[map.cls].turns : !map.cls && e.cls === undefined, tag + ' map class matches the engine version');
       const D = deployCols(e.w);
@@ -55,16 +60,36 @@ function replay(inp, out, tag) {
         ok(x.c >= 0 && x.c < D, tag + ' player starts in the deploy zone');
       }
       for (const u of e.res.p) { const fi = inp.force[u]; S.pstat[u] = mapStat(fi.solo ? { arm: 'hero' } : UNIT_BY_ID[fi.type], null); S.p[u] = { c: -1, r: -1, f: 0, on: false, alive: alive[u] }; }
-      e.e.forEach((x, n) => { const d = ENEMY_BY_ID[x.type]; S.e.push({ c: x.c, r: x.r, f: x.f, on: !e.res.e.includes(n), alive: x.alive, ms: mapStat(d, null), len: x.len, cap: v9 && d.arm === 'capital' }); if (!e.res.e.includes(n)) ok(x.c >= e.w - D, tag + ' enemy starts in its zone'); if (x.len) ok(v9 && (d.arm === 'capital' || mapStat(d, null).big), tag + ' only capital ships and walkers are long'); });
+      if (e.flag) {
+        // Engine 9: the flagship, a capital ship of the Captain's, index input.force.length, bow in the deploy zone facing east.
+        const x = e.flag; ok(v9 && e.theater === 'space' && x.u === inp.force.length && inp.ship && inp.ship.hull, tag + ' only an engine 9 Space Battle with a hull has a flagship');
+        ok(x.f === 0 && x.c < D && x.c - (x.len - 1) >= 0 && x.hp > 0 && x.hp <= x.max && x.vlen >= x.len, tag + ' the flagship starts in the deploy zone, facing east');
+        S.pstat[x.u] = { range: FLAG_RANGE, move: 1 };
+        S.p[x.u] = S.flag = { c: x.c, r: x.r, f: x.f, on: true, alive: 1, len: x.len, cap: true, flag: true };
+        ok(e.launch && e.launch.per >= 1 && e.p.length <= e.launch.per && e.launch.q.every(u => !e.p.some(y => y.u === u)), tag + ' only the first squadrons start on the map');
+        S.hangar = e.launch.q.slice(); S.per = e.launch.per;
+        for (const u of S.hangar) { const fi = inp.force[u]; S.pstat[u] = mapStat(UNIT_BY_ID[fi.type], null); S.p[u] = { c: -1, r: -1, f: 0, on: false, alive: alive[u] }; }
+      } else ok(!e.launch, tag + ' no flagship, no hangar');
+      e.e.forEach((x, n) => { const d = ENEMY_BY_ID[x.type]; S.e.push({ type: x.type, hpl: x.alive * d.mhp, c: x.c, r: x.r, f: x.f, on: !e.res.e.includes(n), alive: x.alive, ms: mapStat(d, null), len: x.len, cap: v9 && d.arm === 'capital' }); if (!e.res.e.includes(n)) ok(x.c >= e.w - D, tag + ' enemy starts in its zone'); if (x.len) ok(v9 && (d.arm === 'capital' || mapStat(d, null).big), tag + ' only capital ships and walkers are long'); });
+      S.hp0 = S.e.reduce((n, x) => n + x.hpl, 0);
       for (const [s, list] of [['p', Object.entries(S.p)], ['e', S.e.map((x, n) => [n, x])]]) for (const [u, x] of list) {
         if (!x.on) continue;
-        for (const t of tiles(x, bigOf(s, +u))) { ok(tch(t[0], t[1]) !== '#', tag + ' starts on a passable tile'); ok(!occupied(t[0], t[1], x), tag + ' no two units share a start tile'); }
+        for (const t of tiles(x, bigOf(s, +u))) { ok(tch(t[0], t[1]) !== '#', tag + ' starts on a passable tile'); ok(!occupied(t[0], t[1], x, [s, +u]), tag + ' no two units share a start tile'); }
       }
     } else if (e.t === 'turn') {
       S.turn = e.n; tot.turns++; ok(e.n <= S.turns, tag + ' turn limit');
       for (const x of S.e) x.f0 = x.f;                                     // a capital ship turns at most a quarter turn a turn
+      if (S.flag) { S.flag.f0 = S.flag.f; S.pd = 0; S.launched = 0; }
     }
-    else if (e.t === 'arrive') { const x = posOf(e.s, e.u); ok(!x.on, tag + ' arrives once'); x.c = e.c; x.r = e.r; x.f = e.f; x.on = true; if (e.len) x.len = e.len; ok(!occupied(e.c, e.r, x) && tch(e.c, e.r) !== '#', tag + ' arrives on a free tile'); }
+    else if (e.t === 'arrive') {
+      const x = posOf(e.s, e.u); ok(!x.on, tag + ' arrives once'); x.c = e.c; x.r = e.r; x.f = e.f; x.on = true; if (e.len) x.len = e.len; ok(!occupied(e.c, e.r, x, [e.s, e.u]) && tch(e.c, e.r) !== '#', tag + ' arrives on a free tile');
+      if (e.from === 'hangar') {
+        tot.launches++; S.launched++;
+        ok(S.flag && S.flag.on && S.turn >= 2 && S.hangar[0] === e.u, tag + ' squadrons leave the hangar in launch order, from turn 2');
+        ok(S.launched <= S.per, tag + ' the launch rate is respected');
+        S.hangar.shift();
+      }
+    }
     else if (e.t === 'move') {
       tot.moves++;
       const x = posOf(e.s, e.u), big = bigOf(e.s, e.u);
@@ -93,20 +118,42 @@ function replay(inp, out, tag) {
       ok(t.on && t.alive > 0, tag + ' target is alive and on the map');
       const [gc, gr] = gun(a), near = tiles(t, bigOf(ts, e.to)).reduce((b, q) => (cheb(gc, gr, q[0], q[1]) < cheb(gc, gr, b[0], b[1]) ? q : b));
       const d = cheb(gc, gr, near[0], near[1]), rng = scaled(statOf(e.s, e.u).range) + scaled(1);
-      ok(d <= rng, tag + ` shot within range (${d} > ${rng})`);
-      if (a.cap) { tot.capShots++; ok(sideOf(a.f, near[0] - gc, near[1] - gr) !== 2, tag + ' a capital ship never fires into its rear arc'); }
+      if (e.k & 64) {
+        // Point defense: the flagship, once a turn, at a starfighter close to any of its tiles.
+        tot.pdShots++; S.pd++;
+        const fn = tiles(a, true).reduce((b, q) => (cheb(t.c, t.r, q[0], q[1]) < cheb(t.c, t.r, b[0], b[1]) ? q : b));
+        ok(a.flag && S.pd === 1 && ENEMY_BY_ID[S.e[e.to].type].arm === 'fighter' && cheb(t.c, t.r, fn[0], fn[1]) <= scaled(PD_RANGE) && inp.ship.tracks.pd > 0, tag + ' point defense: once a turn, close, at a starfighter, only with the batteries');
+      } else {
+        ok(d <= rng, tag + ` shot within range (${d} > ${rng})`);
+        if (a.cap) { tot.capShots++; ok(sideOf(a.f, near[0] - gc, near[1] - gr) !== 2, tag + ' a capital ship never fires into its rear arc'); }
+      }
+      if (a.flag) tot.flagShots++;
       ok(e.dmg >= 1 && e.alive === t.alive - e.down, tag + ' shot bookkeeping');
       ok(!((e.k & 1) && (e.k & 2)) && !((e.k & 4) && (e.k & 3)), tag + ' flank, rear and cover exclude each other');
-      t.alive = e.alive; if (ts === 'p') alive[e.to] = e.alive;
+      t.alive = e.alive; if (ts === 'p') alive[e.to] = e.alive; else t.hpl = e.alive > 0 ? t.hpl - e.dmg : 0;
     } else if (e.t === 'sup') {
-      for (const h of e.hits) { const t = posOf(h.s, h.u); ok(t.on && h.alive === t.alive - h.down, tag + ' support bookkeeping'); t.alive = h.alive; if (h.s === 'p') alive[h.u] = h.alive; }
+      for (const h of e.hits) { const t = posOf(h.s, h.u); ok(t.on && h.alive === t.alive - h.down, tag + ' support bookkeeping'); t.alive = h.alive; if (h.s === 'p') alive[h.u] = h.alive; else t.hpl = h.alive > 0 ? t.hpl - h.dmg : 0; }
+    } else if (e.t === 'crippled') {
+      tot.crippled++; ok(S.flag && S.flag.alive === 0 && e.u === inp.force.length, tag + ' the flagship is crippled at 0 hull points'); S.flag.on = false; S.crippledAt = true;
+    } else if (e.t === 'flee') {
+      tot.fled++; const x = S.e[e.u];
+      ok(v9 && e.s === 'e' && x.on && x.alive > 0 && ENEMY_BY_ID[x.type].hyper && S.turn >= FLEE_FROM_TURN, tag + ' only a hyperspace-capable enemy on the map flees, from turn 3');
+      const left = S.e.reduce((n, y) => n + (y.gone ? 0 : y.hpl), 0);
+      ok(left * 100 < S.hp0 * FLEE_HP_PCT, tag + ` enemies flee only below the threshold (${left} of ${S.hp0})`);
+      x.on = false; x.gone = true;
+    } else if (e.t === 'stageEnd') {
+      if (S.crippledAt) ok(e.r === 'lost', tag + ' a crippled flagship loses the stage');
     } else if (e.t === 'beat') { tot.beats++; ok(e.w >= 1 && e.w <= 10 && Array.isArray(e.at), tag + ' beat shape'); }
     if (S && (e.t === 'turn' || e.t === 'stageEnd')) {
-      // At every turn boundary: nobody overlaps.
-      const seen = new Set();
+      // At every turn boundary: nobody overlaps (engine 9: but a walker over infantry or an officer; never two walkers, never two others).
+      const seen = new Map();
       for (const [s, list] of [['p', Object.entries(S.p)], ['e', S.e.map((x, n) => [n, x])]]) for (const [u, x] of list) {
         if (!x.on || x.alive <= 0) continue;
-        for (const t of tiles(x, bigOf(s, +u))) { const k = t[0] + ',' + t[1]; ok(!seen.has(k), tag + ' two units on one tile at ' + k); seen.add(k); ok(tch(t[0], t[1]) !== '#', tag + ' unit inside a wall'); }
+        for (const t of tiles(x, bigOf(s, +u))) {
+          const k = t[0] + ',' + t[1], here = seen.get(k) || [];
+          for (const o of here) { ok(mayShare(o, [s, +u]), tag + ' two units on one tile at ' + k); tot.shared++; }
+          here.push([s, +u]); seen.set(k, here); ok(tch(t[0], t[1]) !== '#', tag + ' unit inside a wall');
+        }
       }
     }
   }
@@ -286,7 +333,7 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
   ok(sum9.flank > 50 && sum9.cover > 50, 'engine 9: flanks and cover both occur');
   console.log(`map engine 9: 300 battles  ${JSON.stringify(res9)}  turns/stage ${(sum9.turns / sum9.stages).toFixed(1)}  ${(ms / 300).toFixed(2)} ms a battle  events: ${sum9.moves} moves, ${sum9.shots} shots (${sum9.flank} flank/rear, ${sum9.cover} into cover), capital ships: ${sum9.capTurns} turns, ${sum9.capShots} shots`);
   console.log('map engine 9 regression hash (300 cases):', fnv1a(all9));
-  ok(fnv1a(all9) === '0aab500f', 'the 0.12.0 map engine 9 regression hash is unchanged');
+  ok(fnv1a(all9) === 'c23c380c', 'the 0.12.0 map engine 9 regression hash is unchanged');   // (0aab500f before walkers shared tiles and enemies fled)
 }
 { // engine 9 capital ships: footprints by length and class, a quarter turn at most a turn, never firing into the rear arc,
   // and flank and rear hits on them happen. Old versions keep them on one tile.
@@ -308,6 +355,88 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
   ok(turns > 20 && capShots > 50, `capital ships turn and fire: ${turns} turns, ${capShots} shots`);
   ok(flankOnCap > 20, 'flank and rear hits land on capital ships: ' + flankOnCap);
   console.log(`capital ships (engine 9): ${turns} quarter turns, ${capShots} shots fired, ${flankOnCap} flank or rear hits taken`);
+}
+// ---- engine 9, 0.12.0 second part: AT-ATs share tiles with infantry and officers, the flagship fights in space,
+// hyperspace-capable enemies flee. All of it under the replay checks above, and deterministic.
+{ // walkers and soft units share tiles; never two walkers, never two others (the replay checks every turn boundary)
+  let shared = 0, placedUnder = 0, walkerAsked = 0, all = '';
+  for (let s = 1; s <= 80; s++) {
+    const m = genMission(s * 5039, { tier: 2 + (s % 3), heroes: false, tpl: 'assault' });
+    const force = [f('at_at', 0), f('stormtrooper', 1), f('at_at', 2), f('shock_trooper', 3), f('scout', 4), f('at_st', 5), f('stormtrooper', 6, { stance: s % 2 ? 'escort' : 'advance', escort: 'u0' })];
+    force.push({ uid: 'h1', solo: s % 2 ? 'boba' : 'vader', name: 'Officer', alive: 1, vet: 0 });
+    const stages = m.stages.map(st => ({ ...st, enemies: mapEnemies(st.enemies, 3, st.theater) }));
+    const gi = stages.findIndex(st => st.theater === 'ground');
+    // put a squad under the first walker's rear tile (front 4, rear 3 on row 5 of the 30-wide class 2 map)
+    const place = stages.map((_, i) => (i === gi ? { u0: [4, 5], u1: [3, 5], h1: [4, 5] } : {}));
+    const inp = input(s, stages, force, { engineVersion: 9, mapClass: 2, place });
+    const a = simulateMap(inp), b = simulateMap(JSON.parse(JSON.stringify(inp)));
+    ok(a.hash === b.hash, 'sharing: deterministic ' + s);
+    const t = replay(inp, a, 'share#' + s); shared += t.shared; all += a.hash;
+    const st = a.events.filter(e => e.t === 'stage')[gi];
+    if (st) { const w = st.p.find(x => x.u === 0), q = st.p.find(x => x.u === 1), h = st.p.find(x => x.u === 7); if (w && w.c === 4 && w.r === 5) { walkerAsked++; if (q && q.c === 3 && q.r === 5 && h && h.c === 4 && h.r === 5) placedUnder++; } }
+  }
+  ok(shared > 50, 'infantry and officers stand under walkers: ' + shared + ' shared tiles at turn boundaries');
+  ok(walkerAsked > 15 && placedUnder === walkerAsked, `the Captain may deploy infantry and an officer on a walker's tiles: ${placedUnder} of ${walkerAsked}`);
+  // engine 8 still refuses it
+  const m = genMission(5039, { tier: 2, heroes: false, tpl: 'assault' }), stages = m.stages.map(st => ({ ...st, enemies: mapEnemies(st.enemies, 2, st.theater) })), gi = stages.findIndex(st => st.theater === 'ground');
+  const o8 = simulateMap(input(1, stages, [f('at_at', 0), f('stormtrooper', 1)], { engineVersion: 8, place: stages.map((_, i) => (i === gi ? { u0: [2, 3], u1: [1, 3] } : {})) }));
+  const p8 = o8.events.filter(e => e.t === 'stage')[gi].p;
+  ok(!(p8[1].c === 1 && p8[1].r === 3), 'engine 8 keeps infantry off a walker\'s tiles');
+  console.log(`walkers over infantry (engine 9): ${shared} shared tiles at turn boundaries, ${placedUnder} of ${walkerAsked} placed under`);
+}
+{ // the flagship: invariants, launches, point defense, stances, crippling, flee; determinism; no flagship without a hull
+  const HULLS = ['raider', 'arquitens', 'victory', 'imperial', 'executor'], ENEMY = ['reb_cr90', 'reb_ywing', 'reb_xwing', 'reb_awing', 'dro_munificent', 'dro_hyena', 'dro_vulture', 'pir_gunship', 'pir_z95', 'pla_cruiser', 'pla_fighter', 'reb_gr75'];
+  const sum = { flagShots: 0, pdShots: 0, launches: 0, fled: 0, crippled: 0, capTurns: 0 }, res = { win: 0, loss: 0, withdrawn: 0 };
+  let all = '', fledStages = 0, lossOnCripple = 0, advMoves = 0, holdMoves = 0, droidFled = 0;
+  for (let s = 1; s <= 200; s++) {
+    const t = s % 5, hull = HULLS[t], n = 3 + (s % 6);
+    const enemies = Array.from({ length: n + t * 2 }, (_, k) => ({ type: ENEMY[(s * 7 + k * 3) % ENEMY.length], vet: k % 3 }));
+    const stages = [{ theater: 'space', enemies }, ...(s % 3 ? [] : [{ theater: 'ground', enemies: [{ type: 'pla_security', vet: 0 }, { type: 'pla_tank', vet: 0 }] }])];
+    const force = Array.from({ length: 2 + t * 2 }, (_, k) => f(['tie_ln', 'tie_interceptor', 'tie_bomber', 'gunboat'][k % 4], k));
+    if (stages.length > 1) force.push(f('stormtrooper', force.length), f('at_st', force.length + 1));
+    const lv = s % 4, ship = { turbo: lv, hull, tracks: { turbo: lv, shields: s % 3, pd: s % 4 ? lv : 0, flight: s % 2 }, hullPct: s % 7 ? 100 : 6, repair: s % 11 ? 0 : 2, stance: s % 2 ? 'advance' : 'hold' };
+    const launch = [force.slice().reverse().map(x => x.uid).concat(['bogus'])];
+    const inp = input(s, stages, force, { engineVersion: 9, mapClass: t <= 1 ? 1 : 2, ship, launch, foePct: [60 + (s % 9) * 30] });
+    const a = simulateMap(inp), b = simulateMap(JSON.parse(JSON.stringify(inp)));
+    ok(a.hash === b.hash && JSON.stringify(a.flagship) === JSON.stringify(b.flagship), 'flagship: deterministic ' + s);
+    res[a.result]++; all += a.hash;
+    const tt = replay(inp, a, 'flag#' + s);
+    for (const k of Object.keys(sum)) sum[k] += tt[k];
+    const st = a.events.find(e => e.t === 'stage');
+    ok(!!st.flag && !!a.flagship, 'the flagship fights an engine 9 Space Battle ' + s);
+    if (st.flag) {
+      ok(st.flag.hp === a.flagship.start && a.flagship.max === st.flag.max && a.flagship.left <= a.flagship.start, 'flagship hull bookkeeping ' + s);
+      if (ship.repair) ok(st.flag.hp <= st.flag.max >> 1, 'under repair: half its hull points at most ' + s);
+      const fu = force.length, q = st.launch.q;
+      // the launch order given is used (bogus uids ignored), first per on the map
+      const order = force.map((x, k) => k).reverse().filter(k => UNIT_BY_ID[force[k].type].arm === 'fighter');
+      ok(st.p.every(x => order.slice(0, st.launch.per).includes(x.u)) && JSON.stringify(q) === JSON.stringify(order.slice(st.launch.per)), 'launch order honored ' + s);
+      const moves = a.events.filter(e => (e.t === 'move' || e.t === 'turnTo') && e.s === 'p' && e.u === fu && e.t === 'move').length;
+      if (ship.stance === 'hold') { holdMoves += moves; } else advMoves += moves;
+      if (a.flagship.crippled) {
+        ok(a.result === 'loss' && a.stages.length === 1 && a.stages[0].result === 'lost', 'a crippled flagship loses the whole mission at once ' + s);
+        ok(a.events.some(e => e.t === 'beat' && e.k === 'crippled'), 'crippling is a beat ' + s);
+        lossOnCripple++;
+      }
+    }
+    if (a.fledPct) {
+      fledStages++;
+      ok(a.stages[0].fled.length && a.stages[0].fled.every(idx => ENEMY_BY_ID[enemies[idx].type].hyper) && a.stages[0].fledPct === a.fledPct, 'fled bookkeeping ' + s);
+      ok(a.events.some(e => e.t === 'beat' && e.k === 'flee'), 'the first jump is a beat ' + s);
+    }
+    if (a.stages[0].fled) droidFled += a.stages[0].fled.filter(idx => ['dro_vulture', 'dro_hyena', 'pla_fighter'].includes(enemies[idx].type)).length;
+    // no hull = engine 9 exactly as before: no flagship, everyone deploys at once, no hangar
+    const bare = simulateMap({ ...inp, ship: { turbo: lv } }), bs = bare.events.find(e => e.t === 'stage');
+    ok(!bs.flag && !bs.launch && !bare.flagship && !bare.events.some(e => e.t === 'crippled' || (e.t === 'arrive' && e.from)), 'no hull, no flagship ' + s);
+    ok(simulateMap({ ...inp, engineVersion: 8, mapClass: undefined }).events.every(e => e.t !== 'flee' && !e.flag), 'engine 8: no flagship, nobody flees ' + s);
+  }
+  ok(sum.flagShots > 300 && sum.launches > 100 && sum.pdShots > 30, 'the flagship fires, launches and defends itself: ' + JSON.stringify(sum));
+  ok(holdMoves === 0 && advMoves > 0, `a holding flagship never moves ahead, an advancing one does (${holdMoves} / ${advMoves})`);
+  ok(sum.crippled > 3 && sum.crippled === lossOnCripple, 'flagships get crippled sometimes: ' + sum.crippled);
+  ok(fledStages > 20 && sum.fled > 20 && droidFled === 0, `enemies flee (${fledStages} stages, ${sum.fled} units), droid and planetary fighters never: ${droidFled}`);
+  console.log(`flagship (engine 9): 200 battles ${JSON.stringify(res)} ${JSON.stringify(sum)}, ${fledStages} stages with fled enemies`);
+  console.log('flagship regression hash (200 cases):', fnv1a(all));
+  ok(fnv1a(all) === FLAG_PIN, 'the 0.12.0 flagship regression hash is unchanged');
 }
 console.log(`map engine: 300 battles  ${JSON.stringify(results)}  turns/stage ${(sum.turns / sum.stages).toFixed(1)}  events: ${sum.moves} moves, ${sum.shots} shots (${sum.flank} flank/rear, ${sum.cover} into cover), ${sum.beats} beats`);
 console.log('map regression hash (300 cases):', fnv1a(all));

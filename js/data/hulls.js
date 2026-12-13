@@ -32,8 +32,12 @@ export const TRACKS = [
   { id: 'hangar', name: 'Hangar Bays', cap: 'fighter', desc: 'More starfighter berths per level.' },
   { id: 'bay', name: 'Vehicle Bay', cap: 'armor', desc: 'More ground vehicle berths per level.' },
   { id: 'bridge', name: 'Bridge', desc: '+1 mission on the board per level, and more hero berths.' },
-  { id: 'turbo', name: 'Turbolaser Batteries', desc: 'One orbital strike per level at the start of every Ground Assault (unless you lost the space battle).' },
-  { id: 'medbay', name: 'Medbay & Repair Bays', desc: 'Wounded and repairs return 8% faster per level.' },
+  { id: 'turbo', name: 'Turbolaser Batteries', desc: 'One orbital strike per level at the start of every Ground Assault (unless you lost the space battle), and +10% flagship attack per level in space battles.' },
+  { id: 'medbay', name: 'Medbay & Repair Bays', desc: 'Wounded and repairs return 8% faster per level, and the hull is patched up faster between missions.' },
+  // Map engine 9 (0.12.0): the flagship fights in space battles.
+  { id: 'shields', name: 'Deflector Shields', desc: '+10 flagship armor per level in space battles.' },
+  { id: 'pd', name: 'Point-Defense Batteries', desc: 'Once a turn the flagship fires at an enemy starfighter that comes close; stronger every level.' },
+  { id: 'flight', name: 'Flight Control', desc: 'One more squadron launched from the hangar each turn of a space battle, per level.' },
 ];
 export const TRACK_BY_ID = Object.fromEntries(TRACKS.map(t => [t.id, t]));
 
@@ -64,4 +68,29 @@ export const boardSize = (ship) => Math.min(9, BOARD_BASE + ship.tracks.bridge);
 export const MEDBAY_PCT = 8;
 // Multiplier (%) on every recovery timer.
 export const timerPct = (ship) => Math.max(36, 100 - MEDBAY_PCT * ship.tracks.medbay);
-export const allTracksMaxed = (ship) => TRACKS.every(t => ship.tracks[t.id] >= trackMaxOf(ship.hull, t.id));
+export const allTracksMaxed = (ship) => TRACKS.every(t => (ship.tracks[t.id] | 0) >= trackMaxOf(ship.hull, t.id));
+
+// The flagship in a space battle (map engine 9, docs/MAP-COMBAT.md section 11). Integers only.
+//   hp, atk, armor  hull points, attack and armor (a CR90 is 260 / 60 / 60)
+//   shots   shots per activation, each at a target picked afresh
+//   spd     initiative (slow)          launch  squadrons launched from the hangar per turn, before Flight Control
+// Move and range are data/mapstats.js FLAG_MOVE and FLAG_RANGE, scaled by the map's class like everyone's.
+export const FLAGSHIP = {
+  raider:    { hp: 300, atk: 55, armor: 50, shots: 1, spd: 4, launch: 1 },
+  arquitens: { hp: 600, atk: 70, armor: 60, shots: 1, spd: 3, launch: 1 },
+  victory:   { hp: 1400, atk: 95, armor: 75, shots: 2, spd: 2, launch: 2 },
+  imperial:  { hp: 2600, atk: 120, armor: 90, shots: 3, spd: 2, launch: 3 },
+  executor:  { hp: 6000, atk: 160, armor: 110, shots: 4, spd: 1, launch: 4 },
+};
+export const TURBO_ATK_PCT = 10;         // flagship attack per Turbolaser Batteries level
+export const SHIELD_ARMOR = 10;          // flagship armor per Deflector Shields level
+// Hull damage (save.ship.hullPct, 0..100) and repair (save.ship.repair, completed missions left).
+//   FLAG_REPAIR_PCT   hull points (of 100) patched after every completed mission that did not cripple the flagship, scaled
+//                     up by the Medbay (100 / timerPct): 34 bare, 94 with the Medbay at its best
+//   FLAG_REPAIR_MISSIONS  completed missions a crippled flagship spends under repair (shortened by the Medbay, never
+//                     below FLAG_REPAIR_MIN); meanwhile it fights at half attack and half its hull points at most
+//   FLAG_LOSS         upgrade levels destroyed when the flagship is crippled, by hull (none when it was already under repair)
+export const FLAG_REPAIR_PCT = 34, FLAG_REPAIR_MISSIONS = 4, FLAG_REPAIR_MIN = 2;
+export const FLAG_LOSS = [1, 1, 2, 2, 2];
+export const hullRepairPct = (ship) => Math.floor((FLAG_REPAIR_PCT * 100) / timerPct(ship));
+export const repairMissions = (ship) => Math.max(FLAG_REPAIR_MIN, Math.floor((FLAG_REPAIR_MISSIONS * timerPct(ship) + 50) / 100));
