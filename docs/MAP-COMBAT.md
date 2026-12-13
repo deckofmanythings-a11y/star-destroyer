@@ -918,10 +918,12 @@ Result: `flagship: { max, start, left, crippled }` when it fought; `fledPct`; `s
 `stages[i].fledPct`. Report: `flagship: { fought, max, start, left, crippled, hullPct, repair, lost: [{ track,
 from, to }] }`, `fled: { pct, lootPct, units: [{ stage, type }] }`.
 
-Hashes: engine 9 determinism `3cfb4a06` (was `b5c4f559`), engine 9 flagship determinism `7e41d9c3`, engine 9 map
-regression `c23c380c` (was `0aab500f`), flagship regression `e36e2ae1`.
+Hashes: engine 9 determinism `3cfb4a06` (was `b5c4f559`), engine 9 flagship determinism `7e41d9c3` (`abab8fb5` after section 12), engine 9 map
+regression `c23c380c` (was `0aab500f`), flagship regression `e36e2ae1` (`b2780448` after section 12).
 
 ### Measured (150 space-only missions a cell, half-upgraded systems, before -> after, win %)
+
+Superseded: section 12 changes the flagship's numbers (table above), adds the break-off and retunes enemy strength.
 
 | Hull | diff 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
@@ -944,3 +946,147 @@ on each Space Battle map (click it, then a tile, to move its bow), a stance sele
 can be placed under an AT-AT. The Flagship screen shows hull %, repair state and the three new tracks; the
 after-action report shows the hull, crippling, destroyed upgrades and fled enemies with the loot cut. Unity: not
 yet updated.
+
+## 12. Difficulty pass: wiped units, what the stars mean, a lighter flagship (0.12.0, 2026-12-13)
+
+The owner's brief: losing a whole squad or squadron must be a real thing; 1 star no risk, 2 light risk, 3 noticeable
+losses, 4 and 5 need planning (escorts, overwatch, setup, the right support) to avoid heavy losses. Engines 7 and 8 are
+untouched (hashes `fb95f6a7`, `4d09511b`); the engine 9 tests without a flagship are unchanged (`3cfb4a06`, `c23c380c`).
+
+### Wiped units (`data/combat.js WIPED_DEATH_PCT`, `engine/aftermath.js`)
+
+- A unit **wiped out** (it lost members and nobody who went is standing at the end) rolls every fallen member at
+  85% on a won mission, 95% on a lost or withdrawn one, whatever the arm, instead of `DEATH_PCT`. Survival (gear,
+  Medevac, the Bacta Ward) still takes points off; the result stays between `MIN_DEATH_PCT` and 95%. Units with a
+  survivor keep the old odds. The aftermath marks such a unit `wiped: true`, and so does the report's loss entry.
+- The rolls stay per member, so a wiped unit is destroyed outright with probability 0.85^n or 0.95^n (a 6-man squad
+  38% / 74%, a TIE element of 2: 72% / 90%, a 10-man squad 20% / 60%); the rest keep the unit alive on those pulled out.
+- **Destroyed for good** is the old rule (`rules.js runMission`): nobody left at all, aboard or recovered. The unit
+  leaves the roster and goes on the Memorial with its veterancy; its berth is free; an officer leading it is relieved
+  (the officer's own roll is unchanged: certain hit, 60% death when the unit was wiped); its gear is lost, or salvaged
+  at `SALVAGE_PCT` on a won mission. Members left aboard (wounded before the mission) keep a wiped unit alive.
+- After-action report (web `battle-view.js`): a red "Destroyed for good" banner naming the units, the line reads
+  "destroyed for good ... Struck from your forces: its berth is free, its rank is gone"; a wiped unit that survives reads
+  "wiped out" with who keeps it alive.
+
+### The flagship cannot hold the sky alone (`battle-map.js`, `data/mapstats.js FLAG_ALONE_TURNS`)
+
+Engine 9 only. With no squadron left (on the map or in the hangar), the flagship fights on for at most
+`FLAG_ALONE_TURNS` (2) more turns; then event `{ t: 'breakoff', u }` and the stage is lost (`stageEnd 'lost'`),
+afloat. Before this a lone flagship won most hard space battles by itself, so space win rates did not move with
+difficulty while squadron losses did.
+
+### Tables (old -> new)
+
+`FLAGSHIP` (`data/hulls.js`; hp / atk / armor / shots / spd / launch):
+
+| Hull | before | after |
+|---|---|---|
+| Raider | 300 / 55 / 50 / 1 / 4 / 1 | 200 / 45 / 45 / 1 / 4 / 1 |
+| Arquitens | 600 / 70 / 60 / 1 / 3 / 1 | 360 / 55 / 50 / 1 / 3 / 2 |
+| Victory | 1400 / 95 / 75 / 2 / 2 / 2 | 700 / 70 / 60 / 1 / 2 / 2 |
+| Imperial | 2600 / 120 / 90 / 3 / 2 / 3 | 1200 / 85 / 70 / 2 / 2 / 4 |
+| Executor | 6000 / 160 / 110 / 4 / 1 / 4 | 2400 / 100 / 80 / 3 / 1 / 6 |
+
+Enemy strength on a stage (`foePct(tier, theater, diff, tpl, faction)`) = `MAP_FOE_PCT` (unchanged) x `MAP_DIFF_PCT`
+x `MAP_TPL_PCT` x `MAP_FACTION_PCT`, then (as before) the ship's `scale` and, in Deep Strike, `MAP_RUN_PCT`.
+
+- `MAP_DIFF_PCT`: was one row for every hull and theater, `[100, 100, 100, 108, 106]` by difficulty 1..5 (kept as
+  `MAP_DIFF_PCT_V8`). Now by theater and hull (Raider .. Executor), difficulty 1..5:
+
+| | Raider | Arquitens | Victory | Imperial | Executor |
+|---|---|---|---|---|---|
+| space | 74 81 98 245 252 | 115 153 170 229 192 | 77 96 105 142 113 | 48 64 87 123 102 | 38 60 81 117 98 |
+| ground | 170 209 209 229 187 | 153 158 150 150 145 | 98 145 167 188 167 | 52 68 89 105 92 | 38 58 81 109 91 |
+| objective | 93 117 142 128 116 | 89 111 119 117 100 | 78 78 98 105 87 | 156 213 258 277 245 | 78 111 142 170 144 |
+
+  Difficulty also still sets the enemy budget (`DIFF_PCT`, unchanged, as are rewards), so a lower factor at 5 stars
+  than at 4 can still mean a stronger enemy.
+- `MAP_TPL_PCT` (new; multi-stage missions, by hull): hideout 106 101 103 94 52, garrison 111 113 105 101 73,
+  assault 100 111 103 75 55, subjugate 100 100 101 81 62. The deploy cap is shared by every theater of a mission, so on
+  the big hulls a multi-stage mission brings far fewer infantry to each surface stage than a single-stage one.
+- `MAP_FACTION_PCT` (new; by theater, faction, hull): space rebels 62 105 107 114 115, pirates 103 74 95 88 94,
+  planetary 100 105 102 99 101, droids 142 102 94 95 101; ground rebels 124 96 115 114 121, pirates 83 72 89 92 98,
+  planetary 94 88 95 92 94, droids 95 79 94 100 107; objective rebels 112 110 107 107 114, pirates 93 93 81 83 86,
+  planetary 109 107 107 100 105, droids 99 109 98 101 105. Before it, the same stars ranged from 0% (pirates holding a
+  building against a Victory at 5 stars) to 90%+ (rebels) for the default Captain.
+- `MAP_RUN_PCT`: 117 77 77 86 -> 99 76 66 72. Deep Strike finish rates (run-sim captain, 360 runs a hull): Raider 29%,
+  Arquitens 42%, Victory 41%, Imperial 43% (targets 28 / 38 / 40 / 47).
+
+### How it was fitted (`test/difficulty-fit.mjs`, `test/difficulty-sim.mjs`)
+
+Both run on worker threads (about 26) with common random numbers. The ship is half-upgraded with every berth
+filled (`fixtures.mjs stock`), no officers, no Covert Operations; every mission goes through `rules.js runMission`.
+
+- **default** Captain: autoPick, default stances and orders, automatic placement, fight to the last.
+- **skilled** Captain: for each mission, a greedy pass over a small grid, each candidate scored on 3 private seeds
+  (win first, then the share of members lost for good), the best plan then fought on the mission's own seed: base =
+  launch order strongest squadron first; then support (none / Extra munitions / Medevac / ISB intercepts / Ordnance
+  with a Ground Assault), doctrine (book / shock / methodical), fire (lanes / focus / big guns), orbital (spread /
+  concentrate / walking barrage, with a Ground Assault), stances (default / range 5+ units on overwatch / infantry
+  escort the walkers / both), flagship hold / advance (with a Space Battle), retreat (never / at heavy losses).
+- Fits, in order: `MAP_FACTION_PCT` on single-stage missions forced to each faction (wins at 4 and 5 stars summing to
+  69 + 49); `MAP_DIFF_PCT` on single-stage missions (largest strength with default wins >= 99.5 / 96.5 / 88.5 / 69 /
+  49% and, up to 3 stars, members lost <= 1.5 / 6.5 / 20%); `MAP_TPL_PCT` (multi-stage wins at 3 to 5 stars summing to
+  the same targets); then a hand nudge at 5 stars on the Raider and Executor. `MAP_RUN_PCT` by bisection on run-sim.
+
+### Measured (100 missions per mission kind per cell; win % / members lost for good % / units destroyed per mission)
+
+Flagship crippled: 0.0% of space missions in every cell, both Captains (see "Where it misses").
+
+| Hull | Stars | default | skilled |
+|---|---|---|---|
+| Raider | 1 | 100 / 1.4 / 0.00 | 100 / 0.9 / 0.00 |
+| | 2 | 100 / 6.5 / 0.02 | 100 / 3.8 / 0.01 |
+| | 3 | 93 / 20.5 / 0.06 | 97 / 9.6 / 0.01 |
+| | 4 | 70 / 45.9 / 0.53 | 88 / 23.1 / 0.24 |
+| | 5 | 46 / 57.3 / 0.63 | 73 / 27.7 / 0.30 |
+| Arquitens | 1 | 100 / 1.5 / 0.00 | 100 / 0.8 / 0.00 |
+| | 2 | 100 / 6.6 / 0.03 | 100 / 3.7 / 0.01 |
+| | 3 | 97 / 17.9 / 0.16 | 99 / 10.5 / 0.08 |
+| | 4 | 69 / 50.1 / 1.01 | 84 / 27.9 / 0.37 |
+| | 5 | 48 / 63.8 / 1.34 | 71 / 35.9 / 0.58 |
+| Victory | 1 | 100 / 1.4 / 0.00 | 100 / 0.8 / 0.00 |
+| | 2 | 100 / 6.2 / 0.00 | 100 / 3.1 / 0.00 |
+| | 3 | 100 / 18.5 / 0.14 | 100 / 9.3 / 0.03 |
+| | 4 | 68 / 60.7 / 1.92 | 86 / 35.6 / 0.62 |
+| | 5 | 50 / 66.8 / 2.35 | 75 / 39.5 / 0.78 |
+| Imperial | 1 | 100 / 1.4 / 0.00 | 100 / 0.7 / 0.00 |
+| | 2 | 100 / 6.1 / 0.08 | 100 / 3.0 / 0.02 |
+| | 3 | 100 / 20.5 / 0.88 | 100 / 11.4 / 0.27 |
+| | 4 | 70 / 61.6 / 5.64 | 88 / 40.3 / 2.00 |
+| | 5 | 48 / 72.5 / 7.75 | 74 / 47.1 / 2.80 |
+| Executor | 1 | 100 / 1.2 / 0.00 | 100 / 0.6 / 0.00 |
+| | 2 | 100 / 5.8 / 0.11 | 100 / 2.9 / 0.01 |
+| | 3 | 100 / 20.1 / 0.99 | 100 / 10.5 / 0.20 |
+| | 4 | 66 / 61.7 / 7.60 | 89 / 37.5 / 2.22 |
+| | 5 | 47 / 69.7 / 10.20 | 79 / 43.2 / 3.06 |
+
+By mission kind (default, 4 stars) most kinds sit within 6 to 10 points of the hull's figure; the widest are
+Raider garrison 58 and Victory blockade 86. Per kind and faction, cells of 15 to 50 missions still spread 10 to 20
+points, much of it sampling noise.
+
+Other measurements (default Captain): turns per stage Raider 7.4, Arquitens 7.6, Victory 8.2, Imperial 8.6,
+Executor 9.2. Space missions with an enemy jump to hyperspace (share of their threat that fled), by stars 1..5:
+Raider 4-9% (4-9%), Arquitens 7-13% (5-12%), Victory 2 / 12 / 35 / 52 / 45% (2-29%), Imperial 8 / 31 / 55 / 46 / 36%
+(7-27%), Executor 17 / 43 / 63 / 52 / 45% (12-24%); the flee rules are unchanged. Milliseconds per battle (Node, one
+thread, 80 default missions of every kind and difficulty, before -> after this pass): Raider 0.37 -> 0.28, Arquitens
+0.57 -> 0.81, Victory 2.22 -> 2.01, Imperial 3.80 -> 4.19, Executor 8.25 -> 8.04.
+
+### Where it misses, and why
+
+- **3 stars wins too often** on the Victory and up (100% against 85-92; Raider 93, Arquitens 97). Losses there are
+  already at the top of the 12-20% band, and big battles are nearly deterministic: the strength at which they start
+  to be lost is only a few percent above the one where the losses reach 20%. Fitted to the loss cap.
+- **Members lost at 4 and 5 stars** are 46-73% for the default Captain (target 25-35 / 35-50) and 23-47% skilled
+  (target 10-18 / 15-25). A fight to the last ends with one side gone, so every lost mission costs nearly everyone
+  sent (wiped units at 95%); with 30-50% of missions lost the floor alone is 30-50%. Only withdrawal orders or a
+  rule that ends lost fights earlier would bring this down.
+- **Units destroyed per mission** on the Imperial and Executor (5.6-10 at 4-5 stars) are far above 0.6-1.8: they
+  deploy 24 and 36 units; per unit sent the rate matches the small hulls.
+- **Flagship crippled** never happens in these runs. Holding station (the default) she is not reached before the
+  squadrons decide the fight, and once they are gone she breaks off; even with stance Advance and 24 hull points left
+  she is crippled only now and then (`test/rules.mjs`). Hull points cannot fix that (the damage she takes in lost
+  battles is mostly 0); it would need enemies that go for her (a targeting rule) or a longer last stand.
+- The skilled Captain is clearly ahead at 4 and 5 stars (+14 to +27 points of wins, about half the losses), at the
+  low end of the 85-90 / 70-80 targets.
