@@ -665,3 +665,150 @@ covers every web screen except the Codex.
   walkers play longer; the event log and results are unchanged.
 - **Checks.** `-sdtest` prints a `RIG` line and fails on a planted foot off the ground, a NaN
   transform, a head past its limit or a shot leaving from anywhere but the gun.
+
+## 10. Map engine 9: large maps by hull (0.12.0, 2026-12-13)
+
+Engine 9 changes the battlefield, not the units' tables. Battles fought on engines 7 and 8 replay
+byte-identically on the original maps (1200 frozen battles and the 300-case regression hash
+`4d09511b` checked), so everything below is gated on `engineVersion >= 9`.
+
+### Maps and size classes
+
+The flagship's tier picks the size class (`data/maps.js mapClassFor`): Raider and Arquitens fight
+on class 1, Victory, Imperial and Executor on class 2. Class 0 is the original maps.
+
+| Theater | Class 0 | Class 1 | Class 2 |
+|---|---|---|---|
+| Space Battle | 10 x 6 | 20 x 12 | 30 x 18 |
+| Ground Assault | 10 x 6 | 20 x 12 | 30 x 18 |
+| Objective | 7 x 5 | 14 x 10 | 21 x 15 |
+| Covert | 6 x 4 | 12 x 8 | 18 x 12 |
+
+22 hand-drawn maps in `data/maps-large.js`: three per theater per class (two for Covert). Every
+passable tile connects to every other, Ground and Objective maps have exactly one `O` (inside the
+enemy's deploy zone), and space maps keep a `flagship` row range with columns 0 and 1 clear for the
+flagship that a later version puts on the left edge. `test/data-check.mjs` checks all of this,
+plus that each deploy zone holds the hull's whole deployment cap (36 on class 2).
+
+Deploy zones: `deployCols(w)` is 2 or 3 columns on the original maps and 18% of the width after
+that (14 and 18 wide: 3; 20 and 21: 4; 30: 5).
+
+### One scale per class (`data/mapstats.js MAP_CLASS`)
+
+| | Class 0 | Class 1 | Class 2 |
+|---|---|---|---|
+| move and range | 100% | 150% | 200% |
+| turn limit | 20 | 24 | 28 |
+| Lightning Strike, extra turns | 0 | 1 | 1 |
+| strafe rows, barrage columns (`band`) | 1 | 2 | 3 |
+| meters per tile (`mpt`) | (1 tile) | 200 | 160 |
+| longest footprint (`maxLen`) | 1 | 4 | 5 |
+
+Move and range are scaled in one place, as the stage starts: `scaleTiles(n, pct)` rounds half up,
+keeps anything above 0 at 1 or more, and keeps 0 at 0 (emplacements never move). The unit tables,
+the planner's numbers and the Codex all derive from it.
+
+Turn limits come from runs with no limit at all: on the default plan 99% of the stages the Captain
+wins are won by turn 18 (class 1) and 17 (class 2); on slow plans (everyone holding, heavies on
+overwatch) 24 and 28 keep all but 1 to 2% of the stages those plans win at all.
+
+Tile-distance constants, scaled or kept (class 1 / class 2):
+
+| Constant | Decision | Value |
+|---|---|---|
+| High-ground range bonus | scaled like range | +2 / +2 |
+| Point blank (adjacent) | scaled like range | 2 / 2 tiles |
+| Hidden units revealed within (`REVEAL_RANGE`) | scaled like range | 3 / 4 |
+| Objective clear of enemies within (`HOLD_CLEAR`) | scaled like move | 3 / 4 |
+| Starfighter's shortest pass | scaled like move | 3 / 4 |
+| Enemy guard radius around the objective | scaled like move | 5 / 6 |
+| Strafing run rows, walking barrage columns | map factor (`band`) | 2 / 3 |
+| Turns on the objective that win (`HOLD_TURNS`) | kept | 2 |
+| Flank waypoint reached within | kept | 2 steps |
+| Danger close radius | kept | 1 |
+| Overwatch, escort | no tile constant | (follow range and move) |
+
+### Capital ships (arm `capital`)
+
+- **Footprint.** A capital ship is `footprint(meters, class)` tiles long, one tile wide:
+  meters / mpt rounded, at least 1, at most `maxLen`. Hulls and enemies carry `meters`. On these
+  maps the Munificent (825 m) is 4 tiles on class 1 and 5 on class 2; the GR-75, CR90, Pirate Gunship and
+  System Patrol Craft stay at 1 tile. The Victory and larger would be clamped to `maxLen`; the
+  flagship is not on the map yet.
+- **Turning.** Facing is persistent. In one activation a capital ship makes at most one quarter
+  turn (left or right, never about), pivoting about its middle tile, then moves 0 to `move` tiles
+  straight ahead. It never moves sideways or backward, and its facing changes nowhere else (shots
+  do not turn it). Of the plans that put a target in its arcs it takes the fewest tiles moved, then
+  no turn, then straight before left before right; with nothing in reach it takes the plan that
+  brings its guns nearest the enemy, with its bow toward the nearest of them. A ship told to hold
+  only turns in place.
+- **Arcs.** It fires from its middle tile (`anchor - dir * floor((len - 1) / 2)`), range and line
+  of sight measured from there, only at targets in its front or flank arc (`arcOf`), never astern.
+  Reaction fire follows the same rule.
+- **Arrival.** Reserves arrive with their full length on the map, the front tile `len - 1` in from
+  the edge.
+
+Walkers keep engine 8's rules; their length (2) is now in the log too.
+
+### New fields
+
+Input:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `mapClass` | int 1 or 2 | size class of the maps; with `engineVersion` 9 and no `map` on a stage, the stage map is drawn from that class |
+
+Data: `meters` (number) on every hull (`data/hulls.js`) and every enemy (`data/enemies.js`).
+
+Events (engine 9 only; older logs are unchanged):
+
+| Event | Field | Type | Meaning |
+|---|---|---|---|
+| `stage` | `cls` | int | the map's size class |
+| `stage` | `mpt` | int | meters per tile (0 on class 0) |
+| `stage` | `turns` | int | the stage's turn limit |
+| `stage` | `p[].len`, `e[].len` | int, only when > 1 | tiles long, back from `c, r` against the facing |
+| `arrive` | `len` | int, only when > 1 | as above |
+| `turnTo` | `c`, `r` | int | the front tile after the turn (a capital ship's front moves when it pivots about its middle); walkers too |
+
+`move` events for a capital ship are one tile each, straight ahead.
+
+### Speed
+
+Path searches are now a generation-stamped Dijkstra on a binary heap (no clearing between
+searches; ties broken exactly as the old linear scan did), with step costs cached per movement
+profile per stage, line of sight cached per tile pair, distance fields shared per profile until a
+side moves, and target scans narrowed to enemies within reach. Results are identical for engines
+7 and 8. Milliseconds per battle in Node: the frozen set (1200 real engine 7 and 8 battles, original
+maps) before and after, and engine 9 on the large maps through `test/map-sim.mjs` (default plan;
+Executor through a half-upgraded mission sample, not in map-sim):
+
+| Hull | engines 7/8, 0.11.1 | engines 7/8, 0.12.0 | engine 9, 0.12.0 |
+|---|---|---|---|
+| Raider | 0.35 | 0.09 | 0.36 (20 x 12) |
+| Arquitens | 0.39 | 0.16 | 0.49 (20 x 12) |
+| Victory | 0.68 | 0.35 | 1.78 (30 x 18) |
+| Imperial | 1.86 | 0.70 | 4.14 (30 x 18) |
+| Executor | 4.05 | 1.58 | about 6.7 to 8 (30 x 18) |
+
+map-sim on the original maps before this change: Raider 0.24, Arquitens 0.36, Victory 0.70,
+Imperial 2.44 ms. Engine 9 on the largest maps stays within 2.6 times that.
+
+### Re-fit
+
+`MAP_FOE_PCT`, `MAP_FOE_BARE` and `MAP_RUN_PCT` were refitted by paired simulation: the same
+missions and forces fought on engine 8 and the original maps, and on engine 9 and the large maps,
+with the engine 9 strength searched until both win equally often (per hull, theater and upgrade
+level), then checked against `test/tier-sim.mjs` and `test/run-sim.mjs`. The 0.9.0 tables stay as
+`*_V8`. One structural change remains: on the original maps a fast unit closes and fires on its
+first turn; on the large maps the gap between deploy zones is more than one turn's move plus
+range, so the side that closes first is often fired on first. The re-fit compensates on average,
+not per encounter.
+
+### Clients
+
+Web: `map-draw.js` takes a smaller tile floor on large maps (30 x 18 fits a phone at about 9 px a
+tile; text on tokens is dropped below 14 px), draws a capital ship as a hull of its length and
+animates its quarter turns about the middle tile; tracers leave from amidships. Unity: not yet
+updated for engine 9 (it must read `len`, `cls`, `turns`, the `turnTo` position, and fire capital
+ship shots from the middle tile).

@@ -147,7 +147,9 @@ The ship carries everything; a mission takes a task force.
 
 - Each hull has a deployment cap (units on the map at once, officers extra). **[proposed]**
   Raider 3, Arquitens 6, Victory 13, Imperial 24, Executor 36. The first three are "everything";
-  the cap only bites from the Imperial. 36 matches the largest battle the maps handle today.
+  the cap only bites from the Imperial. 36 fits the deploy zone of the largest maps (0.12.0: the
+  Victory and up fight on 30 x 18 maps with a 5-column deploy zone; the Raider and Arquitens on
+  20 x 12; Objective, Covert and the original maps are smaller, see docs/MAP-COMBAT.md section 10).
 - Before a mission you pick the task force. The Quartermaster can pick for you, and task forces
   can be saved, like saved squads.
 - Only deployed units take losses and earn XP. Units left aboard are your reserve for the next
