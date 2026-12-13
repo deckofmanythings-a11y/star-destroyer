@@ -151,7 +151,7 @@ export function renderCodex(panel) {
     <p>A berth holds one unit of one type. How many it seats depends on the hull and the type. A ground berth holds one kind of vehicle. A soldier berth is a squad; fighters fly as an element of two or three, a squadron of six or a wing of twelve; walkers form a lance.</p>
     ${table(['Members per berth', ...HULLS.map(h => esc(h.short))], [
       ['Soldiers', ...BERTH_SEATS.soldier], ['TIEs', ...BERTH_SEATS.tie], ['Gunboats, TIE Defenders', ...BERTH_SEATS.heavy],
-      ['AT-AT', ...BERTH_SEATS.at_at.map(n => n || '–')], ['AT-ST, AT-DP', ...BERTH_SEATS.walker.map(n => n || '–')], ['Tanks', ...BERTH_SEATS.tank],
+      ['AT-AT', ...BERTH_SEATS.at_at.map(n => n || '–')], ['AT-ST, AT-AP', ...BERTH_SEATS.walker.map(n => n || '–')], ['Tanks', ...BERTH_SEATS.tank],
       ['Death Troopers, Dark Troopers', ...HULLS.map(h => ['death_trooper', 'dark_trooper'].map(t => (canCarry(h.id, t) ? berthSize(h.id, t) : '–')).join(', '))],
     ].map(r => [`<b>${r[0]}</b>`, ...r.slice(1)]))}
     ${table(['Arm', ...HULLS.map(h => esc(h.short))], ['infantry', 'fighter', 'armor'].map(a => [ARMS[a], ...HULLS.map(h => (isNamed(h.id, a) ? 'By name' : 'Whole units'))]))}

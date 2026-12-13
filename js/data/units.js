@@ -40,8 +40,9 @@ export const UNITS = [
     desc: 'TX-225 combat assault tanks. Solid street-level armor.' },
   { id: 'at_st', name: 'AT-ST Lance', short: 'AT-ST', arm: 'armor', berth: 'walker', tag: 'AC', size: 3, slack: 0, mhp: 42, atk: 46, armor: 40, spd: 6, vs: { infantry: 130 }, tier: 1, buy: true, cost: 450,
     desc: 'Scout walkers. Murder on infantry.' },
-  { id: 'at_dp', name: 'AT-DP Lance', short: 'AT-DP', arm: 'armor', berth: 'walker', tag: 'AC', size: 3, slack: 0, mhp: 34, atk: 50, armor: 30, spd: 7, vs: { armor: 150 }, tier: 1, cost: 520,
-    desc: 'Fast pursuit walkers with a heavy cannon. Requisition only.' },
+  // id stays at_dp (saves); the AT-DP became the AT-AP in 0.11.1, same stats.
+  { id: 'at_dp', name: 'AT-AP Lance', short: 'AT-AP', arm: 'armor', berth: 'walker', tag: 'AC', size: 3, slack: 0, mhp: 34, atk: 50, armor: 30, spd: 7, vs: { armor: 150 }, tier: 1, cost: 520,
+    desc: 'Three-legged artillery walkers with a heavy cannon. Requisition only.' },
   { id: 'at_at', name: 'AT-AT', short: 'AT-AT', arm: 'armor', berth: 'at_at', tag: 'AC', size: 1, slack: 0, mhp: 420, atk: 115, armor: 85, spd: 2, vs: { structure: 160, infantry: 120 }, tier: 2, buy: true, cost: 1600,
     desc: 'An All Terrain Armored Transport. One walker, one card. Needs a Victory-class or larger.' },
 ];
@@ -55,7 +56,7 @@ export const BERTH_SEATS = {
   tie: [2, 3, 6, 6, 12],
   heavy: [2, 2, 4, 4, 8],
   tank: [1, 3, 3, 3, 3],
-  walker: [0, 1, 2, 2, 2],                    // AT-ST and AT-DP
+  walker: [0, 1, 2, 2, 2],                    // AT-ST and AT-AP
   at_at: [0, 0, 1, 1, 1],
 };
 export function berthSize(hull, type) {

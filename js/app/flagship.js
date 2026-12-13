@@ -47,7 +47,7 @@ function nextGives(ship, t) {
 // How many a berth seats on a hull, and which arms there are still people known by name.
 function seatsLine(hull) {
   const i = hullIndex(hull), S = BERTH_SEATS, named = ['infantry', 'fighter', 'armor'].filter(a => isNamed(hull, a));
-  const walk = [S.at_at[i] ? `${S.at_at[i]} AT-AT` : '', S.walker[i] ? `${S.walker[i]} AT-ST or AT-DP` : '', `${S.tank[i]} tank${S.tank[i] === 1 ? '' : 's'}`].filter(Boolean).join(', or ');
+  const walk = [S.at_at[i] ? `${S.at_at[i]} AT-AT` : '', S.walker[i] ? `${S.walker[i]} AT-ST or AT-AP` : '', `${S.tank[i]} tank${S.tank[i] === 1 ? '' : 's'}`].filter(Boolean).join(', or ');
   return `Each berth seats ${S.soldier[i]} soldiers, ${S.tie[i]} TIEs, ${walk}. ${named.length ? `${named.map(a => ARMS[a]).join(', ')}: one person at a time, by name.` : 'Every arm in whole units.'}${named.length < 3 ? ` ${['infantry', 'fighter', 'armor'].filter(a => !named.includes(a)).map(a => ARMS[a]).join(', ')}: whole units, refilled by Reinforce.` : ''}`;
 }
 

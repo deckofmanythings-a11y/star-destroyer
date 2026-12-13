@@ -117,7 +117,7 @@ First pass, to be tuned by simulation:
 | Dark Trooper | 3 | 3 | Jump: ignores cover and rough move costs |
 | Occupier Tank | 3 | 4 | Road +2 |
 | AT-ST | 4 | 4 | |
-| AT-DP | 4 | 5 | |
+| AT-AP | 4 | 5 | |
 | AT-AT | 1 | 7 | Two tiles; shoots over Blocked tiles; see below |
 | TIE Fighter | 5 | 2 | |
 | TIE Interceptor | 6 | 2 | |
@@ -661,7 +661,7 @@ covers every web screen except the Codex.
   chin guns with recoil, hits shudder, and a destroyed walker buckles (AT-AT) or topples (AT-ST).
   A model without rig nodes is drawn static.
 - **Walk speed.** A unit entry's `stepMs` in `ArtMap.json` sets how long it is drawn taking per
-  tile: AT-AT 750 ms, AT-ST and AT-DP 950 ms, everything else the web's 150 ms. Battles with
+  tile: AT-AT 750 ms, AT-ST and AT-AP 950 ms, everything else the web's 150 ms. Battles with
   walkers play longer; the event log and results are unchanged.
 - **Checks.** `-sdtest` prints a `RIG` line and fails on a planted foot off the ground, a NaN
   transform, a head past its limit or a shot leaving from anywhere but the gun.
