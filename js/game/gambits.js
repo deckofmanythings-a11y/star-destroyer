@@ -6,7 +6,8 @@
 // gambit = { name, objs: [{ id, n? }] }   (stored on the mission offer)
 import { UNIT_BY_ID } from '../data/units.js';
 import { GAMBIT_PCT } from '../data/economy.js';
-import { MAP_FOE_COUNT_PCT } from '../data/mapstats.js';
+import { MAP_FOE_COUNT_PCT, MAP_CLASS } from '../data/mapstats.js';
+import { mapClassFor } from '../data/maps.js';
 
 const armOf = (f) => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm);
 const midSpace = (m) => m.stages.some((s, i) => s.theater === 'space' && i < m.stages.length - 1);
@@ -124,11 +125,13 @@ export function judge(gambit, force, battle, after) {
 // The same Gambit as it reads on a map battle (docs/MAP-COMBAT.md). Missions are still generated with
 // lane numbers; a map stage takes more turns than a lane stage took rounds, and a Ground Assault
 // brings more enemy units, so the two numeric limits are restated. tier = the flagship (0 Raider ..).
+// Map engine 9 fights on larger maps by the flagship's size class, where a stage runs a little longer still:
+// Lightning Strike allows MAP_CLASS[class].swift more turns on top (data/mapstats.js).
 export const MAP_SWIFT_ADD = 5;
 export function gambitForMap(gambit, m, tier) {
   if (!gambit) return gambit;
   const more = m.stages.some(s => s.theater === 'ground') ? (MAP_FOE_COUNT_PCT.ground[tier] || 100) : 100;
-  return { ...gambit, objs: gambit.objs.map(o => (o.id === 'swift' ? { ...o, n: o.n + MAP_SWIFT_ADD } : o.id === 'lean' ? { ...o, n: Math.ceil((o.n * more) / 100) + Math.min(1, tier) } : o)) };
+  return { ...gambit, objs: gambit.objs.map(o => (o.id === 'swift' ? { ...o, n: o.n + MAP_SWIFT_ADD + (MAP_CLASS[mapClassFor(tier)].swift || 0) } : o.id === 'lean' ? { ...o, n: Math.ceil((o.n * more) / 100) + Math.min(1, tier) } : o)) };
 }
 
 // A stored Gambit checked against today's rules: objectives that no longer fit the mission, or that

@@ -56,7 +56,7 @@ export const foeScaleAt = (tier, theater, p) => {
 // on a map handles better than it did in lanes.
 export const MAP_DIFF_PCT = [100, 100, 100, 100, 108, 106];
 export const foePct = (tier, theater, diff = 3) => Math.floor((((MAP_FOE_PCT[theater] || MAP_FOE_PCT.objective)[tier] || 100) * (MAP_DIFF_PCT[diff] || 100)) / 100);
-export const MAX_TURNS = 20;          // a stage not won by then is lost
+export const MAX_TURNS = 20;          // a stage not won by then is lost (map engines 7 and 8; engine 9: MAP_CLASS turns)
 export const HOLD_TURNS = 2;          // turns in a row on the objective that win the stage
 export const HOLD_CLEAR = 2;          // ... with no enemy this close to it
 export const REVEAL_RANGE = 2;
@@ -76,6 +76,31 @@ export const METHODICAL_ATK_PCT = -15, METHODICAL_ARMOR = 30;
 export const INTEL_FIRST_SHOT_PCT = 50;
 export const STRAFE_ROW_PCT = 60;     // air support: % of a squadron's support strike on every enemy in the row
 export const BARRAGE_PCT = 60;        // walking barrage: % of an orbital strike on everything in the column
+
+// Map engine 9 (docs/MAP-COMBAT.md section 10): what changes with the map's size class (data/maps.js cls).
+//   move, range  % applied to every unit's move and range, in the engine (scaleTiles); the tables below stay as they are
+//   turns        the turn limit of a stage. Set from test runs with no limit at all (default plans, and all-hold and
+//                overwatch plans): 24 and 28 take in about 99% of the stages the Captain wins at all on the default plan
+//                (95th percentile 12 turns on both classes) and all but 1 to 2% of those won on the slow plans.
+//   swift        more turns a Lightning Strike Gambit allows on top of game/gambits.js MAP_SWIFT_ADD
+//   band         rows a strafing run covers, and columns each walking-barrage strike covers
+//   mpt          meters per tile, for capital ship footprints (footprint); maxLen = the longest footprint (the deploy depth).
+//                Ships longer than maxLen tiles are drawn and fought at maxLen (the Victory and up, on these maps).
+// Class 0 is the original maps and changes nothing.
+export const MAP_CLASS = [
+  { move: 100, range: 100, turns: 20, swift: 0, band: 1, mpt: 0, maxLen: 1 },
+  { move: 150, range: 150, turns: 24, swift: 1, band: 2, mpt: 200, maxLen: 4 },
+  { move: 200, range: 200, turns: 28, swift: 1, band: 3, mpt: 160, maxLen: 5 },
+];
+export const maxTurns = (cls) => (MAP_CLASS[cls] || MAP_CLASS[0]).turns;
+// A tile count scaled by pct, rounded half up; anything above 0 stays at least 1, and 0 (emplacements) stays 0.
+export const scaleTiles = (n, pct) => (n > 0 ? Math.max(1, Math.floor((n * pct + 50) / 100)) : 0);
+// Tiles long a ship of this many meters is on a map of class cls (1 on the original maps). Footprints are one tile wide.
+export function footprint(meters, cls) {
+  const k = MAP_CLASS[cls];
+  if (!k || !k.mpt || !(meters > 0)) return 1;
+  return Math.max(1, Math.min(k.maxLen, Math.floor((meters + (k.mpt >> 1)) / k.mpt)));
+}
 
 const ARM_DEFAULT = {
   infantry:  { move: 3, range: 3, stance: 'advance' },

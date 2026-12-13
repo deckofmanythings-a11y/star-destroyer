@@ -26,7 +26,7 @@
 import { createRng, randomSeed, hashString } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
-import { stageMap } from '../data/maps.js';
+import { stageMap, mapClassFor } from '../data/maps.js';
 import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT, foeScaleAt } from '../data/mapstats.js';
 import { aftermath } from '../engine/aftermath.js';
 import { judge, repair, gambitForMap } from './gambits.js';
@@ -594,6 +594,7 @@ export function runMission(g, plan, now, opts = {}) {
       const e = plan.escort && plan.escort[f.uid]; if (typeof e === 'string' && force.some(x => x.uid === e && x !== f)) f.escort = e;
     }
     mapPlan = {
+      mapClass: mapClassFor(tier(g)),                      // map engine 9: the size of map this flagship fights on
       place: offer.stages.map((_, i) => { const src = plan.place && plan.place[i], o = {}; if (src && typeof src === 'object') for (const f of force) { const w = src[f.uid]; if (Array.isArray(w)) o[f.uid] = [w[0] | 0, w[1] | 0]; } return o; }),
       foePct: offer.stages.map(s => Math.floor((foePct(tier(g), s.theater, offer.diff) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000)),
       airRow: offer.stages.map((_, i) => { const r = plan.airRow && plan.airRow[i]; return Number.isInteger(r) ? r : -1; }),
@@ -601,7 +602,7 @@ export function runMission(g, plan, now, opts = {}) {
   }
   const input = {
     ...mapPlan,
-    engineVersion: useMap ? MAP_ENGINE_VERSION : ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: useMap ? offer.stages.map((s, i) => ({ ...s, enemies: mapEnemies(s.enemies, tier(g), s.theater), map: stageMap(offer.id, i, s.theater) })) : offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) }, retreat, orders,
+    engineVersion: useMap ? MAP_ENGINE_VERSION : ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: useMap ? offer.stages.map((s, i) => ({ ...s, enemies: mapEnemies(s.enemies, tier(g), s.theater), map: stageMap(offer.id, i, s.theater, mapPlan.mapClass) })) : offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) }, retreat, orders,
     mission: { id: offer.id, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, tpl: offer.tpl, kind: offer.kind || null },
   };
   g.credits -= supCost;                                    // support is paid for at launch, win or lose

@@ -51,5 +51,20 @@ for (let s = 1; s <= 150; s++) {
 ok(hits > 100, 'named members get hit: ' + hits);
 console.log('v6 regression hash (300 cases):', fnv1a(v6));
 ok(fnv1a(v6) === 'fb95f6a7', 'the 0.9.0 regression hash (lane 6, map 8) is unchanged');
+// 0.12.0: map engine 9 on the large maps (class by flagship tier), deterministic and with named members, pinned.
+import { mapClassFor } from '../js/data/maps.js';
+let v9 = '';
+const V9_PIN = 'b5c4f559';
+for (let s = 1; s <= 150; s++) {
+  const tier = s % 5, m = genMission(s * 6007, { tier, heroes: false }), force = FORCES_V6[tier];
+  const inp = { ...input(s, m.stages, force), engineVersion: 9, mapClass: mapClassFor(tier), stages: m.stages.map(st => ({ ...st, enemies: mapEnemies(st.enemies, tier, st.theater) })) };
+  const a = simulateMap(inp), b = simulateMap(JSON.parse(JSON.stringify(inp)));
+  ok(a.hash === b.hash && JSON.stringify(a.events) === JSON.stringify(b.events), 'engine 9 hash stable ' + s);
+  ok(JSON.stringify(aftermath(inp, a)) === JSON.stringify(aftermath(inp, b)), 'engine 9 aftermath stable ' + s);
+  ok(a.events.find(e => e.t === 'stage').cls === mapClassFor(tier), 'engine 9 fights on the class its tier asks for ' + s);
+  v9 += a.hash;
+}
+console.log('map engine 9 determinism hash (150 cases):', fnv1a(v9));
+ok(MAP_ENGINE_VERSION < 9 || fnv1a(v9) === V9_PIN, 'the 0.12.0 map engine 9 hash is unchanged');
 console.log('regression hash (300 cases):', fnv1a(all));
 console.log(bad ? `determinism: ${bad} failures` : 'determinism ok'); process.exit(bad ? 1 : 0);

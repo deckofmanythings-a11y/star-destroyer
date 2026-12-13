@@ -36,15 +36,20 @@ import { playerUnit, enemyUnit, hpLeft } from './battle.js';
 import { HERO_BY_ID } from '../data/heroes.js';
 import { THEATERS, RETREAT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS, VET_ATK } from '../data/combat.js';
 import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, DANGER_CLOSE_ATK } from '../data/orders.js';
-import { MAPS_BY_THEATER, MAP_BY_ID, deployCols, CAPTURE_THEATERS } from '../data/maps.js';
+import { MAPS_BY_CLASS, MAP_BY_ID, deployCols, CAPTURE_THEATERS } from '../data/maps.js';
 import * as MS from '../data/mapstats.js';
 
 // 7 (0.9.0): berth size and leader bonus reach the fight. Lane battles are ENGINE_VERSION 6 now, so the map engine moved up too.
 // 8 (0.11.0): an AT-AT that has a target still walks one tile straight ahead before it fires, when the way is clear
 //     (it used to stand still for as long as anything was in range), and keeps its steady-fire bonus for that step.
 //     Battles recorded on 7 replay on the old rule.
-export const MAP_ENGINE_VERSION = 8;
-export const MAP_COMPAT_VERSIONS = [7, 8];
+// 9 (0.12.0): the large maps (data/maps-large.js), picked by size class (input.mapClass, from the flagship's tier);
+//     move, range and the tile-distance rules scale with the class (data/mapstats.js MAP_CLASS); capital ships take a
+//     footprint of several tiles by their real length, turn at most a quarter turn a turn, move only forward and cannot
+//     fire into their rear arc. See docs/MAP-COMBAT.md section 10. Battles recorded on 7 and 8 replay on the old rules
+//     and the old maps.
+export const MAP_ENGINE_VERSION = 9;
+export const MAP_COMPAT_VERSIONS = [7, 8, 9];
 export const mapCompatible = (v) => MAP_COMPAT_VERSIONS.includes(v);
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
@@ -54,7 +59,7 @@ const STEP = 6, ROAD = 4;      // move points to enter an open tile, and a road 
 
 export function simulateMap(input) {
   const rng = createRng(input.seed);
-  const v8 = input.engineVersion >= 8;
+  const v8 = input.engineVersion >= 8, v9 = input.engineVersion >= 9;
   const ev = [];
   const force = input.force.map(playerUnit);
   const ord = input.orders || {};
@@ -71,6 +76,7 @@ export function simulateMap(input) {
     if (sup.spd) u.def = { ...u.def, spd: u.def.spd + sup.spd };
     u.ms = MS.mapStat(u.def, f.solo ? HERO_BY_ID[f.solo] : null);
     if (u.ms.move > 0 && doc.id === 'shock') u.ms.move += 1;
+    u.msBase = u.ms;                                       // engine 9 scales a copy of this for each stage's map
     u.stance0 = MS.STANCE_BY_ID[f.stance] ? f.stance : u.ms.stance;
     u.escortUid = f.escort || null;
   });
@@ -97,10 +103,19 @@ export function simulateMap(input) {
     // ---- the map
     let map, flip;
     const given = st.map && MAP_BY_ID[st.map.id];
-    if (given && given.theater === st.theater) { map = given; flip = st.map.flip ? 1 : 0; }
-    else { const list = MAPS_BY_THEATER[st.theater]; map = list[rng.int(list.length)]; flip = rng.int(2); }
+    if (given && given.theater === st.theater && (v9 || !given.cls)) { map = given; flip = st.map.flip ? 1 : 0; }
+    else {
+      const want = v9 ? (input.mapClass === 1 || input.mapClass === 2 ? input.mapClass : 1) : 0;
+      const list = MAPS_BY_CLASS[want][st.theater]; map = list[rng.int(list.length)]; flip = rng.int(2);
+    }
     const rows = flip ? map.rows.slice().reverse() : map.rows;
     const W = rows[0].length, H = rows.length, D = deployCols(W), N = W * H;
+    // Engine 9: the map's size class sets the scale of everything measured in tiles (class 0 = the old numbers).
+    const K = v9 ? map.cls || 0 : 0, KC = MS.MAP_CLASS[K];
+    const tiles = (n) => (K ? MS.scaleTiles(n, KC.range) : n);                        // a distance that scales like range
+    const steps = (n) => (K ? MS.scaleTiles(n, KC.move) : n);                         // ... like move
+    const HIGH_RANGE = tiles(1), ADJ = tiles(1), REVEAL = tiles(MS.REVEAL_RANGE), HOLD_R = steps(MS.HOLD_CLEAR), PASS_MIN = steps(2), OBJ_NEAR = steps(3);
+    const BAND = KC.band, LAST_TURN = v9 ? KC.turns : MS.MAX_TURNS;
     const T = (c, r) => (c < 0 || r < 0 || c >= W || r >= H ? '#' : rows[r][c]);
     let obj = null;
     for (let r = 0; r < H && !obj; r++) for (let c = 0; c < W; c++) if (rows[r][c] === 'O') { obj = [c, r]; break; }
@@ -111,12 +126,16 @@ export function simulateMap(input) {
     // ---- the two sides
     const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0 && u.from <= i);
     const fp = input.foePct && Number.isInteger(input.foePct[i]) && input.foePct[i] > 0 ? input.foePct[i] : 100;
-    const foes = st.enemies.map((e, idx) => { const u = enemyUnit(e, idx); u.ms = MS.mapStat(u.def, null); u.stance0 = u.ms.stance; u.atkPct = Math.floor((u.atkPct * fp) / 100); u.tough = fp; return u; });
+    const foes = st.enemies.map((e, idx) => { const u = enemyUnit(e, idx); u.ms = u.msBase = MS.mapStat(u.def, null); u.stance0 = u.ms.stance; u.atkPct = Math.floor((u.atkPct * fp) / 100); u.tough = fp; return u; });
     const hostile = env !== 'temperate' && ENV_THEATERS.includes(st.theater);
     for (const u of force) u.pen = hostile && ENV_ARMS.includes(u.def.arm) && !u.envs.includes(env) ? ENV_PENALTY_PCT : 100;
     for (const u of mine.concat(foes)) {
       u.on = false; u.c = -1; u.r = -1; u.f = u.side === 'p' ? 0 : 2;
-      u.big = !!u.ms.big; u.hid = !!u.ms.hidden; u.reacted = false; u.fired = false; u.roused = false; u.turned = false; u.last = null;
+      // Engine 9: move and range scaled to the map; capital ships take a footprint by length and turn slowly (u.cap).
+      if (v9) u.ms = { ...u.msBase, move: steps(u.msBase.move), range: tiles(u.msBase.range) };
+      u.walker = !!u.ms.big; u.cap = v9 && u.def.arm === 'capital';
+      u.len = u.walker ? 2 : u.cap ? MS.footprint(u.def.meters, K) : 1;
+      u.big = u.len > 1; u.hid = !!u.ms.hidden; u.reacted = false; u.fired = false; u.roused = false; u.turned = false; u.last = null;
       u.kit = u.side === 'e' || (u.def.arm === 'infantry' && u.envs.includes(env));     // at home on this planet's rough ground
       u.stance = u.stance0 === 'flank' ? (u.idx % 2 ? 'flank_r' : 'flank_l') : u.stance0;
       if (u.ms.move === 0 && u.stance !== 'overwatch') u.stance = 'hold';
@@ -129,7 +148,14 @@ export function simulateMap(input) {
 
     // ---- geometry
     const rearOf = (c, r, f) => [c - DIR[f][0], r - DIR[f][1]];
-    const tilesOf = (u) => (u.big ? [[u.c, u.r], rearOf(u.c, u.r, u.f)] : [[u.c, u.r]]);
+    // A unit's tiles: its front tile (u.c, u.r) and, for a multi-tile unit (an AT-AT, an engine 9 capital ship), the
+    // u.len - 1 tiles behind it along its facing.
+    const tilesOf = (u) => {
+      if (!u.big) return [[u.c, u.r]];
+      const out = [], d = DIR[u.f];
+      for (let k = 0; k < u.len; k++) out.push([u.c - d[0] * k, u.r - d[1] * k]);
+      return out;
+    };
     const put = (u) => { ver[u.side]++; for (const [c, r] of tilesOf(u)) occ[r * W + c] = u; };
     const lift = (u) => { ver[u.side]++; for (const [c, r] of tilesOf(u)) if (occ[r * W + c] === u) occ[r * W + c] = null; };
     const bigOk = (ch) => ch === '.' || ch === '=' || ch === 'O';                       // where a walker's feet fit
@@ -147,8 +173,10 @@ export function simulateMap(input) {
     // The tile of t nearest to (c, r).
     const nearTile = (t, c, r) => {
       if (!t.big) return [t.c, t.r];
-      const b = rearOf(t.c, t.r, t.f);
-      return cheb(c, r, b[0], b[1]) < cheb(c, r, t.c, t.r) ? b : [t.c, t.r];
+      const d = DIR[t.f];
+      let bc = t.c, br = t.r, bd = cheb(c, r, bc, br);
+      for (let k = 1; k < t.len; k++) { const x = t.c - d[0] * k, y = t.r - d[1] * k, dd = cheb(c, r, x, y); if (dd < bd) { bc = x; br = y; bd = dd; } }
+      return [bc, br];
     };
     // Line of sight between two tiles; a and t are the units at its ends (they do not block it).
     // Walls never move, so whether a wall cuts the line is worked out once per pair of tiles (wallLos: 0 not yet known,
@@ -178,8 +206,9 @@ export function simulateMap(input) {
     // Can a, standing at (c, r), shoot t?
     const canShoot = (a, c, r, t) => {
       if (t.alive <= 0 || !t.on || t.hid) return false;
-      const [tc, tr] = nearTile(t, c, r);
-      const range = a.ms.range + (T(c, r) === 'h' && T(tc, tr) !== 'h' ? 1 : 0);
+      let tc = t.c, tr = t.r;
+      if (t.big) { const q = nearTile(t, c, r); tc = q[0]; tr = q[1]; }
+      const range = a.ms.range + (rows[r][c] === 'h' && rows[tr][tc] !== 'h' ? HIGH_RANGE : 0);
       if (cheb(c, r, tc, tr) > range) return false;
       return a.ms.arc || los(c, r, tc, tr, a, t);
     };
@@ -192,8 +221,16 @@ export function simulateMap(input) {
       return -dot > cross ? 2 : 1;
     };
     const faceTo = (dx, dy) => (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : dy > 0 ? 1 : 3);
+    // Which side of something facing f the offset (dx, dy) lies on: 0 front, 1 flank, 2 rear (the same cones as arcOf).
+    const sideOf = (f, dx, dy) => { const d = DIR[f], dot = dx * d[0] + dy * d[1], cross = Math.abs(dx * d[1] - dy * d[0]); return dot >= cross ? 0 : -dot > cross ? 2 : 1; };
+    // Engine 9 capital ships fire from their middle tile and never into their own rear arc.
+    const midOf = (c, r, f, len) => { const h = (len - 1) >> 1; return [c - DIR[f][0] * h, r - DIR[f][1] * h]; };
+    const gunOf = (u) => (u.cap ? midOf(u.c, u.r, u.f, u.len) : [u.c, u.r]);
+    const inArc = (a, c, r, f, t) => { if (!a.cap) return true; const [tc, tr] = nearTile(t, c, r); return sideOf(f, tc - c, tr - r) !== 2; };
+    // Can a shoot t from where it stands, as it faces now?
+    const canHit = (a, t) => { const [c, r] = gunOf(a); return canShoot(a, c, r, t) && inArc(a, c, r, a.f, t); };
     // Infantry directly behind a walker of their own side are covered by it.
-    const behindWalker = (t) => friends(t).some(w => w.big && w.alive > 0 && w.on && w !== t && (() => { const b = rearOf(w.c, w.r, w.f); return b[0] - DIR[w.f][0] === t.c && b[1] - DIR[w.f][1] === t.r; })());
+    const behindWalker = (t) => friends(t).some(w => w.walker && w.alive > 0 && w.on && w !== t && w.c - DIR[w.f][0] * w.len === t.c && w.r - DIR[w.f][1] * w.len === t.r);
 
     const beat = (k, w, at, who) => ev.push({ t: 'beat', k, w, at, who });
     const seen = {};                                                                   // once-per-stage beats
@@ -202,7 +239,7 @@ export function simulateMap(input) {
     const revealNear = () => {
       for (const u of mine.concat(foes)) {
         if (!u.hid || u.alive <= 0 || !u.on) continue;
-        if (others(u).some(o => o.alive > 0 && o.on && cheb(u.c, u.r, ...nearTile(o, u.c, u.r)) <= MS.REVEAL_RANGE)) reveal(u);
+        if (others(u).some(o => o.alive > 0 && o.on && cheb(u.c, u.r, ...nearTile(o, u.c, u.r)) <= REVEAL)) reveal(u);
       }
     };
     const fallen = (t, by) => {
@@ -216,14 +253,15 @@ export function simulateMap(input) {
 
     // One shot from a at t. pct scales it (overwatch, set fire).
     const shoot = (a, t, pct, ow) => {
-      const [tc, tr] = nearTile(t, a.c, a.r);
-      const ar = arcOf(a.c, a.r, t, tc, tr);
+      const [gc, gr] = gunOf(a);
+      const [tc, tr] = nearTile(t, gc, gr);
+      const ar = arcOf(gc, gr, t, tc, tr);
       let k = 0, extra = 0;
       if (ar === 1) { k |= 1; pct = mul(pct, 100 + (a.ms.flankPct || MS.FLANK_PCT)); }
       else if (ar === 2) { k |= 2; pct = mul(pct, 100 + MS.REAR_PCT); }
       else if (!t.big && (T(tc, tr) === 'c' || behindWalker(t))) { k |= 4; extra = MS.COVER_ARMOR; }
-      if (T(a.c, a.r) === 'h' && T(tc, tr) !== 'h') { k |= 8; pct = mul(pct, 100 + MS.HIGH_PCT); }
-      if (cheb(a.c, a.r, tc, tr) <= 1) {
+      if (T(gc, gr) === 'h' && T(tc, tr) !== 'h') { k |= 8; pct = mul(pct, 100 + MS.HIGH_PCT); }
+      if (cheb(gc, gr, tc, tr) <= ADJ) {
         const adj = (a.ms.adjPct !== undefined ? a.ms.adjPct : a.def.arm === 'infantry' || a.def.arm === 'hero' ? MS.ADJ_PCT : 0) + (a.side === 'p' && doc.id === 'shock' ? MS.SHOCK_ADJ_PCT : 0);
         if (adj) { k |= 16; pct = mul(pct, 100 + adj); }
       }
@@ -234,24 +272,26 @@ export function simulateMap(input) {
       const down = wound(t, d);
       reveal(a);
       ev.push({ t: 'shot', s: a.side, u: a.idx, to: t.idx, dmg: d, down, alive: t.alive, k });
-      if (!a.big && a.ms.move > 0) a.f = faceTo(tc - a.c, tr - a.r);
+      if (!a.big && !a.cap && a.ms.move > 0) a.f = faceTo(tc - a.c, tr - a.r);   // a capital ship turns only on its own activation
       a.last = t;
       if (once('contact')) beat('contact', 5, [tc, tr], [[a.side, a.idx], [t.side, t.idx]]);
       if (ow) beat('overwatch', 5, [tc, tr], [[a.side, a.idx], [t.side, t.idx]]);
-      if (a.big) beat('walker', 6, [a.c, a.r], [[a.side, a.idx]]);
+      if (a.walker) beat('walker', 6, [a.c, a.r], [[a.side, a.idx]]);
       if (a.side === 'p' && (k & 3) && once('flank')) beat('flank', 7, [a.c, a.r], [[a.side, a.idx], [t.side, t.idx]]);
       // A unit told to hold that is being shot by something it cannot answer goes after it.
-      if (t.alive > 0 && (t.stance === 'hold' || t.stance === 'overwatch') && t.ms.move > 0 && !canShoot(t, t.c, t.r, a)) t.roused = true;
+      if (t.alive > 0 && (t.stance === 'hold' || t.stance === 'overwatch') && t.ms.move > 0 && !canHit(t, a)) t.roused = true;
       fallen(t, a);
     };
 
     // ---- placement
     const zone = (side) => (side === 'p' ? [0, D - 1] : [W - D, W - 1]);
-    const fits = (u, c, r) => {
+    // Does u fit with its front tile at (c, r), facing f? (u itself must be lifted off the map first.)
+    const fits = (u, c, r, f = u.f) => {
       if (T(c, r) === '#' || occ[r * W + c]) return false;
       if (!u.big) return true;
-      const b = rearOf(c, r, u.f);
-      return bigOk(T(c, r)) && bigOk(T(b[0], b[1])) && !occ[b[1] * W + b[0]];
+      const d = DIR[f];
+      for (let k = 0; k < u.len; k++) { const x = c - d[0] * k, y = r - d[1] * k; if (!bigOk(T(x, y)) || (k && occ[y * W + x])) return false; }
+      return true;
     };
     const reserves = { p: [], e: [] };
     const placeSide = (list, side, wanted) => {
@@ -273,10 +313,10 @@ export function simulateMap(input) {
           else if (arm === 'armor') s += (depth === 0 ? 4 : 0) + (ch === 'c' ? -2 : 2);
           else if (arm === 'structure') s += (ch === 'c' ? 3 : 0) + (ch === 'h' ? 2 : 0);
           else if (arm === 'infantry' || arm === 'hero') {
-            if (u.ms.set || u.ms.range >= 5) s += (ch === 'h' ? 4 : 0) + (ch === 'c' ? 2 : 0) + depth;
+            if (u.ms.set || u.msBase.range >= 5) s += (ch === 'h' ? 4 : 0) + (ch === 'c' ? 2 : 0) + depth;
             else s += (ch === 'c' ? 3 : 0) + (ch === 'h' ? 1 : 0) + (depth === 1 ? 1 : 0) + (u.solo ? depth : 0);
           } else s += depth === 0 ? 1 : 0;                                              // fighters and capital ships: forward
-          if (side === 'e' && obj) { const near = Math.max(0, 3 - cheb(c, r, obj[0], obj[1])); s += near * (arm === 'structure' ? 4 : 2); }
+          if (side === 'e' && obj) { const near = Math.max(0, OBJ_NEAR - cheb(c, r, obj[0], obj[1])); s += near * (arm === 'structure' ? 4 : 2); }
           s = s * 4 - Math.abs(2 * r - (H - 1));                                        // then toward the middle rows
           if (!best || s > bs) { best = [c, r]; bs = s; }
         }
@@ -285,12 +325,19 @@ export function simulateMap(input) {
     };
     placeSide(foes, 'e', null);
     placeSide(mine, 'p', input.place && input.place[i]);
-    ev.push({
+    const sev = {
       t: 'stage', i, theater: st.theater, map: map.id, flip, w: W, h: H,
       p: mine.filter(u => u.on).map(u => ({ u: u.idx, c: u.c, r: u.r, f: u.f, hid: u.hid ? 1 : 0 })),
       e: foes.map(u => ({ type: u.def.id, vet: st.enemies[u.idx].vet || 0, alive: u.alive, c: u.c, r: u.r, f: u.f, hid: u.hid ? 1 : 0 })),
       pen: mine.filter(u => u.pen < 100).map(u => u.idx), res: { p: reserves.p.map(u => u.idx), e: reserves.e.map(u => u.idx) },
-    });
+    };
+    if (v9) {
+      // Engine 9: the size class, meters per tile, the turn limit, and the footprint (len, in tiles) of every multi-tile unit.
+      sev.cls = K; sev.mpt = KC.mpt; sev.turns = LAST_TURN;
+      sev.p.forEach((x) => { const u = force[x.u]; if (u.len > 1) x.len = u.len; });
+      sev.e.forEach((x, n) => { if (foes[n].len > 1) x.len = foes[n].len; });
+    }
+    ev.push(sev);
     beat('open', 6, [D, (H - 1) >> 1], []);
     if (!mine.length) return 'lost';
     const startHp = mine.reduce((n, u) => n + u.start * u.def.mhp, 0);
@@ -305,8 +352,9 @@ export function simulateMap(input) {
       beat(k === 'air' || k === 'strafe' ? 'strafe' : 'orbital', k === 'air' || k === 'strafe' ? 7 : 8, tiles[0], targets.map(t => [t.side, t.idx]));
       for (const t of targets) fallen(t, null);
     };
-    const rowTiles = (r) => { const out = []; for (let c = 0; c < W; c++) out.push([c, r]); return out; };
-    const inRow = (list, r) => live(list).filter(u => tilesOf(u).some(x => x[1] === r));
+    // A strafing band: BAND rows from r down (one row on the old maps).
+    const rowTiles = (r) => { const out = []; for (let y = r; y < r + BAND; y++) for (let c = 0; c < W; c++) out.push([c, y]); return out; };
+    const inRow = (list, r) => live(list).filter(u => tilesOf(u).some(x => x[1] >= r && x[1] < r + BAND));
     const orbital = (pct) => {                                                         // one strike, by the bombardment plan
       let t = null;
       if (planId === 'concentrate') { for (const f of live(foes)) if (!t || hpLeft(f) > hpLeft(t)) t = f; }
@@ -327,7 +375,8 @@ export function simulateMap(input) {
       for (const f of force) {
         if (f.def.arm !== 'fighter' || f.alive <= 0) continue;
         let row = input.airRow && Number.isInteger(input.airRow[i]) && input.airRow[i] >= 0 && input.airRow[i] < H ? input.airRow[i] : -1;
-        if (row < 0) { let n = 0; for (let r = 0; r < H; r++) { const k = inRow(foes, r).length; if (k > n) { n = k; row = r; } } }
+        if (row > H - BAND) row = H - BAND;
+        if (row < 0) { let n = 0; for (let r = 0; r <= H - BAND; r++) { const k = inRow(foes, r).length; if (k > n) { n = k; row = r; } } }
         if (row < 0) break;
         const pct = mul(f.def.support, MS.STRAFE_ROW_PCT), eff = efficacy(f.alive, f.def.size, f.def.slack);
         supEv('air', f.idx, rowTiles(row), inRow(foes, row), (t) => { const d = hit(f.def.atk, f.atkPct, eff, (f.def.vs && f.def.vs[t.def.arm]) || 100, pct, t), down = wound(t, d); return { s: 'e', u: t.idx, dmg: d, down, alive: t.alive }; });
@@ -342,13 +391,13 @@ export function simulateMap(input) {
       if (!ground) return;
       if (space === 'lost' && (turn === 1 || turn === 3)) {
         const rowsHeld = []; for (let r = 0; r < H; r++) if (inRow(mine, r).length) rowsHeld.push(r);
-        if (rowsHeld.length) { const r = rowsHeld[rng.int(rowsHeld.length)]; supEv('strafe', -1, rowTiles(r), inRow(mine, r), (t) => supHit(t, STRAFE_ATK, 100)); }
+        if (rowsHeld.length) { const r = Math.min(rowsHeld[rng.int(rowsHeld.length)], H - BAND); supEv('strafe', -1, rowTiles(r), inRow(mine, r), (t) => supHit(t, STRAFE_ATK, 100)); }
       }
       if (space === 'lost') return;
       if (planId === 'danger' && turn >= 2 && turn - 2 < turbo) dangerClose();
       if (planId === 'barrage' && turn <= turbo) {
-        const c = barrageCol + turn - 1;
-        if (c >= 0 && c < W) { const tiles = []; for (let r = 0; r < H; r++) tiles.push([c, r]); supEv('barrage', -1, tiles, live(foes).concat(live(mine)).filter(u => tilesOf(u).some(x => x[0] === c)), (t) => supHit(t, ORBITAL_ATK, MS.BARRAGE_PCT)); }
+        const c = barrageCol + (turn - 1) * BAND, c1 = Math.min(W, c + BAND);         // BAND columns a strike (one on the old maps)
+        if (c >= 0 && c < W) { const tiles = []; for (let x = c; x < c1; x++) for (let r = 0; r < H; r++) tiles.push([x, r]); supEv('barrage', -1, tiles, live(foes).concat(live(mine)).filter(u => tilesOf(u).some(x => x[0] >= c && x[0] < c1)), (t) => supHit(t, ORBITAL_ATK, MS.BARRAGE_PCT)); }
       }
     };
 
@@ -376,32 +425,47 @@ export function simulateMap(input) {
       if (heapN > 0) heap[i] = k;
       return top;
     };
-    const rCost = new Int32Array(N), rPrev = new Int32Array(N), done = new Uint8Array(N);
-    // Cheapest way from u to every tile it can reach within `budget` move points (all tiles when budget is absent).
-    // Friends can be walked past; enemies cannot. Tiles beyond the budget keep a cost above it (or FAR).
-    const reach = (u, budget = FAR) => {
-      rCost.fill(FAR); rPrev.fill(-1); done.fill(0); heapN = 0;
-      const s = u.r * W + u.c;
-      rCost[s] = 0; hpush(s);
+    const rCost = new Int32Array(N), rPrev = new Int32Array(N), rGen = new Int32Array(N), done = new Uint8Array(N);
+    let gen = 0;
+    // Cheapest way from u to every tile it can reach within `budget` move points. Friends can be walked past; enemies
+    // cannot. -> { cost, prev, list }: list = the tiles reached, in index order; cost and prev are valid for those only.
+    // (rGen marks the entries written by this search, so nothing is cleared between searches.)
+    const reach = (u, budget) => {
+      gen++; heapN = 0;
+      const s = u.r * W + u.c, list = [], cg = costGrid(u);
+      rCost[s] = 0; rPrev[s] = -1; rGen[s] = gen; hpush(s);
       while (heapN) {
         const key = hpop(), at = key % N;
-        if (done[at]) continue;
+        if (rGen[at] === -gen) continue;                                               // settled already
         const ca = (key - at) / N;
         if (ca > budget) break;
-        done[at] = 1;
-        const c = at % W, r = (at - c) / W;
+        rGen[at] = -gen; list.push(at);
+        const c = at % W;
         for (let d = 0; d < 4; d++) {
-          const nc = c + DIR[d][0], nr = r + DIR[d][1], sc = stepCost(u, nc, nr);
+          if ((d === 0 && c === W - 1) || (d === 2 && c === 0)) continue;
+          const n = at + (d === 0 ? 1 : d === 2 ? -1 : d === 1 ? W : -W);
+          if (n < 0 || n >= N) continue;
+          const sc = cg[n];
           if (!sc) continue;
-          const n = nr * W + nc, o = occ[n];
+          const o = occ[n];
           if (o && o !== u && (o.side !== u.side || o.big)) continue;
-          if (ca + sc < rCost[n]) { rCost[n] = ca + sc; rPrev[n] = at; hpush(rCost[n] * N + n); }
+          const g = rGen[n];
+          if (g === -gen) continue;
+          if (g !== gen || ca + sc < rCost[n]) { rCost[n] = ca + sc; rPrev[n] = at; rGen[n] = gen; hpush(rCost[n] * N + n); }
         }
       }
-      return { cost: rCost, prev: rPrev };
+      list.sort((a, b) => a - b);
+      return { cost: rCost, prev: rPrev, list };
     };
     // How u moves, as far as a path search cares (stepCost reads nothing else).
     const profileOf = (u) => (u.ms.jump ? 0 : 1 + (u.def.arm === 'infantry' ? 0 : u.def.arm === 'armor' ? 2 : 4) + (u.ms.ignoreRough || u.kit ? 1 : 0));
+    // stepCost of every tile for u's profile, worked out once per stage.
+    const grids = [];
+    const costGrid = (u) => {
+      const k = profileOf(u);
+      if (!grids[k]) { const g = new Int8Array(N); for (let n = 0; n < N; n++) g[n] = stepCost(u, n % W, (n - (n % W)) / W); grids[k] = g; }
+      return grids[k];
+    };
     // Distance of every tile from the nearest of `sources`, for u, ignoring other units. into = the array to fill.
     const field = (u, sources, into) => {
       const cost = into || new Int32Array(N);
@@ -433,14 +497,16 @@ export function simulateMap(input) {
       m.v = v;
       return m.cost;
     };
-    // The enemy a shows up to shoot from (c, r), or null.
-    const pickTarget = (a, c, r, wantArc) => {
+    // The enemy a shows up to shoot from (c, r), or null. face >= 0: a capital ship facing that way (nothing in its rear arc).
+    // opp = the enemies to consider (default: all of them; a narrower list in the same order gives the same answer when
+    // the rest are out of reach anyway).
+    const pickTarget = (a, c, r, wantArc, face = -1, opp = others(a)) => {
       const lead = a.stance === 'escort' && a.lead && a.lead.last ? a.lead.last : null;
-      const opp = others(a);
       let best = null, bk = 0, bh = 0;
       for (let i = 0; i < opp.length; i++) {
         const t = opp[i];
         if (!canShoot(a, c, r, t)) continue;
+        if (face >= 0 && !inArc(a, c, r, face, t)) continue;
         if (t === lead) return t;
         let k;
         if (a.side === 'p' && fire.id === 'focus') k = hpLeft(t);
@@ -458,12 +524,9 @@ export function simulateMap(input) {
     const destination = (u, R, budget) => {
       const own = u.r * W + u.c;
       let cand = [];
-      for (let n = 0; n < N; n++) {
-        if (R.cost[n] > budget || (occ[n] && n !== own)) continue;
-        cand.push(n);
-      }
+      for (const n of R.list) if (!(occ[n] && n !== own)) cand.push(n);
       if (u.ms.pass) {                                                                // starfighters never sit still
-        const far = cand.filter(n => cheb(u.c, u.r, n % W, (n - (n % W)) / W) >= 2);
+        const far = cand.filter(n => cheb(u.c, u.r, n % W, (n - (n % W)) / W) >= PASS_MIN);
         if (far.length) cand = far;
       }
       let st2 = u.stance, wantArc = !!u.ms.pass;
@@ -477,9 +540,12 @@ export function simulateMap(input) {
       };
       if (st2 === 'advance') {
         if (!u.ms.pass && pickTarget(u, u.c, u.r, false)) return own;
+        // Only enemies within move + range (+ high ground) of u can be shot from any tile it reaches: each step costs ROAD at least.
+        const reachT = Math.floor(budget / ROAD) + u.ms.range + HIGH_RANGE, near = [];
+        for (const t of others(u)) { if (t.alive <= 0 || !t.on) continue; const q = nearTile(t, u.c, u.r); if (cheb(u.c, u.r, q[0], q[1]) <= reachT) near.push(t); }
         let best = -1, bs = 0;
-        for (const n of cand) {
-          const c = n % W, r = (n - c) / W, t = pickTarget(u, c, r, wantArc);
+        for (const n of near.length ? cand : []) {
+          const c = n % W, r = (n - c) / W, t = pickTarget(u, c, r, wantArc, -1, near);
           if (!t) continue;
           const ch = T(c, r), [tc, tr] = nearTile(t, c, r);
           const s = (wantArc ? arcOf(c, r, t, tc, tr) * 20 : 0) * STEP + (ch === 'c' ? (u.side === 'p' && doc.id === 'methodical' ? 60 : 15) : ch === 'h' ? 10 : 0) * STEP - R.cost[n];
@@ -508,7 +574,7 @@ export function simulateMap(input) {
       for (const w of others(u)) {
         if (u.alive <= 0) return;
         if (w.alive <= 0 || !w.on || w.reacted || w.stance !== 'overwatch' || w.roused) continue;
-        if (!canShoot(w, w.c, w.r, u)) continue;
+        if (!canHit(w, u)) continue;
         w.reacted = true;
         shoot(w, u, MS.OVERWATCH_PCT, true);
       }
@@ -521,13 +587,20 @@ export function simulateMap(input) {
       if (u.alive <= 0) return;
       if (u.stance === 'overwatch' && !u.roused && u.reacted) { u.reacted = false; return; }   // already fired this turn
       if (moved && u.ms.set) return;
-      const t = pickTarget(u, u.c, u.r, u.ms.pass || u.turned);
+      const [gc, gr] = gunOf(u);
+      const t = pickTarget(u, gc, gr, u.ms.pass || u.turned, u.cap ? u.f : -1);
       if (t) shoot(u, t, moved || u.ms.pass ? 100 : 100 + (u.ms.setPct || MS.SET_PCT), false);
     };
     const activate = (u) => {
       const holds = (u.stance === 'hold' || u.stance === 'overwatch') && !u.roused;
       const budget = holds ? 0 : u.ms.move * STEP;
       if (budget <= 0) { fireFrom(u, false); return; }
+      // An advancing unit that can already shoot from where it stands stays there (destination would say so): no search needed.
+      let st2 = u.stance;
+      if ((st2 === 'hold' || st2 === 'overwatch') && u.roused) st2 = 'advance';
+      if (st2 === 'escort' && !(u.lead && u.lead.alive > 0 && u.lead.on)) st2 = 'advance';
+      if ((st2 === 'flank_l' || st2 === 'flank_r') && u.turned) st2 = 'advance';
+      if (st2 === 'advance' && !u.ms.pass && pickTarget(u, u.c, u.r, false)) { fireFrom(u, false); return; }
       const R = reach(u, budget), own = u.r * W + u.c, dest = destination(u, R, budget);
       if (dest === own) { fireFrom(u, false); return; }
       const path = [];
@@ -602,11 +675,63 @@ export function simulateMap(input) {
           reactions(u); afterMove(u);
         } else {
           u.f = act === 'left' ? (u.f + 3) % 4 : (u.f + 1) % 4; put(u);
-          ev.push({ t: 'turnTo', s: u.side, u: u.idx, f: u.f });
+          ev.push(v9 ? { t: 'turnTo', s: u.side, u: u.idx, f: u.f, c: u.c, r: u.r } : { t: 'turnTo', s: u.side, u: u.idx, f: u.f });
           break;
         }
       }
       if (u.alive > 0) fireFrom(u, moved);
+    };
+    // Engine 9: a capital ship. One activation is at most one quarter turn (about its middle tile), then up to its move
+    // straight ahead, then fire at the best target it can bring to bear (front or flank arc, never the rear arc). Of
+    // every such plan it takes the one that puts a target in its arc soonest (fewest tiles moved, then no turn, then
+    // straight on before left before right); with nothing to shoot from any plan, the one that brings its guns nearest
+    // the enemy with its bow toward the nearest of them. Its facing changes nowhere else.
+    const activateCapital = (u) => {
+      const holds = (u.stance === 'hold' || u.stance === 'overwatch') && !u.roused;
+      const most = holds ? 0 : u.ms.move, f0 = u.f, h = (u.len - 1) >> 1, plans = [];
+      lift(u);
+      for (const turn of [0, 3, 1]) {
+        const f = (f0 + turn) % 4;
+        let c = u.c, r = u.r;
+        if (turn) { const p = midOf(u.c, u.r, f0, u.len); c = p[0] + DIR[f][0] * h; r = p[1] + DIR[f][1] * h; if (!fits(u, c, r, f)) continue; }
+        for (let k = 0; k <= most; k++) {
+          if (k) { const nc = c + DIR[f][0], nr = r + DIR[f][1]; if (!fits(u, nc, nr, f)) break; c = nc; r = nr; }
+          plans.push({ turn, f, c, r, k });
+        }
+      }
+      put(u);
+      let pick = null, pk = 0;
+      for (const p of plans) {
+        const [gc, gr] = midOf(p.c, p.r, p.f, u.len);
+        if (!pickTarget(u, gc, gr, false, p.f)) continue;
+        const key = p.k * 2 + (p.turn ? 1 : 0);
+        if (!pick || key < pk) { pick = p; pk = key; }
+      }
+      if (!pick) {
+        const F = holds ? null : sharedField(u, 'foe'), opp = live(others(u));
+        for (const p of plans) {
+          const [gc, gr] = midOf(p.c, p.r, p.f, u.len);
+          let near = null, nd = FAR;
+          for (const t of opp) { const [tc, tr] = nearTile(t, gc, gr), d = cheb(gc, gr, tc, tr); if (d < nd) { nd = d; near = [tc, tr]; } }
+          const key = (F ? F[gr * W + gc] : 0) + (near ? 3 * sideOf(p.f, near[0] - gc, near[1] - gr) : 0) + (p.turn ? 1 : 0);
+          if (!pick || key < pk) { pick = p; pk = key; }
+        }
+      }
+      if (pick.turn) {
+        const p = midOf(u.c, u.r, f0, u.len);
+        lift(u); u.f = pick.f; u.c = p[0] + DIR[u.f][0] * h; u.r = p[1] + DIR[u.f][1] * h; put(u);
+        ev.push({ t: 'turnTo', s: u.side, u: u.idx, f: u.f, c: u.c, r: u.r });
+        reactions(u); afterMove(u);
+      }
+      for (let k = 0; k < pick.k && u.alive > 0; k++) {
+        const nc = u.c + DIR[u.f][0], nr = u.r + DIR[u.f][1];
+        lift(u);
+        if (!fits(u, nc, nr)) { put(u); break; }
+        u.c = nc; u.r = nr; put(u);
+        ev.push({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
+        reactions(u); afterMove(u);
+      }
+      if (u.alive > 0) fireFrom(u, pick.k > 0);
     };
 
     // ---- the turns
@@ -614,19 +739,19 @@ export function simulateMap(input) {
       for (const side of ['p', 'e']) {
         const edge = side === 'p' ? 0 : W - 1, q = reserves[side];
         while (q.length) {
-          const u = q[0], col = u.big ? edge + (side === 'p' ? 1 : -1) : edge;   // a walker needs room for its rear tile
+          const u = q[0], col = u.big ? edge + (side === 'p' ? 1 : -1) * (u.len - 1) : edge;   // a multi-tile unit needs room for the tiles behind its front
           if (u.alive <= 0) { q.shift(); continue; }
           let spot = -1;
           for (let k = 0; k < H && spot < 0; k++) { const r = ((H - 1) >> 1) + (k % 2 ? (k + 1) >> 1 : -(k >> 1)); if (r >= 0 && r < H && fits(u, col, r)) spot = r; }
           if (spot < 0) break;
           q.shift(); u.c = col; u.r = spot; u.on = true; put(u);
-          ev.push({ t: 'arrive', s: side, u: u.idx, c: col, r: spot, f: u.f });
+          ev.push(v9 && u.len > 1 ? { t: 'arrive', s: side, u: u.idx, c: col, r: spot, f: u.f, len: u.len } : { t: 'arrive', s: side, u: u.idx, c: col, r: spot, f: u.f });
         }
       }
     };
     for (const u of mine) u.lead = u.escortUid ? mine.find(x => x.uid === u.escortUid && x !== u) || null : null;
     let held = 0;
-    for (let turn = 1; turn <= MS.MAX_TURNS; turn++) {
+    for (let turn = 1; turn <= LAST_TURN; turn++) {
       ev.push({ t: 'turn', n: turn });
       arrivals();
       turnSupport(turn);
@@ -636,11 +761,11 @@ export function simulateMap(input) {
       order.sort((a, b) => b.init - a.init || (a.u.side === b.u.side ? a.u.idx - b.u.idx : a.u.side === 'p' ? -1 : 1));
       for (const o of order) {
         if (o.u.alive <= 0) continue;
-        if (o.u.big) activateBig(o.u); else activate(o.u);
+        if (o.u.cap) activateCapital(o.u); else if (o.u.walker) activateBig(o.u); else activate(o.u);
       }
       if (captures) {
         const o = occ[obj[1] * W + obj[0]];
-        const clear = o && o.side === 'p' && o.alive > 0 && !live(foes).some(f => cheb(obj[0], obj[1], ...nearTile(f, obj[0], obj[1])) <= MS.HOLD_CLEAR);
+        const clear = o && o.side === 'p' && o.alive > 0 && !live(foes).some(f => cheb(obj[0], obj[1], ...nearTile(f, obj[0], obj[1])) <= HOLD_R);
         if (clear) { held++; ev.push({ t: 'hold', n: held }); if (held === 1) beat('objective', 8, obj, [['p', o.idx]]); }
         else if (held) { held = 0; ev.push({ t: 'hold', n: 0 }); }
         if (held >= MS.HOLD_TURNS) return 'won';
