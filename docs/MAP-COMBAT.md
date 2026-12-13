@@ -141,7 +141,8 @@ The top ground unit is the one thing on the map bigger than a tile. It should lo
   in trouble), but it never gets cover.
 - It **blocks line of sight** like a wall, for both sides. Infantry of its own side standing
   directly behind its rear tile count as in cover. Advancing behind the walker is a real plan.
-- It cannot enter cover, rough or high-ground tiles, and nothing can share or pass through its tiles.
+- It cannot enter cover, rough or high-ground tiles, and nothing can share or pass through its tiles
+  (engine 9: infantry and heroes can; see section 11).
 - In the deploy zone it takes two tiles of the Captain's choice, facing the enemy.
 - Pathing treats it as a two-tile body: the search runs on (front tile, facing) pairs. This is the
   only multi-tile unit, so the cost is confined to one code path; enemy heavy walkers or
@@ -150,6 +151,9 @@ The top ground unit is the one thing on the map bigger than a tile. It should lo
   its first shot of the stage.
 
 ### The flagship
+
+**Map engine 9 (0.12.0): the flagship is a real unit in Space Battles. See section 11.** What follows is
+the design for engines 7 and 8, still how they replay.
 
 The Captain's flagship is drawn at the left edge of every Space Battle map, at its real hull size
 relative to the fighters (a Raider is a few tiles long; an Executor runs off the frame). It is
@@ -812,3 +816,131 @@ tile; text on tokens is dropped below 14 px), draws a capital ship as a hull of 
 animates its quarter turns about the middle tile; tracers leave from amidships. Unity: not yet
 updated for engine 9 (it must read `len`, `cls`, `turns`, the `turnTo` position, and fire capital
 ship shots from the middle tile).
+
+## 11. Map engine 9: the flagship fights, walkers share, enemies flee (0.12.0, 2026-12-13)
+
+Three rule changes, all inside engine 9 (gated on `engineVersion >= 9`; engines 7 and 8 replay bit for bit,
+frozen hashes `4d09511b` and `fb95f6a7` unchanged). Code: `js/engine/battle-map.js`, data in
+`js/data/hulls.js` (`FLAGSHIP`, new tracks), `js/data/mapstats.js` (point defense, fleeing, loot floor),
+`js/data/enemies.js` (`hyper`, `vs.capital`), save and report in `js/game/rules.js`.
+
+### AT-ATs share tiles with infantry and heroes
+
+A walker (`ms.big`) lives on its own occupancy layer. Infantry and heroes (arm `infantry`/`hero`) may stand on a
+walker's tiles and a walker may stand over them, from deployment on; nothing else shares. A tile with a walker
+still blocks line of sight. An infantry unit standing under a walker counts as "behind" it (in its cover) like one
+directly behind its rear tile. Pressing forward, a walker walks over friendly soft units instead of swapping
+them behind it. Objectives count either layer. Everything else (cover, rough, two-tile body, turning) is engine 8.
+
+### The flagship in Space Battles
+
+The flagship fights every Space Battle that the Captain sends at least one unit to (conceding the sky is
+unchanged: no fighters, no flagship). It is a capital ship on side `p` with force index `input.force.length`
+(not in `force`, not in the returned units), placed before the squadrons:
+
+| Hull | Hull points | Attack | Shots a turn | Armor | Speed | Launched a turn |
+|---|---|---|---|---|---|---|
+| Raider | 300 | 55 | 1 | 50 | 4 | 1 |
+| Arquitens | 600 | 70 | 1 | 60 | 3 | 1 |
+| Victory | 1400 | 95 | 2 | 75 | 2 | 2 |
+| Imperial | 2600 | 120 | 3 | 90 | 2 | 3 |
+| Executor | 6000 | 160 | 4 | 110 | 1 | 4 |
+
+- Move 1, range 5 before the class scale (`FLAG_MOVE`, `FLAG_RANGE`); capital ship turning and arcs (section 10).
+  Footprint `footprint(meters)` (capped at the deploy depth so the bow fits the zone: Raider 1, Arquitens 2,
+  Victory and bigger 5 on the largest maps); `vlen` is the unclamped length a client draws, the stern overhanging
+  the map edge.
+- Turbolaser Batteries: +10% attack a level (`TURBO_ATK_PCT`). Deflector Shields (new track): +10 armor a level.
+  Doctrine and support attack modifiers do not apply to it; fire orders and the first-shot intel do.
+- Extra shots: each shot picks its target afresh (same rules as any unit), only within the firing arcs; the
+  steady-fire bonus applies to all of them when it did not move.
+- Stance: `hold` (default) never moves forward but may quarter-turn in place to bring guns to bear, and is never
+  roused; `advance` moves on the enemy like any capital ship.
+- Placement: `input.place[i].flagship = [c, r]`, its bow tile, facing east, every tile inside the deploy zone.
+  Absent or invalid: stern on column 0 in the middle row (then the nearest row that takes it, alternating below
+  and above), else the first fit scanning columns from the back, rows top down; no fit at all: it stays out.
+- Hangar: the first `launch + flight level` squadrons in launch order (`input.launch[i]`, uids; unknown or
+  missing ones fall back to force order) start on the map; the rest wait in the hangar and launch that many a turn
+  from turn 2, each on the free tile nearest the flagship's middle tile (Chebyshev distance, then lowest tile
+  index). Hangar squadrons count as alive for withdrawal and stage results.
+- Point-Defense Batteries (new track): once a turn, as a reaction, the flagship fires at an enemy starfighter that
+  moves (any step, including its last) within `PD_RANGE` 2 tiles (scaled by the class) of its nearest tile: attack
+  `PD_ATK` 50 at `PD_PCT` 100% per level, all round, no line of sight. Logged as a `shot` with `k` bit 64.
+- Flight Control (new track): one more squadron launched a turn per level.
+- Y-wings and Hyena bombers do 150% against capital ships (`vs.capital`).
+- Hull: starts at `floor(hp * hullPct / 100)`; under repair (`repair > 0`) at most half and half attack.
+  Damage carries from one space stage to the next. Its hull points stay out of the withdrawal sums.
+- **Crippled**: hull points at 0. Event `crippled`, beat `crippled` (weight 10), the stage and the mission are lost
+  on the spot (result `loss`, ahead of the withdrawn and sky-lost checks).
+
+### Hyperspace-capable enemies flee
+
+`hyper: true` on every enemy capital ship and on X-wings, A-wings, Y-wings, Z-95s and Uglies. At the end of every
+turn from turn `FLEE_FROM_TURN` 3 of a Space Battle, when the HP left of the enemies not gone (reserves included)
+is under `FLEE_HP_PCT` 40% of what the stage started with, each hyper enemy alive and on the map rolls in index
+order: `FLEE_PCT` 35% to jump out (lifted from the map, gone, not destroyed; event `flee`, beat `flee` weight 7 on
+the first jump of a stage). Gone enemies do not keep a stage alive. The fled share is the threat points that fled
+over the threat points of every Space Battle fought; loot (salvage, gear drops including guaranteed ones,
+artifacts) rolls at `lootPctFor(fledPct) = max(25, 100 - fledPct)` % of normal. Gambit items and card drops are
+not cut.
+
+### Save, repair and upgrade loss (save version 7)
+
+- `ship.hullPct` (0..100, default 100), `ship.repair` (missions left under repair, default 0), tracks `shields`,
+  `pd`, `flight` (default 0). `migrate` fills them on a version 6 save (and on a Deep Strike's ship) and keeps
+  everything else. The new tracks count toward "every system maxed" for the Proving Action.
+- After a mission that did not cripple it: hull carries the damage taken (not the repair cap), then every
+  completed mission (space or not) patches `hullRepairPct = floor(34 * 100 / timerPct)` points and ticks `repair`
+  down by one.
+- Crippled: `hullPct` 0 (no patch that mission, so the next mission it cannot fight), `repair =
+  max(2, floor((4 * timerPct + 50) / 100))`, and, unless it was already under repair, `FLAG_LOSS[tier]` (1, 1, 2, 2, 2)
+  upgrade levels are destroyed: each pick with the mission seed's rng (`seed ^ 0x0f1a6c5d`) among tracks above 0
+  whose loss still leaves every unit and officer a berth, re-evaluated per pick (one track may lose twice).
+- Deep Strike runs the same rules on the run's ship.
+
+### Interface changes (for the Unity client)
+
+Input (engine 9): `ship = { turbo, survival, hull, tracks: { turbo, shields, pd, flight }, hullPct, repair,
+stance: 'hold'|'advance' }`, `place[i].flagship = [c, r]`, `launch = [per stage: [uid...]]`. Deploy plan:
+`plan.place[i].flagship`, `plan.stance.flagship` ('advance' or absent), `plan.launch[i]`.
+
+| Event | Field | Meaning |
+|---|---|---|
+| `stage` | `flag: { u, c, r, f, len, vlen, hp, max, stance }` | the flagship when it fights: index, bow tile, facing, tiles in play, tiles drawn, hull points left and full |
+| `stage` | `launch: { per, q: [u...] }` | squadrons launched a turn, and the hangar queue in launch order |
+| `arrive` | `from: 'hangar'` | a squadron launched from the flagship |
+| `shot` | `k & 64` | a point-defense reaction shot |
+| `crippled` | `u, c, r` | the flagship's hull is gone; the mission is lost |
+| `flee` | `s: 'e', u, c, r` | an enemy jumps to hyperspace |
+| `beat` | `k: 'crippled'` (10), `k: 'flee'` (7) | for the director |
+
+Result: `flagship: { max, start, left, crippled }` when it fought; `fledPct`; `stages[i].fled = [enemy index...]`,
+`stages[i].fledPct`. Report: `flagship: { fought, max, start, left, crippled, hullPct, repair, lost: [{ track,
+from, to }] }`, `fled: { pct, lootPct, units: [{ stage, type }] }`.
+
+Hashes: engine 9 determinism `3cfb4a06` (was `b5c4f559`), engine 9 flagship determinism `7e41d9c3`, engine 9 map
+regression `c23c380c` (was `0aab500f`), flagship regression `e36e2ae1`.
+
+### Measured (150 space-only missions a cell, half-upgraded systems, before -> after, win %)
+
+| Hull | diff 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Raider | 99 -> 100 | 99 -> 100 | 99 -> 100 | 83 -> 100 | 50 -> 89 |
+| Arquitens | 100 -> 100 | 100 -> 100 | 100 -> 100 | 95 -> 100 | 83 -> 61 |
+| Victory | 100 -> 100 | 100 -> 100 | 100 -> 100 | 82 -> 100 | 47 -> 99 |
+| Imperial | 100 -> 100 | 100 -> 100 | 100 -> 100 | 79 -> 100 | 17 -> 97 |
+| Executor | 100 -> 100 | 100 -> 100 | 100 -> 100 | 92 -> 99 | 19 -> 91 |
+
+The flagship was crippled in none of these missions (also with the new tracks at 0, and at 25% hull under
+repair). Enemy strength was deliberately not re-tuned: at today's numbers the flagship is close to invulnerable
+and lifts hard space battles a long way, and enemies flee in 1 to 95% of missions (most on the big hulls at high
+difficulty). A later balance pass should look at both. Speed is unchanged within noise (Executor 6.1 ms a battle).
+
+### Clients
+
+Web: the replay draws the flagship as a hull to scale (in-play tiles shaded, stern overhanging), with a hull bar,
+hangar launches, point-defense tracers (yellow), a crippled banner and a hyperspace streak; the planner shows it
+on each Space Battle map (click it, then a tile, to move its bow), a stance select and the launch order; infantry
+can be placed under an AT-AT. The Flagship screen shows hull %, repair state and the three new tracks; the
+after-action report shows the hull, crippling, destroyed upgrades and fled enemies with the loot cut. Unity: not
+yet updated.
