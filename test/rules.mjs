@@ -421,11 +421,26 @@ console.log('orders ok');
   // migrate: anything older is replaced by a fresh save (the ship's name kept); a current save passes through
   { const old = { v: 5, credits: 99999, materiel: 5, ship: { hull: 'victory', name: 'Old Faithful', tracks: { barracks: 1 } }, units: [{ uid: 'u1', type: 'stormtrooper', name: 'A', xp: 900, str: 10, out: [], gear: {} }], heroes: [{ uid: 'h1', id: 'vader' }], gear: [{ uid: 'g1' }], schematics: 9, rooms: { bacta_ward: 3 } };
     const m = R.migrate(old, now);
-    assert.equal(m.v, 6); assert.equal(m.ship.hull, 'raider'); assert.equal(m.ship.name, 'Old Faithful'); assert.equal(m.credits, START_CREDITS);
+    assert.equal(m.v, 7); assert.equal(m.ship.hull, 'raider'); assert.equal(m.ship.name, 'Old Faithful'); assert.equal(m.credits, START_CREDITS);
     assert.deepEqual([m.heroes.length, m.gear.length, m.schematics, Object.keys(m.rooms).length], [0, 0, 0, 0], 'nothing carried over');
     assert.ok(m.units.every(u => u.members), 'the fresh force');
     assert.equal(R.migrate({ v: 4, ship: { name: '' } }, now).ship.name, 'Raider', 'an unnamed old save still gets a ship');
     assert.equal(R.migrate(m), m, 'a current save is left alone');
+    assert.deepEqual([m.ship.hullPct, m.ship.repair, m.ship.tracks.shields, m.ship.tracks.pd, m.ship.tracks.flight], [100, 0, 0, 0, 0], 'a fresh save has the 0.12.0 flagship fields');
+  }
+  // migrate 6 -> 7 (0.12.0): a version 6 save keeps everything; only the flagship's new fields are filled in (the run's ship too)
+  { const g = at('victory', { barracks: 2, hangar: 1, turbo: 3, medbay: 1 }); g.v = 6; g.memorial.push({ kind: 'unit', name: 'Old Guard' }); g.schematics = 4; g.rooms = { bacta_ward: 2 };
+    for (const k of ['shields', 'pd', 'flight']) delete g.ship.tracks[k];
+    delete g.ship.hullPct; delete g.ship.repair;
+    g.run = { step: 2, ship: { hull: 'raider', name: 'Old Faithful', tracks: { barracks: 0, hangar: 0, bay: 1, bridge: 1, turbo: 2, medbay: 0 }, at: 5, extra: 1 }, units: [], heroes: [] };
+    const before = JSON.parse(JSON.stringify(g)), m = R.migrate(g, now);
+    assert.equal(m.v, 7);
+    assert.deepEqual([m.ship.hullPct, m.ship.repair, m.ship.tracks.shields, m.ship.tracks.pd, m.ship.tracks.flight], [100, 0, 0, 0, 0]);
+    assert.deepEqual([m.run.ship.hullPct, m.run.ship.repair, m.run.ship.tracks.flight, m.run.ship.extra], [100, 0, 0, 1]);
+    const strip = (x) => { const c = JSON.parse(JSON.stringify(x)); c.v = 6; for (const sh of [c.ship, c.run && c.run.ship]) if (sh) { delete sh.hullPct; delete sh.repair; for (const k of ['shields', 'pd', 'flight']) delete sh.tracks[k]; } return c; };
+    assert.deepEqual(strip(m), before, 'nothing else changed: units, heroes, gear, credits, board, memorial, run');
+    assert.equal(R.migrate(m), m, 'the migrated save passes through');
+    const notes = R.upkeep(m, now); assert.ok(Array.isArray(notes), 'a migrated save runs upkeep');
   }
 
   // Recruit Call-up: type, rank and XP rolls (no floor: replacements dilute), gear for the Armory, seating
@@ -636,4 +651,87 @@ console.log('orders ok');
   }
 }
 console.log('scale ok');
+
+// ---- 0.12.0: the flagship in space battles (map engine 9): hull damage, crippling, lost upgrades, repair; fleeing enemies cut the loot ----
+{
+  const { simulateMap } = await import('../js/engine/battle-map.js');
+  const { stock } = await import('./fixtures.mjs');
+  const { repairMissions, hullRepairPct, FLAG_LOSS } = await import('../js/data/hulls.js');
+  const { lootPctFor } = await import('../js/data/mapstats.js');
+  const full = (hull) => { const x = R.newGame(now, 'Flag'); x.ship.hull = hull; for (const t of TRACKS) x.ship.tracks[t.id] = trackMaxOf(hull, t.id); stock(x, { seed: 3 }); x.credits = 1e9; return x; };
+  const spaceOffer = (x, seed, diff = 5) => { for (let k = 0; k < 400; k++) { const m = genMission(seed + k, { tier: R.tier(x), heroes: false, diff, scale: R.foeScale(x.ship) }); if (m.stages.every(st => st.theater === 'space')) { x.board.offers.push({ id: 'f' + seed + k, ...m }); return 'f' + seed + k; } } return null; };
+  let when = now;
+  const refill = (x) => { when += 40 * 86400000; if (!x.units.some(u => UNIT_BY_ID[u.type].arm === 'fighter' && R.active(u, when) > 0)) stock(x, { seed: 5 }); };
+  const fly = (x, id, o = {}) => { refill(x); return R.runMission(x, { mission: id, units: R.autoPick(x, x.board.offers.find(q => q.id === id), when), solo: [], retreat: 'never', ...o }, when, { map: true }); };
+  // the input carries the flagship; the client replays it
+  { const x = full('victory'); x.ship.hullPct = 80; const id = spaceOffer(x, 11, 2), want = x.board.offers.find(q => q.id === id), units = R.autoPick(x, want, when + 40 * 86400000);
+    const m = fly(x, id, { stance: { flagship: 'advance' }, place: { 0: { flagship: [3, 4] } }, launch: { 0: units.slice().reverse().concat(['nobody']) } });
+    const sh = m.report.input.ship;
+    assert.deepEqual([sh.hull, sh.hullPct, sh.repair, sh.stance, sh.tracks.shields, sh.tracks.pd, sh.tracks.flight, sh.tracks.turbo], ['victory', 80, 0, 'advance', 3, 3, 3, 3]);
+    assert.deepEqual(m.report.input.place[0].flagship, [3, 4]); assert.deepEqual(m.report.input.launch[0], units.slice().reverse(), 'launch order: the force\'s uids only');
+    assert.equal(simulateMap(m.report.input).hash, m.report.hash, 'the client replays a mission with the flagship');
+    assert.ok(m.report.flagship.fought && m.report.flagship.max === m.battle.flagship.max);
+    if (!m.report.flagship.crippled) assert.equal(x.ship.hullPct, Math.min(100, Math.max(1, Math.floor(((Math.floor(m.battle.flagship.max * 80 / 100) - (m.battle.flagship.start - m.battle.flagship.left)) * 100) / m.battle.flagship.max)) + hullRepairPct(x.ship)), 'hull damage carries over, then the repair patches some');
+  }
+  // crippled: the mission is lost, a long repair, FLAG_LOSS levels gone (berth-safe); while under repair it is never stripped again
+  { let crip = null, x = null, tries = 0;
+    for (let seed = 100; !crip && seed < 160; seed++) {
+      x = full('imperial'); x.ship.hullPct = 2; const id = spaceOffer(x, seed * 7);
+      const before = { ...x.ship.tracks }, m = fly(x, id); tries++;
+      if (m.report.flagship.crippled) crip = { m, before };
+    }
+    assert.ok(crip, 'a flagship at 2% hull gets crippled in a hard space battle (' + tries + ' tries)');
+    const { m, before } = crip, rep = m.report.flagship;
+    assert.equal(m.report.result, 'loss', 'a crippled flagship loses the mission');
+    assert.equal(x.ship.hullPct, 0); assert.equal(x.ship.repair, repairMissions(x.ship)); assert.ok(x.ship.repair >= 2 && x.ship.repair <= 4);
+    assert.equal(rep.lost.length, FLAG_LOSS[3], 'two upgrade levels destroyed on an Imperial');
+    for (const l of rep.lost) assert.ok(l.to === l.from - 1 && before[l.track] >= l.from, 'each loss is one level of a system that had it');
+    const tot = (t) => Object.values(t).reduce((a, b) => a + b, 0);
+    assert.equal(tot(x.ship.tracks), tot(before) - rep.lost.length);
+    const c = berths(x.ship), n = R.berthsUsed(x);
+    assert.ok(n.infantry <= c.infantry && n.fighter <= c.fighter && n.armor <= c.armor && n.hero <= c.hero, 'nobody is left without a berth');
+    assert.equal(simulateMap(m.report.input).hash, m.report.hash, 'the client replays the crippling');
+    // next mission: no hull points, so the flagship stays out; the repair ticks and patches the hull
+    const id2 = spaceOffer(x, 9000, 1), r2 = fly(x, id2);
+    assert.ok(!r2.report.flagship.fought && !r2.battle.flagship && !r2.battle.events.some(e => e.t === 'stage' && e.flag), 'at 0% hull the flagship cannot fight');
+    assert.equal(x.ship.repair, repairMissions(x.ship) - 1); assert.equal(x.ship.hullPct, hullRepairPct(x.ship));
+    // under repair it fights at half attack and half hull at most; crippled again, it loses nothing more and the repair restarts
+    let again = null;
+    for (let seed = 300; !again && seed < 400; seed++) {
+      const y = JSON.parse(JSON.stringify(x)); y.ship.hullPct = 2; const id = spaceOffer(y, seed * 13), t0 = { ...y.ship.tracks }, m3 = fly(y, id);
+      if (m3.battle.flagship) assert.ok(m3.battle.flagship.start <= m3.battle.flagship.max >> 1, 'under repair: half hull at most');
+      if (m3.report.flagship.crippled) again = { y, t0, m3 };
+    }
+    assert.ok(again, 'crippled again while under repair');
+    assert.deepEqual(again.y.ship.tracks, again.t0, 'no more upgrades destroyed'); assert.deepEqual(again.m3.report.flagship.lost, []);
+    assert.equal(again.y.ship.repair, repairMissions(again.y.ship), 'the repair restarts');
+    // a mission without a space battle still ticks the repair
+    const z = JSON.parse(JSON.stringify(x)); z.ship.repair = 1; z.ship.hullPct = 10;
+    let gid = null; for (let k = 0; k < 400 && !gid; k++) { const mm = genMission(7000 + k, { tier: 3, heroes: false, diff: 1, scale: R.foeScale(z.ship) }); if (mm.stages.every(st => st.theater !== 'space' && st.theater !== 'covert')) { z.board.offers.push({ id: 'g' + k, ...mm }); gid = 'g' + k; } }
+    const r4 = fly(z, gid);
+    assert.ok(!r4.report.flagship.fought); assert.equal(z.ship.repair, 0); assert.equal(z.ship.hullPct, 10 + hullRepairPct(z.ship));
+  }
+  // only systems whose loss leaves every unit a berth: a Raider with full berths and only Barracks/Hangar/Bridge... cannot lose those
+  { const x = full('raider'); for (const t of TRACKS) x.ship.tracks[t.id] = 0; x.ship.tracks.bay = 1; x.ship.tracks.bridge = 1;
+    const used = R.berthsUsed(x), b0 = berths({ ...x.ship, tracks: { ...x.ship.tracks, bay: 0 } }), b1 = berths({ ...x.ship, tracks: { ...x.ship.tracks, bridge: 0 } });
+    let crip = null;
+    for (let seed = 500; !crip && seed < 600; seed++) { const y = JSON.parse(JSON.stringify(x)); y.ship.hullPct = 1; const id = spaceOffer(y, seed * 3), m = fly(y, id); if (m.report.flagship.crippled) crip = m; }
+    assert.ok(crip, 'a Raider gets crippled');
+    for (const l of crip.report.flagship.lost) assert.ok(!(l.track === 'bay' && b0.armor < used.armor) && !(l.track === 'bridge' && b1.hero < used.hero), 'never a berth someone sits in');
+    assert.ok(crip.report.flagship.lost.length <= FLAG_LOSS[0]);
+  }
+  // fleeing enemies: report.fled and the loot chance
+  { let seen = 0;
+    for (let seed = 1; seed < 60 && seen < 3; seed++) {
+      const x = full('victory'), id = spaceOffer(x, seed * 31, 4), m = fly(x, id);
+      if (!m.battle.fledPct) { assert.ok(!m.report.fled); continue; }
+      seen++;
+      assert.equal(m.report.fled.pct, m.battle.fledPct); assert.equal(m.report.fled.lootPct, lootPctFor(m.battle.fledPct));
+      assert.ok(m.report.fled.units.length && m.report.fled.units.every(u => m.report.input.stages[u.stage].enemies.some(e => e.type === u.type)));
+    }
+    assert.ok(seen > 0, 'some enemies flee');
+    assert.deepEqual([lootPctFor(0), lootPctFor(30), lootPctFor(90), lootPctFor(100)], [100, 70, 25, 25], 'loot chance: (100 - fled share), floored at 25%');
+  }
+  console.log('flagship ok');
+}
 console.log(bad ? `rules: ${bad} failures` : 'rules ok'); process.exit(bad ? 1 : 0);

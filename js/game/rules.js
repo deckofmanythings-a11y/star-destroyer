@@ -4,7 +4,9 @@
 //
 // save = {
 //   v, credits, materiel (spent only on flagship systems),
-//   ship: { hull, name, tracks: { barracks, hangar, bay, bridge, turbo, medbay }, at }, pastShips: [{ hull, name, from, to }],
+//   ship: { hull, name, tracks: { barracks, hangar, bay, bridge, turbo, medbay, shields, pd, flight }, at, hullPct, repair }, pastShips: [{ hull, name, from, to }],
+//                                  hullPct 0..100 = hull points left (map engine 9 space battles); repair = completed missions
+//                                  a crippled flagship still spends under repair (0 = none)
 //   needShipName,                  true after a promotion until the new flagship is named
 //   units:  [unit]                 one per berth. Which shape depends on the arm's loop level on this hull (data/units.js, isNamed):
 //     whole: { uid, type, name, xp, str, out: [ms...], gear, roster: [{ id, name }] }   str = members on the roll; out = return times of
@@ -27,7 +29,7 @@ import { createRng, randomSeed, hashString } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
 import { stageMap, mapClassFor } from '../data/maps.js';
-import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT, foeScaleAt } from '../data/mapstats.js';
+import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT, foeScaleAt, lootPctFor } from '../data/mapstats.js';
 import { aftermath } from '../engine/aftermath.js';
 import { judge, repair, gambitForMap } from './gambits.js';
 import * as OR from '../data/orders.js';
@@ -35,7 +37,7 @@ import { genMission } from './missiongen.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
 import { UNITS, UNIT_BY_ID, NAMES, BERTH_SEATS, berthSize, canCarry, isNamed, RANK_WEIGHTS, MEMBER_NAME_MAX } from '../data/units.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
-import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed, deployCap, DEPLOY_CAP, baseBerths, maxBerths } from '../data/hulls.js';
+import { HULLS, HULL_BY_ID, hullIndex, TRACKS, TRACK_BY_ID, trackCost, trackMaxOf, berths, boardSize, timerPct, allTracksMaxed, deployCap, DEPLOY_CAP, baseBerths, maxBerths, FLAG_LOSS, hullRepairPct, repairMissions } from '../data/hulls.js';
 import { THEATERS, RETREAT, VET_XP, VET_ATK, vetOf } from '../data/combat.js';
 import { ARCS, ARC_BY_ID, envOf } from '../data/missions.js';
 import { GEAR_SLOTS, RARITIES, RARITY_BY_ID, RARITY_ORDER, ITEMS, ITEM_BY_ID, AFFIXES, gearMods, itemName, itemScore } from '../data/gear.js';
@@ -149,7 +151,7 @@ function cleanName(raw, what, max) {
   if (name.length < 2 || name.length > max || !NAME_RE.test(name)) fail(`${what}: 2–${max} letters, numbers, spaces or _ . ' -`);
   return name;
 }
-const newShip = (hull, name, now) => ({ hull, name, tracks: Object.fromEntries(TRACKS.map(t => [t.id, 0])), at: now });
+const newShip = (hull, name, now) => ({ hull, name, tracks: Object.fromEntries(TRACKS.map(t => [t.id, 0])), at: now, hullPct: 100, repair: 0 });
 
 // What a unit of this size is called: a squad of soldiers; an element (2 or 3), flight, squadron (6) or wing (12)
 // of fighters; one vehicle, a lance of walkers or a section of tanks.
@@ -224,8 +226,18 @@ export function newGame(now, shipName) {
 
 // 0.9.0 (save version 6): nothing from an older save is carried over. The Captain starts again in a
 // Raider; only the flagship's name is kept (newGame needs one).
+// 0.12.0 (save version 7): a version 6 save keeps everything; the flagship (and a Deep Strike's ship) gains full hull,
+// no repair and the three new systems at level 0.
+const shipTo7 = (ship) => {
+  if (!ship || typeof ship !== 'object') return;
+  if (!ship.tracks || typeof ship.tracks !== 'object') ship.tracks = {};
+  for (const t of TRACKS) if (!Number.isInteger(ship.tracks[t.id])) ship.tracks[t.id] = 0;
+  if (!Number.isInteger(ship.hullPct)) ship.hullPct = 100;
+  if (!Number.isInteger(ship.repair)) ship.repair = 0;
+};
 export function migrate(g, now = Date.now()) {
   if (g && g.v === SAVE_VERSION) return g;
+  if (g && g.v === 6 && g.ship) { shipTo7(g.ship); if (g.run) shipTo7(g.run.ship); g.v = 7; return g; }
   try { return newGame(now, g && g.ship && g.ship.name); } catch (e) { if (e instanceof GameError) return newGame(now, 'Raider'); throw e; }
 }
 
@@ -595,20 +607,37 @@ export function runMission(g, plan, now, opts = {}) {
     }
     mapPlan = {
       mapClass: mapClassFor(tier(g)),                      // map engine 9: the size of map this flagship fights on
-      place: offer.stages.map((_, i) => { const src = plan.place && plan.place[i], o = {}; if (src && typeof src === 'object') for (const f of force) { const w = src[f.uid]; if (Array.isArray(w)) o[f.uid] = [w[0] | 0, w[1] | 0]; } return o; }),
+      place: offer.stages.map((_, i) => {
+        const src = plan.place && plan.place[i], o = {};
+        if (src && typeof src === 'object') {
+          for (const f of force) { const w = src[f.uid]; if (Array.isArray(w)) o[f.uid] = [w[0] | 0, w[1] | 0]; }
+          if (Array.isArray(src.flagship)) o.flagship = [src.flagship[0] | 0, src.flagship[1] | 0];   // its bow tile (map engine 9)
+        }
+        return o;
+      }),
+      // Map engine 9: the order squadrons leave the flagship's hangar in each space stage (uids of the force; the rest follow).
+      launch: offer.stages.map((_, i) => { const src = plan.launch && plan.launch[i]; return Array.isArray(src) ? uniqIds(src).filter(uid => force.some(f => f.uid === uid)) : []; }),
       foePct: offer.stages.map(s => Math.floor((foePct(tier(g), s.theater, offer.diff) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000)),
       airRow: offer.stages.map((_, i) => { const r = plan.airRow && plan.airRow[i]; return Number.isInteger(r) ? r : -1; }),
     };
   }
+  const ship = { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) };
+  if (useMap) {
+    // Map engine 9: the flagship fights the space battles (docs/MAP-COMBAT.md section 11).
+    const tr = g.ship.tracks, stance = plan.stance && plan.stance.flagship === 'advance' ? 'advance' : 'hold';
+    Object.assign(ship, { hull: g.ship.hull, tracks: { turbo: tr.turbo | 0, shields: tr.shields | 0, pd: tr.pd | 0, flight: tr.flight | 0 }, hullPct: Number.isInteger(g.ship.hullPct) ? g.ship.hullPct : 100, repair: g.ship.repair | 0, stance });
+  }
   const input = {
     ...mapPlan,
-    engineVersion: useMap ? MAP_ENGINE_VERSION : ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: useMap ? offer.stages.map((s, i) => ({ ...s, enemies: mapEnemies(s.enemies, tier(g), s.theater), map: stageMap(offer.id, i, s.theater, mapPlan.mapClass) })) : offer.stages, force, ship: { turbo: g.ship.tracks.turbo + RN.roomBonus(g, 'ion_battery') + (sup.turbo || 0), survival: (isRun ? -RN.RUN_DEATH_ADD : RN.roomBonus(g, 'bacta_ward')) + (sup.survival || 0) }, retreat, orders,
+    engineVersion: useMap ? MAP_ENGINE_VERSION : ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: useMap ? offer.stages.map((s, i) => ({ ...s, enemies: mapEnemies(s.enemies, tier(g), s.theater), map: stageMap(offer.id, i, s.theater, mapPlan.mapClass) })) : offer.stages, force, ship, retreat, orders,
     mission: { id: offer.id, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, tpl: offer.tpl, kind: offer.kind || null },
   };
   g.credits -= supCost;                                    // support is paid for at launch, win or lose
   const battle = useMap ? simulateMap(input) : simulate(input);
   const after = aftermath(input, battle);
   const won = battle.result === 'win';
+  // Map engine 9: enemies that jumped to hyperspace take their loot with them. Every loot chance below keeps lootPct %.
+  const lootPct = lootPctFor(battle.fledPct | 0), lootChance = (p) => (lootPct >= 100 ? p : Math.floor((p * lootPct) / 100));
   const pct = timerPct(g.ship);
   const xp = Math.floor(((won ? offer.xp : Math.floor(offer.xp / 3)) * (100 + RN.roomBonus(g, 'sim_deck'))) / 100);
   const backAt = (arm) => (isRun ? now + RN.RUN_RECOVER_STEPS[tier(g)] : now + Math.floor((E.RECOVER_MS[arm] * pct) / 100));
@@ -622,7 +651,7 @@ export function runMission(g, plan, now, opts = {}) {
   // Gear goes down with whoever carried it. On a won mission some of it is recovered from the field.
   const loseKit = (owner) => {
     for (const it of kitOf(owner)) {
-      if (won && lootRng.roll(E.SALVAGE_PCT + RN.roomBonus(g, 'salvage_bay'))) { g.gear.push(it); report.salvaged.push({ item: it, from: ownerName(owner) }); }
+      if (won && lootRng.roll(lootChance(E.SALVAGE_PCT + RN.roomBonus(g, 'salvage_bay')))) { g.gear.push(it); report.salvaged.push({ item: it, from: ownerName(owner) }); }
       else report.gearLost.push({ item: it, from: ownerName(owner) });
     }
     owner.gear = {};
@@ -685,6 +714,8 @@ export function runMission(g, plan, now, opts = {}) {
   }
   g.stats.membersLost += dead;
   g.stats.missions++;
+  if (useMap) report.flagship = flagshipAfter(g, input, battle);
+  if (battle.fledPct) report.fled = { pct: battle.fledPct, lootPct, units: battle.stages.flatMap((s, i) => (s.fled || []).map(idx => ({ stage: i, type: input.stages[i].enemies[idx].type }))) };
   g.stats[won ? 'wins' : battle.result === 'withdrawn' ? 'withdrawn' : 'losses']++;
 
   if (!fromCards) g.board.offers = g.board.offers.filter(o => o !== offer);      // a board mission is gone once attempted
@@ -706,11 +737,11 @@ export function runMission(g, plan, now, opts = {}) {
     const arms = [...new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)))];
     const last = offer.kind === 'arc' && offer.step + 1 >= ARC_BY_ID[offer.arc].chapters.length;
     const floor = last ? 'relic' : offer.kind === 'arc' || offer.kind === 'proving' ? 'prototype' : offer.kind === 'special' ? 'milspec' : null;
-    if (floor || rng.roll(E.GEAR_DROP_PCT[offer.diff])) {
+    if (floor ? lootPct >= 100 || rng.roll(lootPct) : rng.roll(lootChance(E.GEAR_DROP_PCT[offer.diff]))) {
       const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: floor || 'standard', boost: E.GEAR_BOOST_PCT[offer.diff] });
       g.gear.push(it); report.gear.push(it);
     }
-    if (last && rng.roll(RN.ARTIFACT_ARC_PCT)) { const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], rarity: 'artifact' }); g.gear.push(it); report.gear.push(it); }
+    if (last && rng.roll(lootChance(RN.ARTIFACT_ARC_PCT))) { const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], rarity: 'artifact' }); g.gear.push(it); report.gear.push(it); }
     if (offer.kind === 'arc') {
       const arc = ARC_BY_ID[offer.arc];
       if (offer.step + 1 < arc.chapters.length) { const c = arcCard(g, arc.id, offer.step + 1); report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: arc.name }); }
@@ -731,6 +762,46 @@ export function runMission(g, plan, now, opts = {}) {
   g.log.unshift({ at: now, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, result: battle.result, credits: report.credits, dead, kind: offer.kind || null });
   if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
   return { input, battle, after, report };
+}
+
+// ---------- The flagship after a mission (map engine 9, docs/MAP-COMBAT.md section 11) ----------
+// Hull damage carries over as hullPct (the cap on hull points while under repair is not damage). A crippled flagship
+// goes under repair for repairMissions completed missions and, unless it already was, loses FLAG_LOSS upgrade levels,
+// picked with the mission's seeded rng among the systems above level 0 whose loss leaves every unit and officer a
+// berth. Any other completed mission ticks the repair down and patches hullRepairPct points of hull.
+// -> { fought, max, start, left, crippled, hullPct, repair, lost: [{ track, from, to }] } for the report.
+function flagshipAfter(g, input, battle) {
+  const ship = g.ship, fs = battle.flagship, out = { fought: !!fs, max: 0, start: 0, left: 0, crippled: false, hullPct: 0, repair: 0, lost: [] };
+  if (!Number.isInteger(ship.hullPct)) ship.hullPct = 100;
+  if (!Number.isInteger(ship.repair)) ship.repair = 0;
+  if (fs) {
+    Object.assign(out, { max: fs.max, start: fs.start, left: fs.left, crippled: !!fs.crippled });
+    const base = Math.floor((fs.max * ship.hullPct) / 100), hp = base - Math.max(0, fs.start - fs.left);
+    ship.hullPct = fs.crippled ? 0 : Math.max(1, Math.min(100, Math.floor((hp * 100) / fs.max)));
+  }
+  if (out.crippled) {
+    const was = ship.repair;
+    ship.repair = repairMissions(ship);
+    if (!was) {
+      const rng = createRng((input.seed ^ 0x0f1a6c5d) >>> 0);
+      for (let n = 0; n < (FLAG_LOSS[tier(g)] || 1); n++) {
+        const used = berthsUsed(g);
+        const fine = TRACKS.filter(t => (ship.tracks[t.id] | 0) > 0).filter(t => {
+          const b = berths({ ...ship, tracks: { ...ship.tracks, [t.id]: ship.tracks[t.id] - 1 } });
+          return b.infantry >= used.infantry && b.fighter >= used.fighter && b.armor >= used.armor && b.hero >= used.hero;
+        });
+        if (!fine.length) break;
+        const t = fine[rng.int(fine.length)], from = ship.tracks[t.id];
+        ship.tracks[t.id] = from - 1;
+        out.lost.push({ track: t.id, from, to: from - 1 });
+      }
+    }
+  } else {
+    if (ship.repair > 0) ship.repair--;
+    ship.hullPct = Math.min(100, ship.hullPct + hullRepairPct(ship));
+  }
+  out.hullPct = ship.hullPct; out.repair = ship.repair;
+  return out;
 }
 
 // ---------- Promotion: what you have merges into the new hull's formations (docs/SCALE-PLAN.md section 6) ----------

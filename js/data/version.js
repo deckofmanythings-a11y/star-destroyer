@@ -7,7 +7,9 @@
 // without a faction cannot draw or replay its missions, so publish the client BEFORE deploying fleet-api when adding one.
 export const ENGINE_VERSION = 6;
 export const COMPAT_VERSIONS = [6];
-export const SAVE_VERSION = 6;
+// 7 (0.12.0): the flagship fights in space battles: ship.hullPct, ship.repair and three new upgrade tracks (shields,
+// pd, flight). A version 6 save is migrated (rules.js migrate) with nothing lost; anything older starts again.
+export const SAVE_VERSION = 7;
 // Map combat (docs/MAP-COMBAT.md). false: missions are fought on the lane engine, and the map engine runs only in the
 // offline dev build with ?map=1. true: every mission and Deep Strike run is fought on the map engine. One switch for
 // the server and the client; missions already fought keep replaying on the engine that fought them.
