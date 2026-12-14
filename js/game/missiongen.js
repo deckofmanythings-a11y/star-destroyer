@@ -5,7 +5,8 @@ import { createRng } from '../engine/rng.js';
 import { ENEMIES } from '../data/enemies.js';
 import { TEMPLATES, TEMPLATE_BY_ID, PLANETS, envOf } from '../data/missions.js';
 import { rollGambit } from './gambits.js';
-import { TIER_BUDGET, TIER_PAY, TIER_SPACE_PCT, DIFF_PCT, DIFF_WEIGHTS, REWARD_PCT, XP_PCT, COVERT_BUDGET_PCT, MAX_ENEMY_UNITS } from '../data/economy.js';
+import { TIER_BUDGET, TIER_PAY, TIER_SPACE_PCT, DIFF_PCT, DIFF_WEIGHTS, REWARD_PCT, XP_PCT, COVERT_BUDGET_PCT, MAX_ENEMY_UNITS, materielFor } from '../data/economy.js';
+import { ATTACK_CAPITAL_PCT, ATTACK_POOLS, ATTACK_RAID_LEAD, ATTACK_BUDGET_PCT, ATTACK_REWARD_PCT } from '../data/attack.js';
 
 // Infantry fights every ground-type stage of a mission, so each one is smaller when there are several.
 const SHARED_PCT = [100, 100, 66, 52, 44];
@@ -18,11 +19,13 @@ function weighted(rng, rows, weightOf) {
   return rows[rows.length - 1];
 }
 
-function fillStage(rng, faction, theater, budget, diff) {
-  const pool = ENEMIES.filter(e => e.faction === faction && e.theaters.includes(theater));
+// pool: the enemy types to draw from (default: the faction's for the theater); first: one type picked first if affordable.
+function fillStage(rng, faction, theater, budget, diff, only = null, first = null) {
+  const pool = only ? ENEMIES.filter(e => only.includes(e.id)) : ENEMIES.filter(e => e.faction === faction && e.theaters.includes(theater));
   const cheapest = Math.min(...pool.map(e => e.pts));
   const picks = [];
   let left = budget;
+  if (first) { const e = ENEMIES.find(x => x.id === first); if (e && e.pts <= left) { picks.push({ type: e.id, vet: 0, pts: e.pts }); left -= e.pts; } }
   while (picks.length < MAX_ENEMY_UNITS) {
     let can = pool.filter(e => e.pts <= left);
     if (!can.length) { if (!picks.length) { const e = pool.find(x => x.pts === cheapest); picks.push({ type: e.id, vet: 0, pts: e.pts }); left -= e.pts; } break; }
@@ -71,4 +74,36 @@ export function genMission(seed, o) {
   if (o.scale) m.scale = { ...o.scale };
   if (o.gambit) { const gb = rollGambit(rng, m, { heroes: o.heroes, armor: tier >= 1 }); if (gb) m.gambit = gb; }   // rolled last: the mission itself is the same with or without
   return m;
+}
+
+// An attack on the flagship (docs/MAP-COMBAT.md section 13): its enemies, threat, reward and XP, from a seed.
+// genAttack(seed, { tier, kind: 'assault'|'boarding'|'raid', faction: 'rebels'|'pirates', diff })
+//   -> { stages: [{ theater: 'space', enemies: [{ type, vet, hangar? }] }?, { theater: 'aboard', enemies }?], threat, materiel, xp }
+// Space: capital ships first (at least one) up to ATTACK_CAPITAL_PCT % of the budget, then fighters with the rest; the
+// second half of the fighters (the larger half when odd stays on the map) is marked hangar: they launch from the
+// capital ships during the battle. Aboard: the boarding party or the raiders, from data/attack.js ATTACK_POOLS.
+export function genAttack(seed, o) {
+  const rng = createRng(seed);
+  const tier = Math.max(0, Math.min(TIER_BUDGET.length - 1, o.tier | 0)), diff = o.diff || 3, base = Math.floor((TIER_BUDGET[tier] * DIFF_PCT[diff]) / 100);
+  const stages = [];
+  let spent = 0;
+  if (o.kind === 'assault' || o.kind === 'boarding') {
+    const budget = Math.floor((Math.floor((base * TIER_SPACE_PCT[tier]) / 100) * ATTACK_BUDGET_PCT.space) / 100);
+    const space = ENEMIES.filter(e => e.faction === o.faction && e.theaters.includes('space'));
+    const caps = space.filter(e => e.arm === 'capital'), ftrs = space.filter(e => e.arm === 'fighter');
+    const capBudget = Math.max(Math.min(...caps.map(e => e.pts)), Math.floor((budget * ATTACK_CAPITAL_PCT) / 100));
+    const a = fillStage(rng, o.faction, 'space', capBudget, diff, caps.map(e => e.id));
+    const b = fillStage(rng, o.faction, 'space', Math.max(Math.min(...ftrs.map(e => e.pts)), budget - a.spent), diff, ftrs.map(e => e.id));
+    const keep = Math.ceil(b.enemies.length / 2);
+    stages.push({ theater: 'space', enemies: [...a.enemies, ...b.enemies.map((e, k) => (k < keep ? e : { ...e, hangar: true }))] });
+    spent += a.spent + b.spent;
+  }
+  if (o.kind === 'boarding' || o.kind === 'raid') {
+    const pool = ATTACK_POOLS[o.faction][o.kind], budget = Math.floor((base * ATTACK_BUDGET_PCT[o.kind]) / 100);
+    const s = fillStage(rng, o.faction, 'aboard', budget, diff, pool, o.kind === 'raid' ? ATTACK_RAID_LEAD[o.faction] : null);
+    stages.push({ theater: 'aboard', enemies: s.enemies });
+    spent += s.spent;
+  }
+  const pay = Math.floor((spent * TIER_PAY[tier]) / TIER_BUDGET[tier]);
+  return { stages, threat: spent, materiel: Math.max(10, materielFor(Math.floor((Math.floor((pay * REWARD_PCT[diff]) / 100) * ATTACK_REWARD_PCT) / 100))), xp: Math.max(5, Math.floor((pay * XP_PCT) / 100)) };
 }

@@ -164,6 +164,10 @@ export const FLEE_PCT = 35;
 export const LOOT_FLOOR_PCT = 25;
 // The % of normal every loot chance of a won mission keeps when fledPct % of the enemy's threat points jumped out.
 export const lootPctFor = (fledPct) => Math.max(LOOT_FLOOR_PCT, 100 - Math.max(0, fledPct | 0));
+// Map engine 9, the fight aboard the flagship (docs/MAP-COMBAT.md section 13, stage.defend on a capture stage): the turn
+// limit by map class. The attackers must hold the objective HOLD_TURNS turns running before it; at the limit the
+// defenders have won.
+export const DEFEND_TURNS = [12, 12, 14];
 // Tiles long a ship of this many meters LOOKS on a map of class cls, unclamped (clients draw the stern overhanging).
 export const visualLen = (meters, cls) => { const k = MAP_CLASS[cls]; return !k || !k.mpt || !(meters > 0) ? 1 : Math.max(1, Math.floor((meters + (k.mpt >> 1)) / k.mpt)); };
 

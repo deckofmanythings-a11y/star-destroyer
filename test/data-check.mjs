@@ -11,7 +11,7 @@ const ints = (o, keys, who) => keys.forEach(k => ok(Number.isInteger(o[k]), `${w
 for (const u of [...UNITS, ...ENEMIES]) { ints(u, ['size', 'slack', 'mhp', 'atk', 'armor', 'spd'], u.id); ok(u.size - u.slack >= 1, u.id + ' slack'); }
 for (const u of UNITS) { ok(['infantry', 'fighter', 'armor'].includes(u.arm), u.id + ' arm'); ok(u.tier < HULLS.length, u.id + ' tier'); ok(u.cost > 0, u.id + ' cost'); }
 for (const e of ENEMIES) { ok(FACTIONS[e.faction], e.id + ' faction'); ok(e.pts > 0, e.id + ' pts'); e.theaters.forEach(t => ok(THEATERS[t], e.id + ' theater ' + t)); }
-for (const f of Object.keys(FACTIONS)) for (const t of Object.keys(THEATERS)) ok(ENEMIES.some(e => e.faction === f && e.theaters.includes(t)), `${f} has enemies for ${t}`);
+for (const f of Object.keys(FACTIONS)) for (const t of Object.keys(THEATERS)) if (t !== 'aboard') ok(ENEMIES.some(e => e.faction === f && e.theaters.includes(t)), `${f} has enemies for ${t}`);
 import { MAP_STATS } from '../js/data/mapstats.js';
 ok(new Set(ENEMIES.map(e => e.id)).size === ENEMIES.length, 'enemy ids unique');
 for (const e of ENEMIES) { ok(MAP_STATS[e.id], e.id + ' has map stats'); ok(['infantry', 'fighter', 'armor', 'capital', 'structure'].includes(e.arm), e.id + ' arm'); ok(e.short && e.short.length <= 5, e.id + ' short'); Object.keys(e.vs || {}).forEach(a => ok(['infantry', 'fighter', 'armor', 'hero', 'capital'].includes(a), `${e.id} vs ${a} is an arm the Captain fields (capital: the flagship, map engine 9)`)); ok(!e.hyper || e.arm === 'capital' || e.arm === 'fighter', e.id + ' only ships jump to hyperspace'); }
@@ -78,5 +78,13 @@ for (const m of MAPS) {
     ok(Array.isArray(m.flagship) && m.flagship[0] >= 0 && m.flagship[1] < h && m.flagship[0] < m.flagship[1], tag + ' has flagship rows');
     if (m.cls) for (let r = m.flagship[0]; r <= m.flagship[1]; r++) ok(rows[r][0] === '.' && rows[r][1] === '.', `${tag} keeps the flagship's columns clear (row ${r})`);
   }
+  // Interior maps of the flagship (section 13): the objective deep in the ship, inside the Captain's deploy columns; a goal.
+  if (m.theater === 'aboard') {
+    const oc = rows.map(r => r.indexOf('O')).find(c => c >= 0);
+    ok(m.cls > 0 && oc >= 0 && oc < D, `${tag}: the objective lies in the Captain's deploy columns (column ${oc})`);
+    ok(['bridge', 'prisoner', 'prototype', 'reactor', 'intel'].includes(m.goal), `${tag} has a goal`);
+    ok(rows.some(r => r[0] !== '#') && rows.some(r => r[w - 1] !== '#'), `${tag} has doors on the left edge and a way in on the right`);
+  }
 }
+for (const cls of [1, 2]) for (const goal of ['bridge', 'prisoner', 'prototype', 'reactor', 'intel']) ok((MAPS_BY_CLASS[cls].aboard || []).some(m => m.goal === goal), `class ${cls} has an interior map for ${goal}`);
 console.log(bad ? `data-check: ${bad} failures` : 'data-check ok'); process.exit(bad ? 1 : 0);

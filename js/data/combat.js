@@ -8,6 +8,9 @@ export const THEATERS = {
   ground:    { id: 'ground',    name: 'Ground Assault', arms: ['armor', 'infantry', 'hero'], width: 5 },
   objective: { id: 'objective', name: 'Objective',      arms: ['infantry', 'hero'],          width: 3 },
   covert:    { id: 'covert',    name: 'Covert Action',  arms: ['hero'],                      width: 2 },
+  // Map engine 9 (0.12.0, docs/MAP-COMBAT.md section 13): the fight inside the Captain's own flagship when she is
+  // boarded or infiltrated. Never dealt as a mission; only an attack on the flagship (rules.js) fights here.
+  aboard:    { id: 'aboard',    name: 'Aboard the Flagship', arms: ['infantry', 'hero'],     width: 3 },
 };
 export const ARMS = { infantry: 'Infantry', fighter: 'Starfighters', armor: 'Armor', hero: 'Heroes' };
 
