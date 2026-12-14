@@ -24,16 +24,18 @@
 //   run: null | { ...a small save of its own: ship, units, heroes, gear, board.offers (the missions to choose from), credits (won so far) ...,
 //                 from (index into pastShips), step, length, wins, phase: 'mission' | 'spoils', spoils: [option] }
 //   lastRun: the report of the last finished run; schematics; rooms: { [roomId]: level }; pastShips[i].sortieAt = when it last went out
+//   attack: null | a pending attack on the flagship, attackLast, intelLeak (section 13, below defendAttack)
 // }
 import { createRng, randomSeed, hashString } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
-import { stageMap, mapClassFor } from '../data/maps.js';
+import { stageMap, mapClassFor, aboardMap } from '../data/maps.js';
 import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT, foeScaleAt, lootPctFor } from '../data/mapstats.js';
 import { aftermath } from '../engine/aftermath.js';
 import { judge, repair, gambitForMap } from './gambits.js';
 import * as OR from '../data/orders.js';
-import { genMission } from './missiongen.js';
+import { genMission, genAttack } from './missiongen.js';
+import * as AT from '../data/attack.js';
 import { ENGINE_VERSION, SAVE_VERSION } from '../data/version.js';
 import { UNITS, UNIT_BY_ID, NAMES, BERTH_SEATS, berthSize, canCarry, isNamed, RANK_WEIGHTS, MEMBER_NAME_MAX } from '../data/units.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
@@ -217,7 +219,7 @@ export function newGame(now, shipName) {
     v: SAVE_VERSION, credits: E.START_CREDITS, materiel: E.START_MATERIEL, ship: newShip('raider', cleanName(shipName, 'Ship name', 28), now), pastShips: [], needShipName: false,
     units: [], heroes: [], gear: [], run: null, lastRun: null, schematics: 0, rooms: {}, nextId: 1, board: { until: 0, offers: [] }, cards: [], arcs: {}, log: [], memorial: [],
     stats: { missions: 0, wins: 0, losses: 0, withdrawn: 0, membersLost: 0, unitsLost: 0, heroesLost: 0, earned: 0 },
-    tags: { seed: randomSeed(), n: {} }, recruit: null, taskForces: [],
+    tags: { seed: randomSeed(), n: {} }, recruit: null, taskForces: [], attack: null, attackLast: 0, intelLeak: 0,
   };
   for (const s of E.START_FORCE) addUnit(g, s.type, { n: s.n, ranks: s.ranks || [] });
   dealBoard(g, now);
@@ -227,7 +229,7 @@ export function newGame(now, shipName) {
 // 0.9.0 (save version 6): nothing from an older save is carried over. The Captain starts again in a
 // Raider; only the flagship's name is kept (newGame needs one).
 // 0.12.0 (save version 7): a version 6 save keeps everything; the flagship (and a Deep Strike's ship) gains full hull,
-// no repair and the three new systems at level 0.
+// no repair and the three new systems at level 0; no attack pending (attack null, attackLast 0, intelLeak 0, section 13).
 const shipTo7 = (ship) => {
   if (!ship || typeof ship !== 'object') return;
   if (!ship.tracks || typeof ship.tracks !== 'object') ship.tracks = {};
@@ -237,14 +239,16 @@ const shipTo7 = (ship) => {
 };
 export function migrate(g, now = Date.now()) {
   if (g && g.v === SAVE_VERSION) return g;
-  if (g && g.v === 6 && g.ship) { shipTo7(g.ship); if (g.run) shipTo7(g.run.ship); g.v = 7; return g; }
+  if (g && g.v === 6 && g.ship) { shipTo7(g.ship); if (g.run) shipTo7(g.run.ship); g.attack = null; g.attackLast = 0; g.intelLeak = 0; g.v = 7; return g; }
   try { return newGame(now, g && g.ship && g.ship.name); } catch (e) { if (e instanceof GameError) return newGame(now, 'Raider'); throw e; }
 }
 
 // Runs on every load: timers, the board, the Proving mission, and a safety net.
 export function upkeep(g, now) {
   const notes = [];
-  for (const u of g.units) if (u.out) u.out = u.out.filter(t => t > now);
+  // Section 13: while the flagship is under attack nothing heals: recovery timers stay as they were when the mission ended.
+  const frozen = !!g.attack;
+  if (!frozen) for (const u of g.units) if (u.out) u.out = u.out.filter(t => t > now);
   for (const t of g.taskForces) t.units = t.units.filter(uid => unitById(g, uid));     // the lost and the merged drop out
   if (now >= g.board.until) { dealBoard(g, now); }
   if (!g.needShipName && allTracksMaxed(g.ship) && nextHull(g) && !g.cards.some(c => c.kind === 'proving')) {
@@ -256,7 +260,7 @@ export function upkeep(g, now) {
     }), { kind: 'proving' });
     notes.push(`Every system aboard is at its limit. A Proving Action for a ${next.name} is in your orders.`);
   }
-  if (!g.units.length && g.credits < E.RESCUE_BELOW && freeBerth(g, 'infantry')) {
+  if (!frozen && !g.units.length && g.credits < E.RESCUE_BELOW && freeBerth(g, 'infantry')) {
     const u = addUnit(g, 'stormtrooper', { n: 1 });
     notes.push(`Sector Command has sent a replacement: ${u.members ? u.members[0].id : u.roster[0].id} reports aboard, the first of ${u.name}.`);
   }
@@ -268,6 +272,7 @@ function pay(g, cost) { if (g.credits < cost) fail(`Not enough credits (need ${c
 
 // Whole-unit arms only: at the named level new people come one at a time, by requisition.
 export function recruit(g, type) {
+  notUnderAttack(g);
   const def = UNIT_BY_ID[type];
   if (!def || !def.buy) fail('That unit cannot be recruited directly.');
   if (isNamed(g.ship.hull, def.arm)) fail(`On a ${HULL_BY_ID[g.ship.hull].short} new ${ARM_WORD[def.arm]} come one at a time, by requisition.`);
@@ -279,6 +284,7 @@ export function recruit(g, type) {
 const ARM_WORD = { infantry: 'soldiers', fighter: 'pilots', armor: 'vehicle crews' };
 
 export function reinforce(g, uid, now) {
+  notUnderAttack(g);
   const u = unitById(g, uid); if (!u) fail('No such unit.');
   if (u.members) fail('An empty seat in a named unit is filled only by requisition.');
   const size = sizeOf(g, u), missing = size - u.str;
@@ -292,6 +298,7 @@ export function reinforce(g, uid, now) {
 
 // The whole unit. A named unit's members go for nothing.
 export function dismiss(g, uid) {
+  notUnderAttack(g);
   const u = unitById(g, uid); if (!u) fail('No such unit.');
   g.credits += dismissRefund(u);
   removeUnit(g, u);                                        // a dismissed unit hands its kit back
@@ -300,6 +307,7 @@ export function dismiss(g, uid) {
 
 // One named member, to free the seat. No refund; the last one out takes the unit (and its berth) with them.
 export function dismissMember(g, uid, memberId) {
+  notUnderAttack(g);
   const u = unitById(g, uid); if (!u) fail('No such unit.');
   if (!u.members) fail('Only a named unit has members to dismiss one at a time.');
   const i = u.members.findIndex(m => m.id === memberId); if (i < 0) fail('No such member in that unit.');
@@ -309,6 +317,7 @@ export function dismissMember(g, uid, memberId) {
 }
 
 export function rename(g, uid, name) {
+  notUnderAttack(g);
   const u = unitById(g, uid); if (!u) fail('No such unit.');
   u.name = cleanName(name, 'Unit name', 28);
   return {};
@@ -316,6 +325,7 @@ export function rename(g, uid, name) {
 
 // Name a member (or a name on a whole unit's roster). The designation stays; an empty name clears it.
 export function renameMember(g, uid, memberId, name) {
+  notUnderAttack(g);
   const u = unitById(g, uid); if (!u) fail('No such unit.');
   const m = memberOf(u, memberId); if (!m) fail('No such member in that unit.');
   m.name = String(name || '').trim() ? cleanName(name, 'Name', MEMBER_NAME_MAX) : null;
@@ -324,6 +334,7 @@ export function renameMember(g, uid, memberId, name) {
 
 // Put a hero in command of a unit (unitUid = null: relieve them, they operate alone).
 export function assignHero(g, heroUid, unitUid) {
+  notUnderAttack(g);
   const h = heroByUid(g, heroUid); if (!h) fail('No such officer.');
   if (!unitUid) { h.unit = null; return {}; }
   const u = unitById(g, unitUid); if (!u) fail('No such unit.');
@@ -353,6 +364,7 @@ export function rollItem(g, rng, o) {
 
 // Issue an item from the Armory to a unit or hero. Whatever was in that slot goes back to the Armory.
 export function equip(g, itemUid, ownerUid) {
+  notUnderAttack(g);
   const i = g.gear.findIndex(x => x.uid === itemUid); if (i < 0) fail('That item is not in the Armory.');
   const owner = ownerByUid(g, ownerUid); if (!owner) fail('No such unit or officer.');
   const item = g.gear[i], base = ITEM_BY_ID[item.base];
@@ -364,6 +376,7 @@ export function equip(g, itemUid, ownerUid) {
 }
 
 export function unequip(g, ownerUid, slot) {
+  notUnderAttack(g);
   const owner = ownerByUid(g, ownerUid); if (!owner) fail('No such unit or officer.');
   if (!GEAR_SLOTS.includes(slot) || !owner.gear[slot]) fail('Nothing is issued in that slot.');
   g.gear.push(owner.gear[slot]);
@@ -373,6 +386,7 @@ export function unequip(g, ownerUid, slot) {
 
 // Fill each slot with the best item in the Armory if it beats what is issued. Environment kits are left to you.
 export function autoEquip(g, ownerUid) {
+  notUnderAttack(g);
   const owner = ownerByUid(g, ownerUid); if (!owner) fail('No such unit or officer.');
   let changed = 0;
   for (const slot of GEAR_SLOTS) {
@@ -390,6 +404,7 @@ export function autoEquip(g, ownerUid) {
 }
 
 export function scrap(g, itemUids) {
+  notUnderAttack(g);
   const ids = new Set(uniqIds(itemUids));
   let credits = 0, n = 0;
   g.gear = g.gear.filter(it => { if (!ids.has(it.uid)) return true; credits += RARITY_BY_ID[it.rarity].scrap; n++; return false; });
@@ -400,6 +415,7 @@ export function scrap(g, itemUids) {
 
 // ---------- Flagship ----------
 export function upgrade(g, trackId) {
+  notUnderAttack(g);
   if (g.needShipName) fail('Name your new flagship first.');
   const t = TRACK_BY_ID[trackId]; if (!t) fail('No such system.');
   const lvl = g.ship.tracks[t.id];
@@ -414,6 +430,7 @@ export function upgrade(g, trackId) {
 }
 
 export function nameShip(g, name) {
+  notUnderAttack(g);
   if (!g.needShipName) fail('Your flagship already has a name.');
   const n = cleanName(name, 'Ship name', 28);
   if (g.pastShips.some(s => s.name.toLowerCase() === n.toLowerCase())) fail('You have already commanded a ship of that name. Each one gets its own.');
@@ -423,6 +440,7 @@ export function nameShip(g, name) {
 
 // ---------- Mission board ----------
 export function newOrders(g, now) {
+  notUnderAttack(g);
   pay(g, E.NEW_ORDERS_COST[tier(g)]);
   dealBoard(g, now);
   return {};
@@ -455,6 +473,7 @@ function weighted(rng, rows) {
 // it fits the type that is rolled; otherwise, with more than one place to go, the recruit waits in
 // save.recruit until seatRecruit.
 export function openPack(g, packId, seat = null) {
+  notUnderAttack(g);
   const p = E.PACK_BY_ID[packId]; if (!p) fail('No such requisition.');
   if (!packsFor(g).includes(p)) fail(`${p.name} is not issued to a ${HULL_BY_ID[g.ship.hull].short}.`);
   const rng = createRng(randomSeed());
@@ -520,6 +539,7 @@ function seatMember(g, type, member, at) {
 
 // Seat the waiting recruit: seat = a unit uid or 'new' (one of seatsFor), or 'none' to send them home.
 export function seatRecruit(g, seat) {
+  notUnderAttack(g);
   const r = g.recruit; if (!r) fail('No recruit is waiting for a seat.');
   if (seat === 'none') { g.recruit = null; return { discharged: r.member.id }; }
   const seats = seatsFor(g, r.type), at = String(seat || '');
@@ -537,6 +557,7 @@ const uniqIds = (a) => [...new Set((Array.isArray(a) ? a : []).slice(0, 80).map(
 export const SIM = { map: false };
 export function runMission(g, plan, now, opts = {}) {
   const isRun = !!opts.run;
+  notUnderAttack(g);
   if (g.needShipName) fail('Name your new flagship first.');
   if (g.recruit) fail('Seat your new recruit first.');
   const id = String(plan.mission || '');
@@ -590,6 +611,9 @@ export function runMission(g, plan, now, opts = {}) {
     force.push({ uid: h.uid, solo: h.id, name: def.name, alive: 1, vet: vetOf(h.xp), gear: kitOf(h), from: fromOf(h.uid, 'hero') });
   }
   if (!force.length) fail('Commit at least one unit.');
+  // Who went (units, officers alone, and the officers leading units that went): if the flagship is attacked straight after
+  // the mission (section 13), they come back aboard late.
+  const went = [...force.map(f => f.uid), ...force.filter(f => f.hero).map(f => leaderOf(g, f.uid)).filter(Boolean).map(h => h.uid)];
   const sent = new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)));
   offer.stages.forEach((s, i) => {
     const th = THEATERS[s.theater];
@@ -600,6 +624,7 @@ export function runMission(g, plan, now, opts = {}) {
   });
 
   let mapPlan = {};
+  const leak = useMap && !isRun && (g.intelLeak | 0) > 0 ? AT.INTEL_PCT : 0;
   if (useMap) {
     for (const f of force) {
       const s = plan.stance && plan.stance[f.uid]; if (STANCE_BY_ID[s]) f.stance = s;
@@ -617,7 +642,8 @@ export function runMission(g, plan, now, opts = {}) {
       }),
       // Map engine 9: the order squadrons leave the flagship's hangar in each space stage (uids of the force; the rest follow).
       launch: offer.stages.map((_, i) => { const src = plan.launch && plan.launch[i]; return Array.isArray(src) ? uniqIds(src).filter(uid => force.some(f => f.uid === uid)) : []; }),
-      foePct: offer.stages.map(s => Math.floor((foePct(tier(g), s.theater, offer.diff, offer.tpl, offer.faction) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000)),
+      // Section 13: after a lost intel raid the enemy knows the Captain's codes: AT.INTEL_PCT % stronger for a few missions.
+      foePct: offer.stages.map(s => Math.floor((Math.floor((foePct(tier(g), s.theater, offer.diff, offer.tpl, offer.faction) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000) * (100 + leak)) / 100)),
       airRow: offer.stages.map((_, i) => { const r = plan.airRow && plan.airRow[i]; return Number.isInteger(r) ? r : -1; }),
     };
   }
@@ -647,6 +673,75 @@ export function runMission(g, plan, now, opts = {}) {
     report.gambit = { name: offer.gambit.name, taken, checks: v.checks, ok: taken && v.ok };
   }
   const lootRng = createRng(randomSeed());
+  const dead = settleForce(g, { input, after, force, leaders, now, name: offer.name, planet: offer.planet, won, xp, backAt, lootRng, lootChance, report });
+  g.stats.membersLost += dead;
+  g.stats.missions++;
+  // Section 13: the roll for an attack on the flagship, on the mission's seed (Orders missions only, on the map engine).
+  const atk = useMap && !isRun && offer.kind !== 'proving' ? attackRoll(g, input.seed) : null;
+  if (useMap) report.flagship = flagshipAfter(g, input, battle, !atk);
+  if (leak) { g.intelLeak--; report.leak = { pct: leak, left: g.intelLeak }; }
+  if (battle.fledPct) report.fled = { pct: battle.fledPct, lootPct, units: battle.stages.flatMap((s, i) => (s.fled || []).map(idx => ({ stage: i, type: input.stages[i].enemies[idx].type }))) };
+  g.stats[won ? 'wins' : battle.result === 'withdrawn' ? 'withdrawn' : 'losses']++;
+
+  if (!fromCards) g.board.offers = g.board.offers.filter(o => o !== offer);      // a board mission is gone once attempted
+  if (won) {
+    // A Gambit taken and made pays a bonus; taken and missed, the mission pays nothing.
+    const gb = report.gambit, n = gb ? gb.checks.length : 0;
+    const paid = !gb || !gb.taken ? offer.credits : gb.ok ? Math.floor((offer.credits * (100 + E.GAMBIT_BONUS_PCT[n])) / 100) : 0;
+    g.credits += paid; g.stats.earned += paid; report.credits = paid;
+    if (!isRun) { report.materiel = E.materielFor(paid); g.materiel += report.materiel; }   // a run pays materiel when it ends
+    if (gb && gb.taken && gb.ok) {
+      const ga = gearArms(g), it = rollItem(g, lootRng, { arm: ga[lootRng.int(ga.length)], floor: E.GAMBIT_ITEM_FLOOR[n], boost: 200 });
+      g.gear.push(it); report.gear.push(it); gb.item = it;
+      g.stats.gambits = (g.stats.gambits || 0) + 1;
+    }
+    if (fromCards) g.cards = g.cards.filter(o => o !== offer);                   // a card stays in hand until it is won
+    const rng = createRng(randomSeed());
+    if (isRun) { /* spoils are dealt by runDeploy */ } else {
+    // Equipment: a chance on any win, guaranteed (and better) from story chapters and Proving Actions.
+    const arms = [...new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)))];
+    const last = offer.kind === 'arc' && offer.step + 1 >= ARC_BY_ID[offer.arc].chapters.length;
+    const floor = last ? 'relic' : offer.kind === 'arc' || offer.kind === 'proving' ? 'prototype' : offer.kind === 'special' ? 'milspec' : null;
+    if (floor ? lootPct >= 100 || rng.roll(lootPct) : rng.roll(lootChance(E.GEAR_DROP_PCT[offer.diff]))) {
+      const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: floor || 'standard', boost: E.GEAR_BOOST_PCT[offer.diff] });
+      g.gear.push(it); report.gear.push(it);
+    }
+    if (last && rng.roll(lootChance(RN.ARTIFACT_ARC_PCT))) { const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], rarity: 'artifact' }); g.gear.push(it); report.gear.push(it); }
+    if (offer.kind === 'arc') {
+      const arc = ARC_BY_ID[offer.arc];
+      if (offer.step + 1 < arc.chapters.length) { const c = arcCard(g, arc.id, offer.step + 1); report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: arc.name }); }
+      else { g.arcs[arc.id] = { step: offer.step, done: true }; report.drops.push({ kind: 'arcDone', arc: arc.name }); }
+    } else if (offer.kind === 'proving') {
+      const next = nextHull(g);
+      const was = g.ship.hull;
+      g.pastShips.push({ hull: g.ship.hull, name: g.ship.name, from: g.ship.at, to: now });
+      g.ship = newShip(next.id, '', now); g.needShipName = true;
+      report.promoted = next.id;
+      report.merged = mergeForHull(g, was);
+    } else {
+      if (rng.roll(E.CARD_DROP_PCT[offer.diff] + RN.roomBonus(g, 'isb_office'))) { const c = specialCard(g); report.drops.push({ kind: 'special', id: c.id, name: c.name }); }
+      if (rng.roll(E.ARC_DROP_PCT)) { const c = startArc(g, rng); if (c) report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: ARC_BY_ID[c.arc].name }); }
+    }
+    }
+  }
+  g.log.unshift({ at: now, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, result: battle.result, credits: report.credits, dead, kind: offer.kind || null });
+  if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
+  if (atk) {
+    // In the same call: the attack is pending from now, and the report says so, so the client shows it at once.
+    g.attack = makeAttack(g, { ...atk, at: now, went, after: { name: offer.name, planet: offer.planet }, patch: !report.flagship.crippled });
+    g.attackLast = g.stats.missions;
+    report.attack = attackBrief(g.attack);
+  }
+  return { input, battle, after, report };
+}
+
+// ---------- Casualties (missions and attacks on the flagship) ----------
+// Applies a fight's aftermath to the save: the dead struck off (the Memorial), the wounded to the medbay until backAt(arm),
+// units with nobody left destroyed for good (their gear lost, or salvaged on a win), field promotions, XP for those who went,
+// officers' fates; fills report.losses, report.heroes, report.salvaged and report.gearLost. -> members lost for good.
+// s = { input, after, force, leaders: Map(uid -> leading member at the start), now, name, planet, won, xp, backAt, lootRng, lootChance, report }
+function settleForce(g, s) {
+  const { input, after, force, leaders, now, won, xp, backAt, lootRng, lootChance, report } = s;
   const withXp = (owner) => Math.floor((xp * (100 + gearMods(kitOf(owner)).xpPct)) / 100);
   // Gear goes down with whoever carried it. On a won mission some of it is recovered from the field.
   const loseKit = (owner) => {
@@ -656,7 +751,7 @@ export function runMission(g, plan, now, opts = {}) {
     }
     owner.gear = {};
   };
-  const mem = (e) => { g.memorial.unshift({ at: now, mission: offer.name, planet: offer.planet, ...e }); if (g.memorial.length > E.MEMORIAL_MAX) g.memorial.length = E.MEMORIAL_MAX; };
+  const mem = (e) => { g.memorial.unshift({ at: now, mission: s.name, planet: s.planet, ...e }); if (g.memorial.length > E.MEMORIAL_MAX) g.memorial.length = E.MEMORIAL_MAX; };
 
   let dead = 0;
   const rosterRng = createRng((input.seed ^ 0x2057e2) >>> 0);   // which names a whole unit's dead strike from its roster
@@ -714,56 +809,7 @@ export function runMission(g, plan, now, opts = {}) {
     }
     report.heroes.push({ id: hf.id, fate: hf.fate });
   }
-  g.stats.membersLost += dead;
-  g.stats.missions++;
-  if (useMap) report.flagship = flagshipAfter(g, input, battle);
-  if (battle.fledPct) report.fled = { pct: battle.fledPct, lootPct, units: battle.stages.flatMap((s, i) => (s.fled || []).map(idx => ({ stage: i, type: input.stages[i].enemies[idx].type }))) };
-  g.stats[won ? 'wins' : battle.result === 'withdrawn' ? 'withdrawn' : 'losses']++;
-
-  if (!fromCards) g.board.offers = g.board.offers.filter(o => o !== offer);      // a board mission is gone once attempted
-  if (won) {
-    // A Gambit taken and made pays a bonus; taken and missed, the mission pays nothing.
-    const gb = report.gambit, n = gb ? gb.checks.length : 0;
-    const paid = !gb || !gb.taken ? offer.credits : gb.ok ? Math.floor((offer.credits * (100 + E.GAMBIT_BONUS_PCT[n])) / 100) : 0;
-    g.credits += paid; g.stats.earned += paid; report.credits = paid;
-    if (!isRun) { report.materiel = E.materielFor(paid); g.materiel += report.materiel; }   // a run pays materiel when it ends
-    if (gb && gb.taken && gb.ok) {
-      const ga = gearArms(g), it = rollItem(g, lootRng, { arm: ga[lootRng.int(ga.length)], floor: E.GAMBIT_ITEM_FLOOR[n], boost: 200 });
-      g.gear.push(it); report.gear.push(it); gb.item = it;
-      g.stats.gambits = (g.stats.gambits || 0) + 1;
-    }
-    if (fromCards) g.cards = g.cards.filter(o => o !== offer);                   // a card stays in hand until it is won
-    const rng = createRng(randomSeed());
-    if (isRun) { /* spoils are dealt by runDeploy */ } else {
-    // Equipment: a chance on any win, guaranteed (and better) from story chapters and Proving Actions.
-    const arms = [...new Set(force.map(f => (f.solo ? 'hero' : UNIT_BY_ID[f.type].arm)))];
-    const last = offer.kind === 'arc' && offer.step + 1 >= ARC_BY_ID[offer.arc].chapters.length;
-    const floor = last ? 'relic' : offer.kind === 'arc' || offer.kind === 'proving' ? 'prototype' : offer.kind === 'special' ? 'milspec' : null;
-    if (floor ? lootPct >= 100 || rng.roll(lootPct) : rng.roll(lootChance(E.GEAR_DROP_PCT[offer.diff]))) {
-      const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], floor: floor || 'standard', boost: E.GEAR_BOOST_PCT[offer.diff] });
-      g.gear.push(it); report.gear.push(it);
-    }
-    if (last && rng.roll(lootChance(RN.ARTIFACT_ARC_PCT))) { const it = rollItem(g, rng, { arm: arms[rng.int(arms.length)], rarity: 'artifact' }); g.gear.push(it); report.gear.push(it); }
-    if (offer.kind === 'arc') {
-      const arc = ARC_BY_ID[offer.arc];
-      if (offer.step + 1 < arc.chapters.length) { const c = arcCard(g, arc.id, offer.step + 1); report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: arc.name }); }
-      else { g.arcs[arc.id] = { step: offer.step, done: true }; report.drops.push({ kind: 'arcDone', arc: arc.name }); }
-    } else if (offer.kind === 'proving') {
-      const next = nextHull(g);
-      const was = g.ship.hull;
-      g.pastShips.push({ hull: g.ship.hull, name: g.ship.name, from: g.ship.at, to: now });
-      g.ship = newShip(next.id, '', now); g.needShipName = true;
-      report.promoted = next.id;
-      report.merged = mergeForHull(g, was);
-    } else {
-      if (rng.roll(E.CARD_DROP_PCT[offer.diff] + RN.roomBonus(g, 'isb_office'))) { const c = specialCard(g); report.drops.push({ kind: 'special', id: c.id, name: c.name }); }
-      if (rng.roll(E.ARC_DROP_PCT)) { const c = startArc(g, rng); if (c) report.drops.push({ kind: 'arc', id: c.id, name: c.name, arc: ARC_BY_ID[c.arc].name }); }
-    }
-    }
-  }
-  g.log.unshift({ at: now, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, result: battle.result, credits: report.credits, dead, kind: offer.kind || null });
-  if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
-  return { input, battle, after, report };
+  return dead;
 }
 
 // ---------- The flagship after a mission (map engine 9, docs/MAP-COMBAT.md section 11) ----------
@@ -772,7 +818,9 @@ export function runMission(g, plan, now, opts = {}) {
 // picked with the mission's seeded rng among the systems above level 0 whose loss leaves every unit and officer a
 // berth. Any other completed mission ticks the repair down and patches hullRepairPct points of hull.
 // -> { fought, max, start, left, crippled, hullPct, repair, lost: [{ track, from, to }] } for the report.
-function flagshipAfter(g, input, battle) {
+// patch false (section 13: an attack on the flagship follows at once): the between-mission repair is not applied yet
+// (out.owed = true); defendAttack applies it after the attack.
+function flagshipAfter(g, input, battle, patch = true) {
   const ship = g.ship, fs = battle.flagship, out = { fought: !!fs, max: 0, start: 0, left: 0, crippled: false, hullPct: 0, repair: 0, lost: [] };
   if (!Number.isInteger(ship.hullPct)) ship.hullPct = 100;
   if (!Number.isInteger(ship.repair)) ship.repair = 0;
@@ -784,26 +832,177 @@ function flagshipAfter(g, input, battle) {
   if (out.crippled) {
     const was = ship.repair;
     ship.repair = repairMissions(ship);
-    if (!was) {
-      const rng = createRng((input.seed ^ 0x0f1a6c5d) >>> 0);
-      for (let n = 0; n < (FLAG_LOSS[tier(g)] || 1); n++) {
-        const used = berthsUsed(g);
-        const fine = TRACKS.filter(t => (ship.tracks[t.id] | 0) > 0).filter(t => {
-          const b = berths({ ...ship, tracks: { ...ship.tracks, [t.id]: ship.tracks[t.id] - 1 } });
-          return b.infantry >= used.infantry && b.fighter >= used.fighter && b.armor >= used.armor && b.hero >= used.hero;
-        });
-        if (!fine.length) break;
-        const t = fine[rng.int(fine.length)], from = ship.tracks[t.id];
-        ship.tracks[t.id] = from - 1;
-        out.lost.push({ track: t.id, from, to: from - 1 });
-      }
-    }
-  } else {
+    if (!was) out.lost = loseUpgrades(g, FLAG_LOSS[tier(g)] || 1, createRng((input.seed ^ 0x0f1a6c5d) >>> 0));
+  } else if (patch) {
     if (ship.repair > 0) ship.repair--;
     ship.hullPct = Math.min(100, ship.hullPct + hullRepairPct(ship));
-  }
+  } else out.owed = true;
   out.hullPct = ship.hullPct; out.repair = ship.repair;
   return out;
+}
+// Destroy n upgrade levels, each picked with rng among the systems above level 0 whose loss still leaves every unit and
+// officer a berth, re-evaluated per pick (one system may lose twice). -> [{ track, from, to }]
+function loseUpgrades(g, n, rng) {
+  const ship = g.ship, lost = [];
+  for (let k = 0; k < n; k++) {
+    const used = berthsUsed(g);
+    const fine = TRACKS.filter(t => (ship.tracks[t.id] | 0) > 0).filter(t => {
+      const b = berths({ ...ship, tracks: { ...ship.tracks, [t.id]: ship.tracks[t.id] - 1 } });
+      return b.infantry >= used.infantry && b.fighter >= used.fighter && b.armor >= used.armor && b.hero >= used.hero;
+    });
+    if (!fine.length) break;
+    const t = fine[rng.int(fine.length)], from = ship.tracks[t.id];
+    ship.tracks[t.id] = from - 1;
+    lost.push({ track: t.id, from, to: from - 1 });
+  }
+  return lost;
+}
+
+// ---------- Attacks on the flagship (docs/MAP-COMBAT.md section 13) ----------
+// Rarely, straight after an Orders mission, Rebels or Pirates hit the flagship (data/attack.js). While the attack is
+// pending (save.attack) nothing else can be done, and nothing heals: the defenders are the ship as the mission left her.
+//   save.attack = { id, kind: 'assault'|'boarding'|'raid', faction: 'rebels'|'pirates', goal: null|'bridge'|'prisoner'|
+//     'prototype'|'reactor'|'intel', diff: 2..4, seed, at (ms: when the mission ended, who is fit is judged then),
+//     after: { name, planet } (the mission), went: [uid...] (units and officers that went on it: they arrive late aboard),
+//     patch (the between-mission hull repair is still owed), stages: [{ theater, enemies, map, defend, foePct, foeLaunch?,
+//     boardAfter? }], threat, materiel (what repelling it pays), xp }
+//   save.attackLast = the mission count (stats.missions) of the mission that brought the last attack (0: none)
+//   save.intelLeak  = Orders missions left whose enemies are AT.INTEL_PCT % stronger (a lost intel raid)
+export const underAttack = (g) => !!(g && g.attack);
+function notUnderAttack(g) { if (g && g.attack) fail('The flagship is under attack! Deal with the attack first.'); }
+
+// The roll after a completed Orders mission (rules.js runMission), on the mission's seed: null, or what comes.
+export function attackRoll(g, seed) {
+  const n = g.stats.missions | 0;
+  if (n <= AT.ATTACK_GRACE || (g.attackLast | 0) === n - 1) return null;   // a new save's first missions, and never twice running
+  const rng = createRng((seed ^ AT.ATTACK_SALT) >>> 0);
+  if (!rng.roll(AT.ATTACK_PCT)) return null;
+  const kind = weighted(rng, AT.ATTACK_KINDS), faction = AT.ATTACK_FACTIONS[rng.int(AT.ATTACK_FACTIONS.length)];
+  const goal = kind === 'raid' ? AT.RAID_GOALS[rng.int(AT.RAID_GOALS.length)] : kind === 'boarding' ? 'bridge' : null;
+  return { kind, faction, goal, diff: AT.ATTACK_DIFFS[rng.int(AT.ATTACK_DIFFS.length)], seed: rng.next() };
+}
+
+// Build a pending attack (exported for the dev server's force tool). o = { kind, faction, goal, diff, seed, at, went, after, patch }
+export function makeAttack(g, o) {
+  const t = tier(g), cls = mapClassFor(t), id = 'a' + g.nextId++, scale = foeScale(g.ship);
+  const kind = AT.ATTACK_KIND_NAME[o.kind] ? o.kind : 'assault', faction = AT.ATTACK_FACTIONS.includes(o.faction) ? o.faction : 'rebels';
+  const goal = kind === 'boarding' ? 'bridge' : kind === 'raid' ? (AT.RAID_GOALS.includes(o.goal) ? o.goal : 'reactor') : null;
+  const diff = AT.ATTACK_DIFFS.includes(o.diff) ? o.diff : 3, seed = o.seed >>> 0;
+  const gen = genAttack(seed, { tier: t, kind, faction, diff });
+  const stages = gen.stages.map((s, i) => {
+    const space = s.theater === 'space', th = space ? 'space' : 'objective', key = space ? kind : kind === 'boarding' ? 'board' : 'raid';
+    const fp = Math.floor((Math.floor((foePct(t, th, diff, '', faction) * (scale[th] || 100)) / 100) * (AT.ATTACK_FOE_PCT[key][t] || 100)) / 100);
+    let enemies = s.enemies;
+    if (!space) { const want = Math.min(AT.ATTACK_MAX_ABOARD, Math.max(enemies.length, Math.round((enemies.length * (AT.ATTACK_COUNT_PCT[key][t] || 100)) / 100))); enemies = enemies.slice(); for (let k = 0; enemies.length < want; k++) enemies.push({ ...s.enemies[k % s.enemies.length] }); }
+    const st = { theater: s.theater, enemies, map: space ? stageMap(id, i, 'space', cls) : aboardMap(id, goal || 'bridge', cls), defend: true, foePct: Math.max(1, fp) };
+    if (space) st.foeLaunch = AT.ATTACK_LAUNCH;
+    else if (kind === 'boarding') st.boardAfter = AT.BOARD_TURN;
+    return st;
+  });
+  return { id, kind, faction, goal, diff, seed, at: o.at, after: o.after || { name: '', planet: '' }, went: uniqIds(o.went), patch: !!o.patch, stages, threat: gen.threat, materiel: gen.materiel, xp: gen.xp };
+}
+// What the alert screen and the mission report say about it.
+export const attackBrief = (a) => ({ id: a.id, kind: a.kind, faction: a.faction, goal: a.goal, diff: a.diff, after: a.after });
+// Turns a unit that went on the mission takes to come back aboard (arriving on turn 1 + this), fixed by the attack's seed.
+export const lateTurns = (att, uid) => AT.LATE_MIN + createRng((att.seed ^ hashString(String(uid))) >>> 0).int(AT.LATE_MAX - AT.LATE_MIN + 1);
+
+// The battle input of an attack (read-only: the client builds it too, for the planner's maps). Everyone fit at att.at
+// fights: every starfighter unit in space; every infantry unit aboard, with its leader if fit; officers whose unit does
+// not fight go alone aboard. Units and officers that went on the mission come aboard late (lateTurns).
+// plan = { place: [per stage: { uid: [c, r], flagship: [c, r] }], stance: { uid: id, flagship: 'advance' }, escort: { uid: uid }, launch: [per stage: [uid...]] }
+export function attackInput(g, att, plan = {}, seed = 1) {
+  const at = att.at, went = new Set(att.went || []), aboard = att.stages.some(s => s.theater === 'aboard');
+  const arms = new Set(att.stages.flatMap(s => THEATERS[s.theater].arms)), force = [];
+  for (const u of g.units) {
+    const def = UNIT_BY_ID[u.type]; if (!arms.has(def.arm)) continue;
+    const alive = active(u, at); if (alive < 1) continue;
+    const h = leaderOf(g, u.uid);
+    const e = { uid: u.uid, type: u.type, name: u.name, alive, vet: vetOf(unitXp(u, at)), size: sizeOf(g, u), gear: kitOf(u), from: 0, hero: h && h.woundedUntil <= at ? { id: h.id, lvl: vetOf(h.xp), gear: kitOf(h) } : null };
+    if (u.members) { e.members = fitMembers(u, at).map(m => m.id); const l = unitLeader(u, at); if (l && l.rank) e.lead = l.rank; }
+    if (def.arm !== 'fighter' && went.has(u.uid)) e.late = lateTurns(att, u.uid);
+    force.push(e);
+  }
+  if (aboard) for (const h of g.heroes) {
+    if (h.woundedUntil > at || force.some(f => f.uid === h.unit && f.hero)) continue;   // wounded, or with the unit they lead
+    const def = HERO_BY_ID[h.id], e = { uid: h.uid, solo: h.id, name: def.name, alive: 1, vet: vetOf(h.xp), gear: kitOf(h), from: 0 };
+    if (went.has(h.uid)) e.late = lateTurns(att, h.uid);
+    force.push(e);
+  }
+  for (const f of force) {
+    const st = plan.stance && plan.stance[f.uid]; if (STANCE_BY_ID[st]) f.stance = st;
+    const e = plan.escort && plan.escort[f.uid]; if (typeof e === 'string' && force.some(x => x.uid === e && x !== f)) f.escort = e;
+  }
+  const tr = g.ship.tracks;
+  const ship = { turbo: tr.turbo + RN.roomBonus(g, 'ion_battery'), survival: RN.roomBonus(g, 'bacta_ward'), hull: g.ship.hull, tracks: { turbo: tr.turbo | 0, shields: tr.shields | 0, pd: tr.pd | 0, flight: tr.flight | 0 },
+    hullPct: Number.isInteger(g.ship.hullPct) ? g.ship.hullPct : 100, repair: g.ship.repair | 0, stance: plan.stance && plan.stance.flagship === 'advance' ? 'advance' : 'hold' };
+  return {
+    engineVersion: MAP_ENGINE_VERSION, mapClass: mapClassFor(tier(g)), seed: seed >>> 0, env: 'temperate',
+    stages: att.stages.map(s => { const o = { theater: s.theater, enemies: s.enemies, map: s.map, defend: true }; if (s.foeLaunch) o.foeLaunch = s.foeLaunch; if (s.boardAfter) o.boardAfter = s.boardAfter; return o; }),
+    foePct: att.stages.map(s => s.foePct),
+    place: att.stages.map((_, i) => {
+      const src = plan.place && plan.place[i], o = {};
+      if (src && typeof src === 'object') {
+        for (const f of force) { const w = src[f.uid]; if (Array.isArray(w)) o[f.uid] = [w[0] | 0, w[1] | 0]; }
+        if (Array.isArray(src.flagship)) o.flagship = [src.flagship[0] | 0, src.flagship[1] | 0];
+      }
+      return o;
+    }),
+    launch: att.stages.map((_, i) => { const src = plan.launch && plan.launch[i]; return Array.isArray(src) ? uniqIds(src).filter(uid => force.some(f => f.uid === uid)) : []; }),
+    airRow: att.stages.map(() => -1), force, ship, retreat: 'never', orders: OR.cleanOrders({}),
+    mission: { id: att.id, name: `${AT.ATTACK_KIND_NAME[att.kind]}: ${AT.FACTION_FLAVOR[att.faction]}`, planet: att.after.planet, faction: att.faction, diff: att.diff, tpl: 'attack', kind: 'attack' },
+    attack: { kind: att.kind, goal: att.goal },
+  };
+}
+
+// Fight the pending attack: the server picks the seed and simulates; the client replays the input and checks the hash.
+// -> { input, battle, after, report }. report = the mission report's shape (credits 0) plus
+//   attack: { ...attackBrief, boarded: true|false|null, nofight: true when nobody could fight aboard }
+//   effects: [{ k: 'reward', materiel } | { k: 'materiel', n } | { k: 'bridge', lost: [{ track, from, to }] } |
+//             { k: 'prisoner', credits } | { k: 'prototype', item, from } | { k: 'reactor', hullPct, repair } | { k: 'intel', missions, pct }]
+export function defendAttack(g, plan, now) {
+  const att = g.attack; if (!att) fail('Nothing is attacking the flagship.');
+  const input = attackInput(g, att, plan && typeof plan === 'object' ? plan : {}, randomSeed());
+  const battle = simulateMap(input), after = aftermath(input, battle), won = battle.result === 'win';
+  const xp = won ? att.xp : Math.floor(att.xp / 3), pct = timerPct(g.ship);
+  const aboardIdx = input.stages.findIndex(s => s.theater === 'aboard');
+  const nofight = aboardIdx >= 0 && !input.force.some(f => THEATERS.aboard.arms.includes(f.solo ? 'hero' : UNIT_BY_ID[f.type].arm));
+  const report = { input, hash: battle.hash, result: battle.result, credits: 0, materiel: 0, supportCost: 0, xp, losses: [], heroes: [], drops: [], promoted: null, gear: [], gearLost: [], salvaged: [],
+    attack: { ...attackBrief(att), boarded: battle.boarded === undefined ? null : battle.boarded, ...(nofight ? { nofight: true } : {}) }, effects: [] };
+  const leaders = new Map(input.force.filter(f => f.members).map(f => [f.uid, unitLeader(unitById(g, f.uid), att.at)]));
+  const name = input.mission.name, planet = 'Aboard the ' + g.ship.name;
+  const dead = settleForce(g, { input, after, force: input.force, leaders, now, name, planet, won, xp, backAt: (arm) => now + Math.floor((E.RECOVER_MS[arm] * pct) / 100), lootRng: createRng(randomSeed()), lootChance: (p) => p, report });
+  g.stats.membersLost += dead;
+  // The flagship: damage from the Space Battle (crippled rules if her hull went), then the repair owed since the mission.
+  report.flagship = flagshipAfter(g, input, battle, att.patch);
+  const rng = createRng((input.seed ^ 0x5a1e0c0d) >>> 0), fx = report.effects, k = att.kind;
+  if (won) { g.materiel += att.materiel; report.materiel = att.materiel; fx.push({ k: 'reward', materiel: att.materiel }); }
+  else if (k === 'assault' || k === 'boarding') {
+    const n = Math.floor(((g.materiel | 0) * AT.ATTACK_MATERIEL_LOSS_PCT[k]) / 100);
+    g.materiel -= n; fx.push({ k: 'materiel', n });
+    // The bridge was taken (the boarders got aboard and held it): one upgrade wrecked, unless she was crippled in space already.
+    if (k === 'boarding' && battle.boarded && !report.flagship.crippled && battle.stages[aboardIdx] && battle.stages[aboardIdx].result === 'lost' && !battle.stages[aboardIdx].skipped) fx.push({ k: 'bridge', lost: loseUpgrades(g, AT.BRIDGE_LOSS, rng) });
+  } else if (att.goal === 'prisoner') {
+    const n = Math.floor(((g.credits | 0) * AT.PRISONER_CREDIT_PCT) / 100);
+    g.credits -= n; fx.push({ k: 'prisoner', credits: n });
+  } else if (att.goal === 'prototype') {
+    const pool = [...g.gear.map(it => ({ it, owner: null })), ...g.units.filter(u => UNIT_BY_ID[u.type].arm === 'armor').flatMap(u => kitOf(u).map(it => ({ it, owner: u })))];
+    const pick = pool.length ? pool[rng.int(pool.length)] : null;
+    if (pick && pick.owner) { for (const sl of GEAR_SLOTS) if (pick.owner.gear[sl] === pick.it) delete pick.owner.gear[sl]; }
+    else if (pick) g.gear = g.gear.filter(x => x !== pick.it);
+    fx.push({ k: 'prototype', item: pick ? pick.it : null, from: pick && pick.owner ? pick.owner.name : null });
+  } else if (att.goal === 'reactor') {
+    g.ship.hullPct = Math.min(g.ship.hullPct, AT.REACTOR_HULL_PCT); g.ship.repair = Math.max(g.ship.repair | 0, AT.REACTOR_REPAIR);
+    report.flagship.hullPct = g.ship.hullPct; report.flagship.repair = g.ship.repair;
+    fx.push({ k: 'reactor', hullPct: g.ship.hullPct, repair: g.ship.repair });
+  } else if (att.goal === 'intel') {
+    g.intelLeak = Math.max(g.intelLeak | 0, AT.INTEL_MISSIONS); fx.push({ k: 'intel', missions: g.intelLeak, pct: AT.INTEL_PCT });
+  }
+  g.stats.attacks = (g.stats.attacks | 0) + 1;
+  if (won) g.stats.attacksWon = (g.stats.attacksWon | 0) + 1;
+  g.log.unshift({ at: now, name, planet: att.after.planet, faction: att.faction, diff: att.diff, result: battle.result, credits: 0, dead, kind: 'attack' });
+  if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
+  g.attack = null;
+  return { input, battle, after, report };
 }
 
 // ---------- Promotion: what you have merges into the new hull's formations (docs/SCALE-PLAN.md section 6) ----------
@@ -890,6 +1089,7 @@ export function autoPick(g, offer, now) {
 
 // Save a task force under a name (the same name again replaces it).
 export function saveTaskForce(g, name, uids) {
+  notUnderAttack(g);
   const units = uniqIds(uids).filter(uid => unitById(g, uid));
   if (!units.length) fail('A task force needs at least one unit.');
   const cap = deployCap(g.ship);
@@ -904,6 +1104,7 @@ export function saveTaskForce(g, name, uids) {
 }
 
 export function deleteTaskForce(g, id) {
+  notUnderAttack(g);
   const i = g.taskForces.findIndex(t => t.id === id); if (i < 0) fail('No such task force.');
   g.taskForces.splice(i, 1);
   return {};
@@ -961,6 +1162,7 @@ export const runReady = (ship, now) => !ship.sortieAt || now >= ship.sortieAt + 
 
 // Take a retired flagship out. shipIndex = its place in pastShips.
 export function runStart(g, shipIndex, now) {
+  notUnderAttack(g);
   if (g.run) fail('A Deep Strike is already under way.');
   const past = g.pastShips[shipIndex | 0]; if (!past) fail('Pick one of your retired flagships.');
   if (!runReady(past, now)) fail(`${past.name} is still refitting from her last run.`);
@@ -1007,6 +1209,7 @@ function runFinish(g, how, now) {
 }
 
 export function runDeploy(g, plan, now, opts = {}) {
+  notUnderAttack(g);
   const r = g.run; if (!r) fail('No Deep Strike is under way.');
   if (r.phase !== 'mission') fail('Choose your spoils first.');
   const m = runMission(r, plan, r.step, { run: true, map: !!opts.map });
@@ -1020,6 +1223,7 @@ export function runDeploy(g, plan, now, opts = {}) {
 }
 
 export function runPick(g, index) {
+  notUnderAttack(g);
   const r = g.run; if (!r) fail('No Deep Strike is under way.');
   if (r.phase !== 'spoils') fail('There are no spoils to choose.');
   const o = r.spoils[index | 0]; if (!o) fail('Pick one of the spoils on offer.');
@@ -1045,19 +1249,21 @@ export function runPick(g, index) {
 }
 
 export function runAbandon(g, now) {
+  notUnderAttack(g);
   if (!g.run) fail('No Deep Strike is under way.');
   return { ended: runFinish(g, 'abandoned', now) };
 }
 
 // Gear and leaders inside a run use the ordinary rules on the run's own little save.
-export const runEquip = (g, item, owner) => { if (!g.run) fail('No Deep Strike is under way.'); return equip(g.run, item, owner); };
-export const runUnequip = (g, owner, slot) => { if (!g.run) fail('No Deep Strike is under way.'); return unequip(g.run, owner, slot); };
-export const runAutoEquip = (g, owner) => { if (!g.run) fail('No Deep Strike is under way.'); return autoEquip(g.run, owner); };
-export const runAssignHero = (g, hero, unit) => { if (!g.run) fail('No Deep Strike is under way.'); return assignHero(g.run, hero, unit); };
+export const runEquip = (g, item, owner) => { notUnderAttack(g); if (!g.run) fail('No Deep Strike is under way.'); return equip(g.run, item, owner); };
+export const runUnequip = (g, owner, slot) => { notUnderAttack(g); if (!g.run) fail('No Deep Strike is under way.'); return unequip(g.run, owner, slot); };
+export const runAutoEquip = (g, owner) => { notUnderAttack(g); if (!g.run) fail('No Deep Strike is under way.'); return autoEquip(g.run, owner); };
+export const runAssignHero = (g, hero, unit) => { notUnderAttack(g); if (!g.run) fail('No Deep Strike is under way.'); return assignHero(g.run, hero, unit); };
 
 // ---------- Special rooms ----------
 export const roomCost = (g, id) => RN.ROOM_COST[(g.rooms && g.rooms[id]) || 0];
 export function buildRoom(g, id) {
+  notUnderAttack(g);
   const room = RN.ROOM_BY_ID[id]; if (!room) fail('No such room.');
   const lvl = g.rooms[id] || 0;
   if (lvl >= RN.ROOM_MAX) fail(`${room.name} is fully built.`);
