@@ -238,7 +238,11 @@ const shipTo7 = (ship) => {
   if (!Number.isInteger(ship.repair)) ship.repair = 0;
 };
 export function migrate(g, now = Date.now()) {
-  if (g && g.v === SAVE_VERSION) return g;
+  if (g && g.v === SAVE_VERSION) {
+    // A version 7 save made before attacks on the flagship (0.12.0 was never published without them): no attack pending.
+    if (g.attack === undefined) { g.attack = null; g.attackLast = 0; g.intelLeak = 0; }
+    return g;
+  }
   if (g && g.v === 6 && g.ship) { shipTo7(g.ship); if (g.run) shipTo7(g.run.ship); g.attack = null; g.attackLast = 0; g.intelLeak = 0; g.v = 7; return g; }
   try { return newGame(now, g && g.ship && g.ship.name); } catch (e) { if (e instanceof GameError) return newGame(now, 'Raider'); throw e; }
 }
