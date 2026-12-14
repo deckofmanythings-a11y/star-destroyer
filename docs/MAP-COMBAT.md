@@ -1167,3 +1167,230 @@ Executor 7.53 (first part: 0.28 / 0.81 / 2.01 / 4.19 / 8.04); no slowdown.
 Hashes: engine 9 flagship determinism `c57a7645` (was `abab8fb5`), flagship regression `e78e4249` (was `b2780448`).
 `test/map-engine.mjs` checks that Y-wings take an advancing Arquitens as their target far more often than X-wings do in
 the same battles, and that hunters aim at her far more than other fighters across the 200 flagship battles.
+
+## 13. Attacks on the flagship (0.12.0, 2026-12-13)
+
+Rarely, straight after an Orders mission, Rebels or Pirates hit the Captain's own flagship. Constants in
+`js/data/attack.js`; the roll, the lock and the resolution in `js/game/rules.js`; the enemies in `js/game/missiongen.js`
+`genAttack`; the fight in map engine 9 (`js/engine/battle-map.js`), with the options below. Engine 7 and 8 behavior and
+every earlier hash is unchanged (all of it is gated on `stages[i].defend`, which only an attack sets).
+
+### 13.1 The roll
+
+In `runMission`, after `stats.missions++`, only when the mission is on the map engine, not a Deep Strike mission and not a
+Proving Action (`kind !== 'proving'`): `attackRoll(g, input.seed)`.
+- None while `stats.missions <= ATTACK_GRACE` (5), and none when `attackLast === stats.missions - 1` (never twice running).
+- `rng = createRng((seed ^ ATTACK_SALT) >>> 0)` (`ATTACK_SALT = 0x0a77ac4e`); `rng.roll(ATTACK_PCT)` (4); then in this order:
+  kind = weighted `ATTACK_KINDS` `[['assault', 45], ['boarding', 30], ['raid', 25]]` (same `weighted` as packs: `rng.int(total)`);
+  faction = `ATTACK_FACTIONS[rng.int(2)]` (`rebels`, `pirates`); goal = raid: `RAID_GOALS[rng.int(4)]`
+  (`prisoner`, `prototype`, `reactor`, `intel`), boarding: `'bridge'`, assault: `null`; diff = `ATTACK_DIFFS[rng.int(3)]` (2, 3, 4);
+  seed = `rng.next()`.
+- On a hit, in the same call: the flagship report is made with the between-mission patch withheld (`flagshipAfter(..., patch
+  false)`: no `repair--`, no `+hullRepairPct`, `report.flagship.owed = true`; a mission that crippled her is unaffected),
+  `save.attack = makeAttack(...)`, `save.attackLast = stats.missions`, `report.attack = attackBrief(save.attack)`.
+
+### 13.2 Save fields (save version 7, no new version)
+
+- `attack`: `null`, or the pending attack:
+  `{ id: 'a<n>' (from nextId), kind, faction, goal, diff, seed, at (ms: when the mission ended; fitness is judged then),
+  after: { name, planet } (the mission), went: [uid...] (units that went, officers going alone, and the officers leading
+  units that went), patch (bool: the between-mission patch is owed), stages: [{ theater, enemies, map: { id, flip },
+  defend: true, foePct, foeLaunch? (space), boardAfter? (aboard, boarding only) }], threat, materiel, xp }`
+- `attackLast`: the mission count of the mission that brought the last attack (0: none).
+- `intelLeak`: Orders missions left whose enemies are `INTEL_PCT` (15) % stronger.
+- `stats.attacks`, `stats.attacksWon` (absent until the first attack).
+- `newGame` sets `attack: null, attackLast: 0, intelLeak: 0`; the 6 -> 7 migration sets the same; a version 7 save without
+  the fields (made before this) gets them on load.
+
+### 13.3 While an attack is pending
+
+- Every action but `defend` fails with "The flagship is under attack! Deal with the attack first." (`runMission`, `recruit`,
+  `reinforce`, `dismiss`, `dismissMember`, `rename`, `renameMember`, `assignHero`, `equip`, `unequip`, `autoEquip`, `scrap`,
+  `upgrade`, `nameShip`, `newOrders`, `openPack`, `seatRecruit`, `saveTaskForce`, `deleteTaskForce`, `runStart`, `runDeploy`,
+  `runPick`, `runAbandon`, `runEquip`, `runUnequip`, `runAutoEquip`, `runAssignHero`, `buildRoom`).
+- `upkeep` does not clear expired whole-unit `out` timers and does not send the rescue recruit. Named members are judged
+  against `attack.at`, so nobody heals. The board may still be redealt.
+
+### 13.4 Building an attack (`makeAttack`, `genAttack`)
+
+`genAttack(seed, { tier, kind, faction, diff })`, `rng = createRng(seed)`, `base = floor(TIER_BUDGET[tier] * DIFF_PCT[diff] / 100)`:
+- assault, boarding: a space stage. `budget = floor(floor(base * TIER_SPACE_PCT[tier] / 100) * ATTACK_BUDGET_PCT.space / 100)`
+  (space 200). Capital ships first, `fillStage` from the faction's space capitals with
+  `max(cheapest capital, floor(budget * ATTACK_CAPITAL_PCT / 100))` (45); then fighters from the faction's space fighters with
+  `max(cheapest fighter, budget - spent)`. Of the n fighters the first `ceil(n / 2)` start on the map; the rest are marked
+  `hangar: true`.
+- boarding, raid: an aboard stage, `fillStage` from `ATTACK_POOLS[faction][kind]` with `floor(base * ATTACK_BUDGET_PCT[kind] / 100)`
+  (boarding 120, raid 80); a raid picks `ATTACK_RAID_LEAD[faction]` first if affordable (pirates: `pir_hunter`).
+  Pools: rebels boarding `reb_troopers, reb_commandos`, raid `reb_commandos`; pirates boarding `pir_raiders, pir_enforcers,
+  pir_hunter`, raid `pir_enforcers` (plus the lead hunter).
+- `fillStage(rng, faction, theater, budget, diff, only, first)`: the two new arguments are optional and default to the old
+  behavior.
+- `threat` = points spent; `pay = floor(threat * TIER_PAY[tier] / TIER_BUDGET[tier])`; `materiel = max(10, materielFor(floor(floor(pay *
+  REWARD_PCT[diff] / 100) * ATTACK_REWARD_PCT / 100)))` (60); `xp = max(5, floor(pay * XP_PCT / 100))`.
+
+`makeAttack(g, { kind, faction, goal, diff, seed, at, went, after, patch })` then, per stage (t = tier, cls = `mapClassFor(t)`):
+- aboard: enemies padded to `min(ATTACK_MAX_ABOARD (14), max(n, round(n * ATTACK_COUNT_PCT[key][t] / 100)))` with copies in
+  order (`key` = `board` for a boarding, `raid` for a raid).
+- `foePct = max(1, floor(floor(foePct(t, th, diff, '', faction) * scale[th] / 100) * ATTACK_FOE_PCT[key][t] / 100))`, th =
+  `space` or (aboard) `objective`, `scale = foeScale(ship)`, key = space: the kind; aboard: `board` / `raid`.
+- map: space `stageMap(id, i, 'space', cls)`; aboard `aboardMap(id, goal || 'bridge', cls)`: of the class's interior maps with
+  that goal, `pool[h % pool.length]`, flip `(h >>> 8) & 1`, `h = hashString(id + ':aboard')`.
+- space: `foeLaunch = ATTACK_LAUNCH` (1); boarding's aboard stage: `boardAfter = BOARD_TURN` (3).
+
+Fitted tables (test/attack-sim.mjs), by flagship Raider .. Executor:
+
+| | Raider | Arquitens | Victory | Imperial | Executor |
+|---|---|---|---|---|---|
+| `ATTACK_FOE_PCT.assault` | 60 | 60 | 55 | 85 | 80 |
+| `ATTACK_FOE_PCT.boarding` (space) | 60 | 35 | 50 | 85 | 80 |
+| `ATTACK_FOE_PCT.board` (aboard) | 140 | 80 | 95 | 110 | 110 |
+| `ATTACK_FOE_PCT.raid` | 145 | 115 | 100 | 100 | 100 |
+| `ATTACK_COUNT_PCT.board` | 100 | 100 | 100 | 100 | 100 |
+| `ATTACK_COUNT_PCT.raid` | 100 | 100 | 200 | 220 | 260 |
+
+### 13.5 The battle input (`attackInput(g, att, plan, seed)`)
+
+Read-only; the client builds the same input for the planner's maps (seed 1). `defendAttack` uses `randomSeed()`.
+- `force`: every unit whose arm fights in one of the attack's theaters with `active(u, att.at) >= 1`, in save order:
+  `{ uid, type, name, alive, vet, size, gear, from: 0, hero, members?, lead? }` as in a mission (the leader goes if
+  `woundedUntil <= at`); then, when there is an aboard stage, every officer with `woundedUntil <= at` who is not leading a
+  unit in the force: `{ uid, solo, name, alive: 1, vet, gear, from: 0 }`. Starfighter units never get `late`; any other
+  entry whose uid is in `att.went` gets `late = lateTurns(att, uid) = LATE_MIN + createRng((att.seed ^ hashString(uid)) >>>
+  0).int(LATE_MAX - LATE_MIN + 1)` (1 or 2: on the map on turn 2 or 3). `stance` from `plan.stance[uid]` if valid; `escort`
+  from `plan.escort[uid]` if it names another entry.
+- `ship`: as a mission's, `stance` from `plan.stance.flagship` (`'advance'` or `'hold'`).
+- `engineVersion: MAP_ENGINE_VERSION`, `mapClass: mapClassFor(tier)`, `env: 'temperate'`, `retreat: 'never'`,
+  `orders: cleanOrders({})`, `airRow: [-1 per stage]`.
+- `stages`: `{ theater, enemies, map, defend: true, foeLaunch?, boardAfter? }`; `foePct` per stage; `place[i]` (uids of the
+  force and `flagship` only, integer pairs), `launch[i]` (force uids).
+- `mission: { id: att.id, name: '<kind name>: <faction flavor>', planet: att.after.planet, faction, diff, tpl: 'attack',
+  kind: 'attack' }`; `attack: { kind, goal }` (for the clients; the engine does not read it).
+
+### 13.6 Engine options (map engine 9)
+
+New theater `aboard` (`data/combat.js` THEATERS: arms infantry, hero; width 3), in `CAPTURE_THEATERS`, `MAP_SIZE` class 1
+`[14, 10]`, class 2 `[21, 15]`. Never dealt as a mission (`data-check` skips it in the faction-enemy check).
+
+**`stages[i].defend = true`** (v9 only):
+- Space: the flagship takes the field even when no squadron is sent (`mine.length || defend`).
+- On a capture stage (`inside`: `aboard`): `LAST_TURN = DEFEND_TURNS[K]` (`data/mapstats.js` `[12, 12, 14]` by class).
+  After the usual stance setup, every unit with move > 0: enemies get stance `assault`, the Captain's units without a valid
+  `force[i].stance` get `hold` (the flagship excepted). `destination()` for `assault` aims at the objective for the side
+  that holds it (`holder`: `e` aboard, else `p`). Placement: the enemy near-objective bonus is off; the Captain's units get
+  `+2 * max(0, OBJ_NEAR - cheb(tile, obj))` before the `* 4`. The deploy zones are unchanged (the enemy's is the far `D`
+  columns). Hold check at the end of each turn: the tile's occupant must be an enemy with no Captain's unit (on the map)
+  within `HOLD_R`; event `{ t:'hold', n, s:'e' }` (n 0 when broken); `held >= HOLD_TURNS` -> stage `lost`. At the turn limit:
+  event `{ t:'timeup' }`, stage `won` (instead of `stall` / lost). All enemies dead -> `won`; all the Captain's units dead
+  (late ones included once on, and those still to come count as alive) -> `lost` as usual. No defender at all -> `lost`
+  before turn 1 (the usual `!mine.length`).
+
+**`force[i].late = k`** (only read on an `inside` stage): the unit is not placed at the start. At the start of turn `1 + k`,
+after the turn event, it joins `reserves.p` and comes on with `arrivals()` at column 0. Its row is the first free one in
+`DOORS` order: all rows sorted by `min(|r - floor(H/4)|, |r - (H - 1 - floor(H/4))|)`, ties the lower row. Event
+`{ t:'arrive', s:'p', u, c, r, f, from:'doors' }`. The stage event lists them: `late: [{ u, at }]` (`at` = arrival turn).
+
+**`stages[i].foeLaunch = per`** (space with `defend`): enemies with `enemies[k].hangar` and arm `fighter` are not placed
+(`c = r = -1` in the stage event). From turn 2, after the Captain's arrivals and the flagship's launches, each enemy capital
+ship in enemy index order that is on the map, alive and not gone launches up to `per` of them in queue order (enemy index),
+each on the free tile nearest the capital's gun tile (Chebyshev, then lowest tile index): event
+`{ t:'arrive', s:'e', u, c, r, f, from:'hangar', by }` (`by` = the capital's enemy index). At the end of every turn (after
+`flee`), if fighters are still waiting and no enemy capital ship is alive and not gone, they are gone: each gets `gone`,
+event `{ t:'hangarLost', s:'e', u:[index...] }`. Stage event: `foeLaunch: { per, q:[index...] }`.
+
+**`stages[i].boardAfter = n`** (an aboard stage after a `defend` Space Battle): during that Space Battle, at the end of turn n
+(after `flee` and `hangarLost`) it records whether any enemy capital ship is alive and not gone; if the battle ended before
+that, the same test is made on how it ended. If none: the aboard stage is not fought: events `{ t:'noBoard', i }` and
+`{ t:'stageEnd', i, r }` with r = `won` if the sky was won, `withdrawn` if withdrawn, else `lost`; `stages[i] = { theater,
+result, skipped: true }`. A flagship crippled in the Space Battle still ends the battle at once (as in section 11).
+
+Stage event additions: `defend: 1`, `late`, `foeLaunch`. Result addition: `boarded: true | false` when a `boardAfter` check
+was made. Enemy `gone` units (hangar losses) are not counted as killed.
+
+### 13.7 Interior maps (`js/data/maps-aboard.js`, appended to `MAPS` last)
+
+Each has `goal`; the objective lies in the Captain's deploy columns; doors are gaps in the bulkhead lines.
+
+| id | class | goal | name |
+|---|---|---|---|
+| `deck_bridge` | 1 | bridge | Bridge Approaches |
+| `deck_detention` | 1 | prisoner | Detention Block |
+| `deck_reactor` | 1 | reactor | Reactor Room |
+| `deck_core` | 1 | intel | Computer Core |
+| `deck_bay` | 1 | prototype | Vehicle Bay |
+| `deck2_bridge` | 2 | bridge | Bridge Approaches |
+| `deck2_detention` | 2 | prisoner | Detention Block |
+| `deck2_reactor` | 2 | reactor | Reactor Room |
+| `deck2_core` | 2 | intel | Computer Core |
+| `deck2_bay` | 2 | prototype | Vehicle Bay |
+
+Class 1 (Raider, Arquitens) uses the class 1 list, the larger hulls class 2 (`mapClassFor`). `test/data-check.mjs` checks a
+map per class and goal, the objective inside the deploy columns, doors on both edges, size and connectivity.
+
+### 13.8 Resolving it (`defendAttack(g, plan, now)`, server action `defend`)
+
+1. `input = attackInput(g, att, plan, randomSeed())`, `battle = simulateMap(input)`, `after = aftermath(input, battle)`,
+   `won = battle.result === 'win'`, `xp = won ? att.xp : floor(att.xp / 3)`.
+2. Casualties: the same code as a mission (`settleForce`, shared with `runMission`): Memorial entries name the mission
+   `'<kind name>: <faction>'` on `'Aboard the <ship name>'`; recovery timers `now + RECOVER_MS[arm] * timerPct / 100`; gear lost
+   with destroyed units (salvage rolls on a win); field promotions; officer fates. `stats.membersLost += dead`.
+3. Flagship: `report.flagship = flagshipAfter(g, input, battle, att.patch)` (Space Battle damage, crippled rules with their
+   usual upgrade loss), then the owed patch is applied (`owed` never appears in this report).
+4. Consequences, `rng = createRng((input.seed ^ 0x5a1e0c0d) >>> 0)`, into `report.effects`:
+   - won: `g.materiel += att.materiel`, `{ k:'reward', materiel }` (`report.materiel` too).
+   - lost assault / boarding: `n = floor(materiel * ATTACK_MATERIEL_LOSS_PCT[kind] / 100)` (15 / 20), `{ k:'materiel', n }`.
+     A boarding whose aboard stage was fought and lost, without the flagship crippled in this battle, also loses
+     `BRIDGE_LOSS` (1) upgrade level with the crippled rule's berth-safe picker: `{ k:'bridge', lost:[{ track, from, to }] }`.
+   - lost raid, `prisoner`: `n = floor(credits * PRISONER_CREDIT_PCT / 100)` (25), `{ k:'prisoner', credits: n }`.
+   - `prototype`: pool = the Armory's items then every armor unit's equipped items (save order, slot order);
+     `rng.int(pool.length)`; removed; `{ k:'prototype', item, from: unit name | null }` (`item: null` if nothing to take).
+   - `reactor`: `hullPct = min(hullPct, REACTOR_HULL_PCT)` (20), `repair = max(repair, REACTOR_REPAIR)` (1),
+     `{ k:'reactor', hullPct, repair }` (also written into `report.flagship`).
+   - `intel`: `intelLeak = max(intelLeak, INTEL_MISSIONS)` (3), `{ k:'intel', missions, pct }`.
+5. `stats.attacks++` (and `attacksWon` on a win); a log entry `{ at, name, planet: after.planet, faction, diff, result,
+   credits: 0, dead, kind:'attack' }`; `g.attack = null`.
+
+Report: the mission report's shape with `credits: 0`, plus `attack: { id, kind, faction, goal, diff, after, boarded: bool |
+null, nofight?: true }` (`nofight` when the attack had an aboard stage and nobody in the force could fight there) and
+`effects`. The fleet-api logs it in `sd_missions` with `tpl: 'attack_<kind>'`, `credits: 0`,
+`engine_version: input.engineVersion`.
+
+**Intel leak** (`runMission`, Orders on the map engine only): while `intelLeak > 0`, every stage's `foePct` is multiplied by
+`(100 + INTEL_PCT) / 100` (after the usual computation, floored), `intelLeak--` after the battle, `report.leak = { pct, left }`.
+
+### 13.9 Servers and clients
+
+- fleet-api: `defend` `{ plan: { place, stance, escort, launch } }` -> `{ report, save, notes, name, now }`.
+- Dev server (`scripts/dev-server.mjs`): `defend` as above; dev only `devAttack` `{ kind, faction, goal, diff, went:
+  'none'|'some'|'all' }` (`some` = every unit and officer but each third; refused while one is pending) -> `{ attack:
+  attackBrief }`; `SD_SAVE` env var: the save file to use instead of `.dev-save.json`.
+- Web client: route `defend` (`js/app/defense.js`): the alert, then the planner (placement per stage, stances, launch
+  order, flagship stance; late units listed with their turn; nothing that costs). While `save.attack` is set, every route
+  but `battle` and `codex` goes there (so a reload resumes at the alert). The mission report shows an alarm with a single
+  "Battle stations" button; the attack's report shows `effects`; skipped stages read "Not boarded". Replay: interior deck
+  look for `aboard`, enemy hangar launches, `doors`, `hold` with `s:'e'`, `timeup`, `noBoard`, `hangarLost`. Bridge (offline
+  only): a dev tool calling `devAttack`. Codex section "Attacks on the flagship".
+
+### 13.10 Balance (measured with `node test/attack-sim.mjs 100`)
+
+Half-upgraded hull, every berth full, a quarter of the members who went on the mission unfit; "third" = about a third of
+each arm stayed aboard (at least one unit), "all" = everyone went. Diff 2-4 and both factions rotated. Win %; casualties =
+members put out of action (killed or wounded) / members who fought, "third".
+
+| Hull | assault third / all | boarding third / all (boarded) | raid third / all | casualties assault / boarding / raid |
+|---|---|---|---|---|
+| Raider | 75 / 64 | 63 / 33 (74%) | 73 / 57 | 54 / 56 / 57 |
+| Arquitens | 70 / 63 | 59 / 17 (93%) | 75 / 52 | 72 / 59 / 58 |
+| Victory | 71 / 61 | 69 / 52 (100%) | 78 / 77 | 60 / 58 / 60 |
+| Imperial | 66 / 64 | 68 / 52 (100%) | 79 / 58 | 62 / 51 / 57 |
+| Executor | 67 / 66 | 67 / 66 (100%) | 75 / 74 | 64 / 57 / 68 |
+| average | 70 / 64 | 65 / 44 | 76 / 64 | |
+
+Targets: assault 65-75, boarding 60-70, raid 70-80 ("third"): all met per hull except the Arquitens boarding (59).
+"All" at least 15 points worse: met on average for boarding (21) and missed for raid (12) and assault (6, where nobody
+arrives late: only the mission's wear differs). Per hull the gap is large on the small hulls and small on the Victory raid
+and the Executor (a big garrison is still big without the third that went). Holds rarely decide a fight: late troops come
+in at most 3-4 rows from the objective and break a hold at once, so most losses are the defenders wiped out.
+
+Hash: attack determinism `036d02a6` (test/attack.mjs, 60 attacks). Engine 7/8/9 hashes unchanged: v6 regression
+`fb95f6a7`, map regression `4d09511b`, map engine 9 determinism `3cfb4a06`, map engine 9 regression `c23c380c`, flagship
+determinism `c57a7645`, flagship regression `e78e4249`, lane regression `492ce000`.
