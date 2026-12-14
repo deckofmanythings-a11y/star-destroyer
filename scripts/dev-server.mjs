@@ -1,6 +1,7 @@
 // Local dev server: static files + an offline stand-in for the fleet-api Edge Function.
 //   node scripts/dev-server.mjs [port]      then open http://localhost:4396/?offline=1
-// It runs the real js/game/rules.js against one save kept in .dev-save.json (delete it to start over).
+// It runs the real js/game/rules.js against one save kept in .dev-save.json (delete it to start over), or in the file
+// named by the SD_SAVE environment variable (e.g. a scratch save for testing, leaving .dev-save.json alone).
 // No auth, one player. Never deployed.
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
@@ -11,7 +12,7 @@ import { MAP_COMBAT } from '../js/data/version.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const port = +process.argv[2] || 4396;
-const saveFile = join(root, '.dev-save.json');
+const saveFile = process.env.SD_SAVE || join(root, '.dev-save.json');
 const load = () => (existsSync(saveFile) ? JSON.parse(readFileSync(saveFile, 'utf8')) : null);
 const store = (row) => writeFileSync(saveFile, JSON.stringify(row));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
@@ -65,6 +66,17 @@ const actions = {
   newOrders: () => withSave((g, now) => R.newOrders(g, now)),
   pack: (b) => withSave((g) => R.openPack(g, String(b.pack || ''), b.seat ? String(b.seat) : null)),
   deploy: (b) => withSave((g, now) => ({ report: R.runMission(g, b.plan || {}, now, { map: MAP_COMBAT || !!b.map }).report })),
+  // An attack on the flagship (docs/MAP-COMBAT.md section 13).
+  defend: (b) => withSave((g, now) => ({ report: R.defendAttack(g, b.plan || {}, now).report })),
+  // Dev only: an attack on the flagship now. b = { kind: 'assault'|'boarding'|'raid', faction: 'rebels'|'pirates',
+  // goal (a raid's: 'prisoner'|'prototype'|'reactor'|'intel'), diff: 2..4, went: 'none'|'some'|'all' (who is treated as
+  // having gone on the mission: arrives late aboard) }. Refused while one is pending.
+  devAttack: (b) => withSave((g, now) => {
+    if (g.attack) throw new R.GameError('An attack is already pending.');
+    const all = [...g.units.map(u => u.uid), ...g.heroes.map(h => h.uid)], went = b.went === 'all' ? all : b.went === 'some' ? all.filter((_, i) => i % 3 !== 2) : [];
+    g.attack = R.makeAttack(g, { kind: b.kind, faction: b.faction, goal: b.goal, diff: +b.diff || 3, seed: (Math.random() * 2 ** 32) >>> 0, at: now, went, after: { name: 'Dev attack', planet: 'Dev' }, patch: false });
+    return { attack: R.attackBrief(g.attack) };
+  }),
   // Dev only: free credits.
   devCredits: (b) => withSave((g) => { g.credits += +b.n || 5000; g.materiel += +b.n || 5000; }),
   // Dev only: one random item per arm you can use, at a chosen rarity floor.

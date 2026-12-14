@@ -125,6 +125,20 @@ const actions: Record<string, (uid: string, b: any) => Promise<unknown>> = {
     if (ins.error) console.error('sd_missions insert failed', ins.error.message);   // the save already counts; log only
     return out;
   },
+  // An attack on the flagship (0.12.0, docs/MAP-COMBAT.md section 13): the only action allowed while one is pending.
+  // b.plan = { place, stance, escort, launch } (rules.js attackInput). Logged with the missions, tpl 'attack_<kind>'.
+  async defend(uid, b) {
+    let m: any = null;
+    const out = await withSave(uid, (g, now) => { m = R.defendAttack(g, b.plan || {}, now); return { report: m.report }; });
+    const { input, battle, report } = m;
+    const ins = await db.from('sd_missions').insert({
+      user_id: uid, name: input.mission.name, tpl: 'attack_' + input.attack.kind, faction: input.mission.faction, diff: input.mission.diff,
+      result: battle.result, credits: 0, lost: report.losses.reduce((n: number, l: any) => n + l.dead, 0),
+      seed: input.seed, engine_version: input.engineVersion, hash: battle.hash, input,
+    });
+    if (ins.error) console.error('sd_missions insert failed', ins.error.message);
+    return out;
+  },
 };
 
 Deno.serve(async (req) => {
