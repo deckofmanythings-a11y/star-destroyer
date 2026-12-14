@@ -12,7 +12,7 @@ import { f, input, FORCES, FORCES_V6 } from './fixtures.mjs';
 import { mapClassFor, MAP_SIZE } from '../js/data/maps.js';
 import { mapEnemies, footprint, FLAG_RANGE, PD_RANGE, FLEE_FROM_TURN, FLEE_HP_PCT } from '../js/data/mapstats.js';
 
-const FLAG_PIN = 'b2780448';            // 0.12.0 balance pass: lighter flagship, launch rates, break-off (was e36e2ae1)
+const FLAG_PIN = 'e78e4249';            // 0.12.0 section 12 second part: hunters go for the flagship, lighter hull (was b2780448, e36e2ae1)
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; if (bad < 40) console.log('FAIL', m); } };
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
@@ -388,6 +388,7 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
   const HULLS = ['raider', 'arquitens', 'victory', 'imperial', 'executor'], ENEMY = ['reb_cr90', 'reb_ywing', 'reb_xwing', 'reb_awing', 'dro_munificent', 'dro_hyena', 'dro_vulture', 'pir_gunship', 'pir_z95', 'pla_cruiser', 'pla_fighter', 'reb_gr75'];
   const sum = { flagShots: 0, pdShots: 0, launches: 0, fled: 0, crippled: 0, capTurns: 0 }, res = { win: 0, loss: 0, withdrawn: 0 };
   let all = '', fledStages = 0, lossOnCripple = 0, advMoves = 0, holdMoves = 0, droidFled = 0, breakoffs = 0;
+  const HUNT = (type) => { const d = ENEMY_BY_ID[type]; return d.arm === 'capital' || (d.vs && d.vs.capital > 0); }, aim = { hunt: 0, huntFl: 0, other: 0, otherFl: 0 };
   for (let s = 1; s <= 200; s++) {
     const t = s % 5, hull = HULLS[t], n = 3 + (s % 6);
     const enemies = Array.from({ length: n + t * 2 }, (_, k) => ({ type: ENEMY[(s * 7 + k * 3) % ENEMY.length], vet: k % 3 }));
@@ -404,6 +405,11 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
     for (const k of Object.keys(sum)) sum[k] += tt[k];
     const st = a.events.find(e => e.t === 'stage');
     ok(!!st.flag && !!a.flagship, 'the flagship fights an engine 9 Space Battle ' + s);
+    // section 12, second part: who the enemy shoots at in the Space Battle (shots by its starfighters and capital ships)
+    for (const e of a.events.slice(0, a.events.findIndex(x => x.t === 'stageEnd'))) if (e.t === 'shot' && e.s === 'e' && !(e.k & 64)) {
+      const h = HUNT(enemies[e.u].type), atFl = e.to === force.length;
+      if (h) { aim.hunt++; aim.huntFl += atFl; } else if (ENEMY_BY_ID[enemies[e.u].type].arm === 'fighter') { aim.other++; aim.otherFl += atFl; }
+    }
     if (st.flag) {
       ok(st.flag.hp === a.flagship.start && a.flagship.max === st.flag.max && a.flagship.left <= a.flagship.start, 'flagship hull bookkeeping ' + s);
       if (ship.repair) ok(st.flag.hp <= st.flag.max >> 1, 'under repair: half its hull points at most ' + s);
@@ -442,6 +448,17 @@ const stageEv = (out) => out.events.find(e => e.t === 'stage');
   ok(holdMoves === 0 && advMoves > 0, `a holding flagship never moves ahead, an advancing one does (${holdMoves} / ${advMoves})`);
   ok(sum.crippled > 3 && sum.crippled === lossOnCripple, 'flagships get crippled sometimes: ' + sum.crippled);
   ok(breakoffs > 5, 'flagships left alone break off: ' + breakoffs);
+  // The flagship's hunters (enemy capital ships, bombers with a bonus against capital ships) go for her; other fighters do not.
+  { // a bomber with the flagship in reach attacks her: Y-wings against an advancing Arquitens and two TIE flights take her
+    // as their target far more often than X-wings (no bonus against capital ships) do in the same battles
+    const share = (type) => { let n = 0, at = 0; for (let s = 1; s <= 40; s++) {
+      const force = [f('tie_ln', 0), f('tie_ln', 1)], enemies = Array.from({ length: 4 }, () => ({ type, vet: 0 }));
+      const b = simulateMap(input(900 + s, [{ theater: 'space', enemies }], force, { engineVersion: 9, mapClass: 1, ship: { hull: 'arquitens', tracks: {}, hullPct: 100, repair: 0, stance: 'advance' }, foePct: [100] }));
+      for (const e of b.events) if (e.t === 'shot' && e.s === 'e') { n++; at += e.to === force.length; } } return [at, n]; };
+    const [ya, yn] = share('reb_ywing'), [xa, xn] = share('reb_xwing');
+    ok(yn > 100 && ya * 5 > yn * 2 && ya * xn * 4 > 5 * xa * yn, `a bomber with the flagship in reach attacks her: Y-wings ${ya}/${yn} shots at her, X-wings ${xa}/${xn}`);
+  }
+  ok(aim.huntFl * 100 > aim.hunt * 15 && aim.huntFl * aim.other * 2 > 3 * aim.otherFl * aim.hunt, 'hunters aim at the flagship far more than other fighters: ' + JSON.stringify(aim));
   ok(fledStages > 20 && sum.fled > 20 && droidFled === 0, `enemies flee (${fledStages} stages, ${sum.fled} units), droid and planetary fighters never: ${droidFled}`);
   console.log(`flagship (engine 9): 200 battles ${JSON.stringify(res)} ${JSON.stringify(sum)}, ${fledStages} stages with fled enemies, ${breakoffs} break-offs`);
   console.log('flagship regression hash (200 cases):', fnv1a(all));

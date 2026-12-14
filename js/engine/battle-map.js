@@ -55,6 +55,8 @@
 //   { t:'breakoff', u }              the flagship, alone for FLAG_ALONE_TURNS turns with no squadron left, breaks off: the
 //                                    stage is lost (it ends with stageEnd 'lost')
 //   beats   + 'crippled' (10), 'flee' (7, the first jump of a stage)
+// Targeting (engine 9, docs/MAP-COMBAT.md section 12, second part): enemy capital ships and enemy units with a vs.capital
+// bonus hunt the flagship in a Space Battle: she is their first target when they can shoot her, and they move to hit her.
 // Result additions (engine 9): flagship: { max, start, left, crippled } when it fought (hull points: full, at the start, left); fledPct = % of the
 //   threat points of every Space Battle fought that fled; stages[i].fled = [enemy index...] and stages[i].fledPct
 //   on a stage where any fled.
@@ -117,7 +119,7 @@ export function simulateMap(input) {
     if (FS) {
       const lv = sh.tracks || {}, lvl = (k) => Math.max(0, lv[k] | 0), under = (sh.repair | 0) > 0;
       const pct = Number.isInteger(sh.hullPct) ? Math.max(0, Math.min(100, sh.hullPct)) : 100;
-      let hp = Math.floor((FS.hp * pct) / 100);
+      let hp = pct > 0 ? Math.max(1, Math.floor((FS.hp * pct) / 100)) : 0;   // any hull left fights, if only with 1 point
       if (under) hp = Math.min(hp, FS.hp >> 1);
       if (hp > 0) flag = {
         side: 'p', idx: input.force.length, uid: 'flagship', flag: true, alive: 1, start: 1, dmg: FS.hp - hp,
@@ -600,21 +602,26 @@ export function simulateMap(input) {
       let m = fieldMemo[key];
       if (m && m.v === v) return m.cost;
       if (!m) m = fieldMemo[key] = { v: -1, cost: new Int32Array(N) };
-      field(u, kind === 'obj' ? [obj] : foeTiles(u), m.cost);
+      field(u, kind === 'obj' ? [obj] : kind === 'flag' ? tilesOf(fl) : foeTiles(u), m.cost);
       m.v = v;
       return m.cost;
     };
+    // Engine 9: the flagship's hunters. In a Space Battle with the flagship afloat, enemy capital ships and enemy units
+    // with an attack bonus against capital ships (Y-wings, Hyena bombers) go for her: of the targets they can shoot she
+    // comes first, and they head for a tile from which they can hit her (the shared field toward her tiles when she is
+    // out of this turn's reach). Every other unit chooses as before.
+    const hunts = (u) => !!fl && fl.alive > 0 && fl.on && u.side === 'e' && (u.cap || ((u.def.vs && u.def.vs.capital) | 0) > 0);
     // The enemy a shows up to shoot from (c, r), or null. face >= 0: a capital ship facing that way (nothing in its rear arc).
     // opp = the enemies to consider (default: all of them; a narrower list in the same order gives the same answer when
     // the rest are out of reach anyway).
     const pickTarget = (a, c, r, wantArc, face = -1, opp = others(a)) => {
-      const lead = a.stance === 'escort' && a.lead && a.lead.last ? a.lead.last : null;
+      const lead = a.stance === 'escort' && a.lead && a.lead.last ? a.lead.last : null, hunter = hunts(a);
       let best = null, bk = 0, bh = 0;
       for (let i = 0; i < opp.length; i++) {
         const t = opp[i];
         if (!canShoot(a, c, r, t)) continue;
         if (face >= 0 && !inArc(a, c, r, face, t)) continue;
-        if (t === lead) return t;
+        if (t === lead || (hunter && t === fl)) return t;
         let k;
         if (a.side === 'p' && fire.id === 'focus') k = hpLeft(t);
         else if (a.side === 'p' && fire.id === 'heavy') k = -Math.floor((t.def.atk * t.atkPct * efficacy(t.alive, t.def.size, t.def.slack)) / Math.max(1, hpLeft(t) * (t.tough || 100)));   // the most firepower silenced per point of damage
@@ -646,10 +653,15 @@ export function simulateMap(input) {
         return best;
       };
       if (st2 === 'advance') {
-        if (!u.ms.pass && pickTarget(u, u.c, u.r, false)) return own;
+        const hunter = hunts(u);
+        if (!u.ms.pass && (hunter ? pickTarget(u, u.c, u.r, false) === fl : pickTarget(u, u.c, u.r, false))) return own;
         // Only enemies within move + range (+ high ground) of u can be shot from any tile it reaches: each step costs ROAD at least.
         const reachT = Math.floor(budget / ROAD) + u.ms.range + HIGH_RANGE, near = [];
         for (const t of others(u)) { if (t.alive <= 0 || !t.on) continue; const q = nearTile(t, u.c, u.r); if (cheb(u.c, u.r, q[0], q[1]) <= reachT) near.push(t); }
+        if (hunter) {                                                                  // the flagship's hunters: a tile to hit her from, else close on her
+          if (!near.includes(fl)) return minField(sharedField(u, 'flag'));
+          near.length = 0; near.push(fl);
+        }
         let best = -1, bs = 0;
         for (const n of near.length ? cand : []) {
           const c = n % W, r = (n - c) / W, t = pickTarget(u, c, r, wantArc, -1, near);
@@ -659,7 +671,7 @@ export function simulateMap(input) {
           if (best < 0 || s > bs) { best = n; bs = s; }
         }
         if (best >= 0) return best;
-        return minField(sharedField(u, 'foe'));
+        return minField(sharedField(u, hunter ? 'flag' : 'foe'));
       }
       if (st2 === 'assault') return minField(sharedField(u, u.side === 'p' && captures ? 'obj' : 'foe'));
       if (st2 === 'escort') return minField(field(u, tilesOf(u.lead), scratch));
@@ -722,7 +734,7 @@ export function simulateMap(input) {
       if ((st2 === 'hold' || st2 === 'overwatch') && u.roused) st2 = 'advance';
       if (st2 === 'escort' && !(u.lead && u.lead.alive > 0 && u.lead.on)) st2 = 'advance';
       if ((st2 === 'flank_l' || st2 === 'flank_r') && u.turned) st2 = 'advance';
-      if (st2 === 'advance' && !u.ms.pass && pickTarget(u, u.c, u.r, false)) { fireFrom(u, false); return; }
+      if (st2 === 'advance' && !u.ms.pass && (hunts(u) ? pickTarget(u, u.c, u.r, false) === fl : pickTarget(u, u.c, u.r, false))) { fireFrom(u, false); return; }
       const R = reach(u, budget), own = u.r * W + u.c, dest = destination(u, R, budget);
       if (dest === own) { fireFrom(u, false); return; }
       const path = [];
@@ -830,14 +842,17 @@ export function simulateMap(input) {
       }
       put(u);
       let pick = null, pk = 0;
+      // A hunter of the flagship (above): plans that bring her into its arc first, then, of those that shoot at anything,
+      // the one that ends nearest her (the shared field toward her tiles).
+      const FF = hunts(u) ? sharedField(u, 'flag') : null;
       for (const p of plans) {
-        const [gc, gr] = midOf(p.c, p.r, p.f, u.len);
-        if (!pickTarget(u, gc, gr, false, p.f)) continue;
-        const key = p.k * 2 + (p.turn ? 1 : 0);
+        const [gc, gr] = midOf(p.c, p.r, p.f, u.len), tg = pickTarget(u, gc, gr, false, p.f);
+        if (!tg) continue;
+        const key = p.k * 2 + (p.turn ? 1 : 0) + (FF && tg !== fl ? (1 + FF[gr * W + gc]) * 4 : 0);
         if (!pick || key < pk) { pick = p; pk = key; }
       }
       if (!pick) {
-        const F = holds ? null : sharedField(u, 'foe'), opp = live(others(u));
+        const F = holds ? null : FF || sharedField(u, 'foe'), opp = FF ? [fl] : live(others(u));
         for (const p of plans) {
           const [gc, gr] = midOf(p.c, p.r, p.f, u.len);
           let near = null, nd = FAR;

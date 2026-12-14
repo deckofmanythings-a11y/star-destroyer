@@ -44,7 +44,7 @@ export const MAP_FOE_PCT_V8 = { space: [62, 70, 91, 270, 340], ground: [42, 81, 
 // tougher one: the stage's enemy list is repeated up to this % of its size (extra units that do not
 // fit in the enemy's deploy zone come on as reserves).
 // Deep Strike on the map: enemy strength by the run ship's hull, on top of the table above (fitted with test/run-sim.mjs).
-export const MAP_RUN_PCT = [99, 76, 66, 72];             // 0.12.0 balance pass (difficulty tables, flagship): refitted to the same finish rates (was 117, 77, 77, 86)
+export const MAP_RUN_PCT = [97, 85, 68, 73];             // 0.12.0 section 12 (difficulty tables, flagship, her hunters): refitted to the same finish rates (was 117 77 77 86, then 99 76 66 72)
 export const MAP_RUN_PCT_V8 = [105, 72, 79, 89];         // 0.9.0 to 0.11 (map engines 7 and 8)
 export const MAP_FOE_COUNT_PCT = { ground: [100, 100, 150, 224, 450] };
 export function mapEnemies(enemies, tier, theater) {
@@ -65,9 +65,10 @@ export const foeScaleAt = (tier, theater, p) => {
 // which a full force on a map handles better than it did in lanes. Kept for the record; nothing reads it now.
 export const MAP_DIFF_PCT_V8 = [100, 100, 100, 100, 108, 106];
 // Map engine 9 (0.12.0, docs/MAP-COMBAT.md section 12): on top of MAP_FOE_PCT, by theater, flagship (Raider .. Executor)
-// and difficulty 1..5, so that the stars mean the same on every hull. Fitted with test/difficulty-fit.mjs.
+// and difficulty 1..5, so that the stars mean the same on every hull. Fitted with test/difficulty-fit.mjs. Space at 4 and
+// 5 stars refitted (Arquitens .. Executor) after the flagship's hunters (section 12): was 229 192, 142 113, 123 102, 117 98.
 export const MAP_DIFF_PCT = {
-  space:     [[74, 81, 98, 245, 252], [115, 153, 170, 229, 192], [77, 96, 105, 142, 113], [48, 64, 87, 123, 102], [38, 60, 81, 117, 98]],
+  space:     [[74, 81, 98, 245, 252], [115, 153, 170, 245, 202], [77, 96, 105, 153, 123], [48, 64, 87, 137, 111], [38, 60, 81, 130, 109]],
   ground:    [[170, 209, 209, 229, 187], [153, 158, 150, 150, 145], [98, 145, 167, 188, 167], [52, 68, 89, 105, 92], [38, 58, 81, 109, 91]],
   objective: [[93, 117, 142, 128, 116], [89, 111, 119, 117, 100], [78, 78, 98, 105, 87], [156, 213, 258, 277, 245], [78, 111, 142, 170, 144]],
 };

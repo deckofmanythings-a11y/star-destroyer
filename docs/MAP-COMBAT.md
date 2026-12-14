@@ -1032,7 +1032,8 @@ filled (`fixtures.mjs stock`), no officers, no Covert Operations; every mission 
 
 ### Measured (100 missions per mission kind per cell; win % / members lost for good % / units destroyed per mission)
 
-Flagship crippled: 0.0% of space missions in every cell, both Captains (see "Where it misses").
+Flagship crippled: 0.0% of space missions in every cell, both Captains, with a full hull every mission. Superseded by
+"Second part" below (the flagship's hunters, her hull carried between missions).
 
 | Hull | Stars | default | skilled |
 |---|---|---|---|
@@ -1084,9 +1085,85 @@ thread, 80 default missions of every kind and difficulty, before -> after this p
   rule that ends lost fights earlier would bring this down.
 - **Units destroyed per mission** on the Imperial and Executor (5.6-10 at 4-5 stars) are far above 0.6-1.8: they
   deploy 24 and 36 units; per unit sent the rate matches the small hulls.
-- **Flagship crippled** never happens in these runs. Holding station (the default) she is not reached before the
-  squadrons decide the fight, and once they are gone she breaks off; even with stance Advance and 24 hull points left
-  she is crippled only now and then (`test/rules.mjs`). Hull points cannot fix that (the damage she takes in lost
-  battles is mostly 0); it would need enemies that go for her (a targeting rule) or a longer last stand.
+- **Flagship crippled** never happened in these runs (measured with a full hull every mission). Holding station (the
+  default) she was not reached before the squadrons decided the fight. Fixed in "Second part" below.
 - The skilled Captain is clearly ahead at 4 and 5 stars (+14 to +27 points of wins, about half the losses), at the
   low end of the 85-90 / 70-80 targets.
+
+### Second part: the flagship's hunters and her hull carried between missions
+
+Crippling (and the upgrades it destroys) is a decided feature, so 0% would not do. Engine 9 only; engines 7 / 8 and the
+engine 9 battles without a flagship are unchanged (`fb95f6a7`, `4d09511b`, `3cfb4a06`, `c23c380c`).
+
+**Targeting rule** (`battle-map.js`, `hunts(u)`): in a Space Battle with the flagship afloat and on the map, an enemy
+unit hunts her when it is a capital ship or has an attack bonus against capital ships (`vs.capital`: Y-wings, Hyena
+bombers). A hunter:
+- picks her first whenever she is among the targets it can shoot from where it fires (`pickTarget`: the same `canShoot`,
+  and for a capital ship the same arc);
+- moving (`destination`, stance advance, starfighters included): when she is within its move + range it takes the
+  reachable tile, of those it can hit her from, that scores best by the usual rule (arc, cover, path cost); when it can hit
+  her from none, or she is beyond that, it steps along the shared distance field toward her tiles (`sharedField(u, 'flag')`,
+  memoized like the field toward the enemy: no extra path search per unit). A non-starfighter hunter that can already
+  hit her stays put and fires;
+- as a capital ship (`activateCapital`): of its plans (quarter turn, then up to its move), the one that brings her into
+  its arc soonest; failing that, of the plans that shoot at anything, the one that ends nearest her on that field;
+  failing that, the one that closes on her.
+Every other enemy chooses as before. A hunter caught in the melee often cannot get through the squadrons (occupied tiles),
+which is what the screen is for.
+
+Also: a flagship with any hull left fights with at least 1 hull point (`hullPct` 1 on a 36-point hull used to round to 0).
+
+**Numbers** (old -> new): `FLAGSHIP` hp / armor: Raider 200 / 45 -> 36 / 10, Arquitens 360 / 50 -> 38 / 10, Victory
+700 / 60 -> 60 / 15, Imperial 1200 / 70 -> 220 / 15, Executor 2400 / 80 -> 660 / 20 (attack, shots, speed, launch
+unchanged). Space rows of `MAP_DIFF_PCT` at 4 and 5 stars refitted (`difficulty-fit.mjs 80 1234 s`; hunters chasing her
+took pressure off the squadrons, 5-star wins on the big hulls had risen 6-9 points): Arquitens 229 192 -> 245 202, Victory
+142 113 -> 153 123, Imperial 123 102 -> 137 111, Executor 117 98 -> 130 109. `MAP_RUN_PCT` 99 76 66 72 -> 97 85 68 73
+(Deep Strike finish rates had moved to 29 / 58 / 47 / 49%; now Raider 28% over 720 runs, Arquitens 40%, Victory 39%,
+Imperial 44% over 360; targets 28 / 38 / 40 / 47).
+`FLAG_ALONE_TURNS` stays 2, point defense and `FLAG_REPAIR_PCT` (34) unchanged:
+- longer last stands were tried (3, 4, 6, 8): a lone flagship then wins the battles her squadrons lost (Raider 5-star
+  interdiction wins 47% -> 86% -> 99% at 2 / 4 / 8), and the few enemies left barely reach her;
+- slower repair was tried (10 and 5% a mission): her damage per mission (under 5% of the old hull) never accumulated.
+Her hull is small because so few enemy shots reach her: 1 to 3 a Space Battle on average. With these numbers a bomber
+flight that gets through hurts; a Raider or Arquitens can be crippled by two or three volleys.
+
+**How it is measured** (`SD_CAMPAIGN=20 node test/difficulty-sim.mjs 80`): 80 campaigns of 20 missions per hull and
+difficulty, the mission kind drawn with the board's weights. Hull and repair carry over as in the game (crippled -> 25%
+and under repair, otherwise +34% a mission). The force is restocked every mission. Systems stay half-upgraded (as if
+lost levels were bought back). The skilled Captain also counts a crippled flagship against a plan, chooses Hold or
+Advance per mission, and with her hull under 50% or under repair takes a mission without a Space Battle instead.
+The 0% of the first part came from single missions with a full hull.
+
+Crippled, % of space missions fought (about 750 to 920 per cell; 1 to 3 stars 0.0 everywhere, both Captains):
+
+| Hull | default 4 | default 5 | skilled 4 | skilled 5 | default 4 / 5, shields and PD 0 | default 4 / 5, both maxed |
+|---|---|---|---|---|---|---|
+| Raider | 0.1 | 4.9 | 0.0 | 1.0 | 11.1 / 32.2 | 0.1 / 6.8 |
+| Arquitens | 0.0 | 9.5 | 1.1 | 1.3 | 14.8 / 42.0 | 0.0 / 0.5 |
+| Victory | 6.0 | 6.4 | 3.1 | 3.0 | 24.9 / 20.9 | 3.9 / 4.1 |
+| Imperial | 5.8 | 5.8 | 2.6 | 2.3 | 17.0 / 12.8 | 2.5 / 1.5 |
+| Executor | 5.3 | 4.8 | 1.8 | 2.4 | 11.5 / 17.2 | 2.5 / 2.9 |
+
+Targets: 0 / ~0 / <1 / 2-5 / 6-12 (default), skilled clearly lower. Misses: the Raider and Arquitens at 4 stars are near 0
+(they take half the 5-star damage, and a hull that survives two volleys rarely meets three); the Victory, Imperial and
+Executor take the same damage at 4 and 5 stars (their 5-star enemy is not stronger in space, `MAP_DIFF_PCT` falls where
+`DIFF_PCT` rises), so both sit between the two targets (4.8 to 6.4). The Raider at 5 stars (4.9) is just under.
+
+Win / loss after this part (single missions, full hull, 100 per kind; win % / members lost % / units destroyed), within
+3 points of the first part's table everywhere:
+
+| Hull | 4 default | 5 default | 4 skilled | 5 skilled |
+|---|---|---|---|---|
+| Raider | 71 / 45.1 / 0.50 | 48 / 55.7 / 0.58 | 89 / 22.7 / 0.23 | 74 / 27.1 / 0.29 |
+| Arquitens | 69 / 48.1 / 0.94 | 49 / 62.1 / 1.28 | 84 / 27.0 / 0.35 | 71 / 34.1 / 0.54 |
+| Victory | 66 / 58.0 / 1.82 | 50 / 64.2 / 2.25 | 84 / 33.4 / 0.57 | 74 / 37.1 / 0.69 |
+| Imperial | 72 / 59.6 / 5.30 | 50 / 70.5 / 7.28 | 87 / 39.0 / 1.97 | 75 / 44.3 / 2.47 |
+| Executor | 69 / 59.7 / 7.20 | 51 / 66.8 / 9.55 | 88 / 35.3 / 2.16 | 78 / 40.5 / 2.89 |
+
+1 to 3 stars are unchanged (1 star 100%, about 1.4% lost; 2 stars 100%, about 6%; 3 stars 93 / 97 / 100 / 100 / 100).
+Milliseconds per battle (one thread, 80 default missions): Raider 0.33, Arquitens 0.54, Victory 2.04, Imperial 4.70,
+Executor 7.53 (first part: 0.28 / 0.81 / 2.01 / 4.19 / 8.04); no slowdown.
+
+Hashes: engine 9 flagship determinism `c57a7645` (was `abab8fb5`), flagship regression `e78e4249` (was `b2780448`).
+`test/map-engine.mjs` checks that Y-wings take an advancing Arquitens as their target far more often than X-wings do in
+the same battles, and that hunters aim at her far more than other fighters across the 200 flagship battles.

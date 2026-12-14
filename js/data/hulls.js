@@ -76,12 +76,14 @@ export const allTracksMaxed = (ship) => TRACKS.every(t => (ship.tracks[t.id] | 0
 //   spd     initiative (slow)          launch  squadrons launched from the hangar per turn, before Flight Control
 // Move and range are data/mapstats.js FLAG_MOVE and FLAG_RANGE, scaled by the map's class like everyone's.
 export const FLAGSHIP = {
-  raider:    { hp: 200, atk: 45, armor: 45, shots: 1, spd: 4, launch: 1 },
-  arquitens: { hp: 360, atk: 55, armor: 50, shots: 1, spd: 3, launch: 2 },
-  victory:   { hp: 700, atk: 70, armor: 60, shots: 1, spd: 2, launch: 2 },
-  imperial:  { hp: 1200, atk: 85, armor: 70, shots: 2, spd: 2, launch: 4 },
-  executor:  { hp: 2400, atk: 100, armor: 80, shots: 3, spd: 1, launch: 6 },
+  raider:    { hp: 36, atk: 45, armor: 10, shots: 1, spd: 4, launch: 1 },
+  arquitens: { hp: 38, atk: 55, armor: 10, shots: 1, spd: 3, launch: 2 },
+  victory:   { hp: 60, atk: 70, armor: 15, shots: 1, spd: 2, launch: 2 },
+  imperial:  { hp: 220, atk: 85, armor: 15, shots: 2, spd: 2, launch: 4 },
+  executor:  { hp: 660, atk: 100, armor: 20, shots: 3, spd: 1, launch: 6 },
 };
+// Section 12 difficulty pass, first cut (hp / armor; never crippled once enemies could not reach her): raider 200/45,
+// arquitens 360/50, victory 700/60, imperial 1200/70, executor 2400/80.
 // 0.12.0 as first built (too strong: it all but won hard space battles alone and was never crippled):
 // raider 300/55/50/1/4/1, arquitens 600/70/60/1/3/1, victory 1400/95/75/2/2/2, imperial 2600/120/90/3/2/3, executor 6000/160/110/4/1/4.
 export const TURBO_ATK_PCT = 10;         // flagship attack per Turbolaser Batteries level

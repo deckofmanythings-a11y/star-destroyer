@@ -69,7 +69,7 @@ ok(MAP_ENGINE_VERSION < 9 || fnv1a(v9) === V9_PIN, 'the 0.12.0 map engine 9 hash
 // 0.12.0: the same with the flagship in the fight (hull, upgrades, damage, repair, stance, launch order), and fleeing enemies.
 import { HULLS } from '../js/data/hulls.js';
 let v9f = '';
-const V9F_PIN = 'abab8fb5';               // 0.12.0 balance pass: lighter flagship, launch rates, the flagship breaks off alone (was 7e41d9c3)
+const V9F_PIN = 'c57a7645';               // 0.12.0 section 12 second part: hunters go for the flagship, lighter hull (was abab8fb5, 7e41d9c3)
 for (let s = 1; s <= 150; s++) {
   const tier = s % 5, m = genMission(s * 6007, { tier, heroes: false }), force = FORCES_V6[tier];
   const lv = s % 3, ship = { turbo: lv, hull: HULLS[tier].id, tracks: { turbo: lv, shields: lv, pd: (s >> 1) % 3, flight: s % 2 }, hullPct: 40 + (s % 7) * 10, repair: s % 9 ? 0 : 1, stance: s % 2 ? 'hold' : 'advance' };
