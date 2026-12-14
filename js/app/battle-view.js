@@ -10,7 +10,7 @@ import { simulate } from '../engine/battle.js';
 import { simulateMap, mapCompatible } from '../engine/battle-map.js';
 import { playMapBattle } from './map-view.js';
 import { engineCompatible } from '../data/version.js';
-import { UNIT_BY_ID } from '../data/units.js';
+import { UNIT_BY_ID, unitDefAt } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef } from '../data/heroes.js';
 import { HULL_BY_ID, TRACKS } from '../data/hulls.js';
@@ -77,7 +77,7 @@ export function renderBattle(panel, ctx) {
 
   // Our side: names and running counts carry over between stages.
   const ours = inp.force.map(f => {
-    const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : UNIT_BY_ID[f.type];
+    const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : unitDefAt(f.type, inp.engineVersion);
     const size = !f.solo && f.size > 0 ? f.size : def.size, alive = Math.max(0, Math.min(size, f.alive | 0));
     return { name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: def.short, arm: def.arm, size, mhp: def.mhp, alive, dmg: 0, vet: f.vet || 0, lead: f.hero ? HERO_BY_ID[f.hero.id].name : '' };
   });

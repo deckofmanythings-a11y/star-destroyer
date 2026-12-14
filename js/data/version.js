@@ -9,7 +9,11 @@ export const ENGINE_VERSION = 6;
 export const COMPAT_VERSIONS = [6];
 // 7 (0.12.0): the flagship fights in space battles: ship.hullPct, ship.repair and three new upgrade tracks (shields,
 // pd, flight). A version 6 save is migrated (rules.js migrate) with nothing lost; anything older starts again.
-export const SAVE_VERSION = 7;
+// 8 (0.13.0): an Occupier Tank Section is two tanks, not three (map engine 10, engine/battle-map.js). Units, and a Deep
+// Strike run's units, with more tanks than their berth now seats keep the best (rules.js occupierTo8); nothing else changes.
+// The lane engine (ENGINE_VERSION 6, off since 0.8.0) keeps the three 30 hp tanks, so its battles replay as recorded; were
+// MAP_COMBAT ever turned off again, it would need a version of its own for the two-tank section.
+export const SAVE_VERSION = 8;
 // Map combat (docs/MAP-COMBAT.md). false: missions are fought on the lane engine, and the map engine runs only in the
 // offline dev build with ?map=1. true: every mission and Deep Strike run is fought on the map engine. One switch for
 // the server and the client; missions already fought keep replaying on the engine that fought them.

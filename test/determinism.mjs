@@ -82,5 +82,28 @@ for (let s = 1; s <= 150; s++) {
 }
 console.log('map engine 9 flagship determinism hash (150 cases):', fnv1a(v9f));
 ok(fnv1a(v9f) === V9F_PIN, 'the 0.12.0 map engine 9 flagship hash is unchanged');
+// 0.13.0: map engine 10, the two-tank Occupier section. The same missions and forces as the engine 9 pins, with each
+// section the size the rules now send (data/units.js berthSize); engine 9 inputs keep replaying the three-tank section.
+import { playerUnit } from '../js/engine/battle.js';
+import { berthSize } from '../js/data/units.js';
+const hpOf = (f, v) => { const u = playerUnit(f, 0, v); return u.alive * u.def.mhp; };
+const occ = (n, size) => ({ uid: 'o', type: 'occupier', name: 'T', alive: n, size, vet: 0, hero: null });
+ok(hpOf(occ(3, 3), 9) === 90 && hpOf(occ(2, 2), 10) === 90, 'a full section is 90 hp on engine 9 (3 x 30) and engine 10 (2 x 45)');
+ok(hpOf(occ(1, 1), 9) === 30 && hpOf(occ(1, 1), 10) === 45, 'the Raider\'s lone tank: 30 hp on engine 9, 45 on engine 10');
+ok(playerUnit(occ(3, 3), 0, 9).def.atk === playerUnit(occ(2, 2), 0, 10).def.atk, 'attack is per section, unchanged');
+ok(playerUnit({ ...occ(3), size: undefined }, 0, 6).def.size === 3 && playerUnit({ ...occ(3), size: undefined }, 0, 10).def.size === 2, 'no size given: the type\'s size on that engine');
+let v10 = '';
+const V10_PIN = '533121e0';               // 0.13.0: two-tank Occupier sections
+for (let s = 1; s <= 150; s++) {
+  const tier = s % 5, m = genMission(s * 6007, { tier, heroes: false });
+  const force = FORCES_V6[tier].map(x => (x.type === 'occupier' ? { ...x, size: berthSize(HULLS[tier].id, 'occupier'), alive: Math.min(x.alive, berthSize(HULLS[tier].id, 'occupier')) } : x));
+  const inp = { ...input(s, m.stages, force), engineVersion: 10, mapClass: mapClassFor(tier), stages: m.stages.map(st => ({ ...st, enemies: mapEnemies(st.enemies, tier, st.theater) })) };
+  const a = simulateMap(inp), b = simulateMap(JSON.parse(JSON.stringify(inp)));
+  ok(a.hash === b.hash && JSON.stringify(a.events) === JSON.stringify(b.events), 'engine 10 hash stable ' + s);
+  ok(JSON.stringify(aftermath(inp, a)) === JSON.stringify(aftermath(inp, b)), 'engine 10 aftermath stable ' + s);
+  v10 += a.hash;
+}
+console.log('map engine 10 determinism hash (150 cases):', fnv1a(v10));
+ok(MAP_ENGINE_VERSION > 10 || fnv1a(v10) === V10_PIN, 'the 0.13.0 map engine 10 hash is unchanged');
 console.log('regression hash (300 cases):', fnv1a(all));
 console.log(bad ? `determinism: ${bad} failures` : 'determinism ok'); process.exit(bad ? 1 : 0);

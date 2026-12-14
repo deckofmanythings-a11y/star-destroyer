@@ -1394,3 +1394,70 @@ in at most 3-4 rows from the objective and break a hold at once, so most losses 
 Hash: attack determinism `036d02a6` (test/attack.mjs, 60 attacks). Engine 7/8/9 hashes unchanged: v6 regression
 `fb95f6a7`, map regression `4d09511b`, map engine 9 determinism `3cfb4a06`, map engine 9 regression `c23c380c`, flagship
 determinism `c57a7645`, flagship regression `e78e4249`, lane regression `492ce000`.
+
+## 14. Map engine 10: the two-tank Occupier section (0.13.0, 2026-12-14)
+
+The 3D client draws the TX-225 much bigger, two to a tile, so the Occupier Tank Section is now two tanks, not three.
+No rule changes; only the unit's numbers, and the version they are read with.
+
+### Data (old -> new)
+
+| | 0.12 | 0.13.0 |
+|---|---|---|
+| `units.js` occupier `size` / `mhp` | 3 / 30 | 2 / 45 |
+| `BERTH_SEATS.tank` (Raider .. Executor) | 1, 3, 3, 3, 3 | 1, 2, 2, 2, 2 |
+| `atk` / `armor` / `slack` / `spd` / `cost` | 32 / 30 / 0 / 5 / 300 | unchanged |
+| Armor Requisition (whole pack, Imperial and Executor) | 175 a head x 3 = 525 | fixed `price: 525` |
+| `rules.js` `FIELD_VALUE.tank` (price per head) | 100 | 150 (the same 300 a berth, so `fieldPct` and mission scale are unchanged) |
+
+`atk` is the whole unit's attack at full efficacy (`combat.js efficacy`: alive / (size - slack)), not per member, and
+`armor` is taken off every hit, so only `mhp` scales: a full section is 90 hp, 32 attack and 30 armor on both. Costs per
+section are unchanged; costs per tank follow from `cost / size`: recruiting 300, a tank to reinforce 45 on the Imperial
+and Executor (was 30; 90 a section either way), dismiss refund 75 a full section, 150 a head in the Codex. The named
+Vehicle Allocation pack (175, one vehicle of a random type) is unchanged, so a named section on the Arquitens or Victory
+fills with two pulls instead of three. A Raider's berth still seats one tank, now the 45 hp one.
+
+Fewer, bigger steps: a section fights at 100% until it has taken 45 damage (was 30), then 50% (was 67%, then 33%).
+Losing one tank of two is a bigger step; a section is destroyed a little more often.
+
+### Versions
+
+- **Map engine 10** (`MAP_ENGINE_VERSION`, compat `[7, 8, 9, 10]`). A battle input names its units by type and size and
+  the engine reads the rest from `data/units.js`, so a battle recorded on 7 to 9 replays bit for bit only with the old
+  section: `units.js UNIT_V9` and `unitDefAt(type, engineVersion)` give the occupier `size: 3, mhp: 30` below engine 10
+  (`engine/battle.js playerUnit`; the replay views use it for their hp bars). The lane engine (`ENGINE_VERSION` 6, off
+  since 0.8.0) always reads the old section. Every frozen hash is unchanged; a new pin covers engine 10
+  (test/determinism.mjs `533121e0`).
+- **Save version 8** (`rules.js migrate`, `occupierTo8`, on the save and on a Deep Strike run in progress): a section
+  with more tanks than its berth seats keeps the best. Named: the highest-ranked (XP, then roll order); the rest are
+  discharged, wounds stay, the unit's gear and leader stay. Whole: str drops to 2, those recovering are discharged first
+  (the soonest back kept), XP is kept, the roster keeps the Captain's names first. Sections of two or one, and every
+  other type, are left alone; a 6 save goes on through 7 to 8.
+
+### Measured (paired, same missions and seeds; every armor berth holds Occupiers; Ground Assault missions; half / maxed systems; 300 a cell)
+
+Win % before -> after, difficulty 2 / 3 / 4:
+
+| | half | maxed |
+|---|---|---|
+| Raider (bay built) | 100 / 87 / 65 -> 100 / 90 / 75 | 100 / 83 / 57 -> 100 / 85 / 70 |
+| Arquitens | 99 / 95 / 56 -> 99 / 95 / 57 | 99 / 99 / 71 -> 100 / 99 / 73 |
+| Victory | 100 / 96 / 39 -> 100 / 97 / 39 | 100 / 100 / 82 -> 100 / 100 / 83 |
+| Imperial | 100 / 100 / 31 -> 100 / 100 / 32 | 100 / 99 / 28 -> 100 / 99 / 28 |
+| Executor | 100 / 100 / 43 -> 100 / 100 / 45 | 100 / 100 / 91 -> 100 / 100 / 91 |
+
+From the Arquitens on everything is within noise (tank hp lost for good 0 to 4 points lower, sections destroyed 0 to 2
+points higher). On the Raider the lone tank is 1.5x as tough: Ground Assault wins rise 3 points at 3 stars and 10 to 13 at
+4, and its tank losses halve. `test/difficulty-sim.mjs 100 01234 d 234` (the default Captain, mixed forces): every hull
+from the Arquitens on unchanged; Raider 4 stars 71 -> 74% (uprising 69 -> 78, garrison 58 -> 68). The Raider's Proving
+Action (a hideout: space and objective) has no tanks in it. Not applied: `MAP_FOE_PCT.ground[0]` 44 -> 48 with
+`MAP_FOE_BARE.ground[0]` 131 -> 120 measured back to the old Raider-with-tank win rates while leaving a Raider without
+one where it was.
+
+### Servers and clients
+
+Publish the client first, then sync and deploy `fleet-api`. A new client with the old server replays engine 9 inputs on
+the old section (hashes match) and shows 3-tank sections as 3/2 until the server migrates the save. An old client with the
+new server cannot play engine 10 battles back: it shows the result only (no mismatch toast), and may offer a Reinforce or
+a seat the server then refuses; a reload fixes it. The Unity client needs the engine, data and game folders re-synced, and
+any fixture of its own that sizes an Occupier from `UNIT_BY_ID.size` rather than from a recorded input.

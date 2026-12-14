@@ -3,7 +3,7 @@
 // camera (cuts, punch-ins, slow motion, shake), and tactical, a fixed top-down view of the whole field.
 // battle-view.js owns the screen, the report and the after-action; this file only plays the log.
 import { el, esc } from './ui.js';
-import { UNIT_BY_ID } from '../data/units.js';
+import { unitDefAt } from '../data/units.js';
 import { ENEMY_BY_ID, FACTIONS } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef } from '../data/heroes.js';
 import { THEATERS, ENV_PENALTY_PCT, ENV_THEATERS } from '../data/combat.js';
@@ -67,7 +67,7 @@ export function playMapBattle(panel, c) {
 
   // ---- the model the canvas shows
   const ours = inp.force.map((f, idx) => {
-    const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : UNIT_BY_ID[f.type];
+    const def = f.solo ? heroUnitDef(HERO_BY_ID[f.solo]) : unitDefAt(f.type, inp.engineVersion);   // the numbers it was fought with
     const ms = mapStat(def, f.solo ? HERO_BY_ID[f.solo] : null);
     return { side: 'p', idx, name: f.solo ? HERO_BY_ID[f.solo].name : f.name, short: f.solo ? HERO_BY_ID[f.solo].name.split(' ').pop().slice(0, 5).toUpperCase() : def.short, color: ARM_COLOR[def.arm] || '#e6ecf2', img: portrait(f.solo || f.type),
       big: !!ms.big, len: ms.big ? 2 : 1, cap: false, size: !f.solo && f.size > 0 ? f.size : def.size, mhp: def.mhp, alive: Math.max(0, Math.min(!f.solo && f.size > 0 ? f.size : def.size, f.alive | 0)), dmg: 0, x: 0, y: 0, f: 0, on: false, hid: false, flash: 0, hit: 0 };

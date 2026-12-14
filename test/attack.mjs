@@ -270,7 +270,7 @@ const weak = { ATTACK_FOE_PCT: { raid: [1, 1, 1, 1, 1] } }, weakBoard = { ATTACK
   ok(g.attack === null && g.attackLast === 0 && g.intelLeak === 0, 'newGame: no attack');
   const v6 = clone(g); v6.v = 6; delete v6.attack; delete v6.attackLast; delete v6.intelLeak; delete v6.ship.hullPct;
   const m6 = R.migrate(v6, now);
-  ok(m6.v === 7 && m6.attack === null && m6.attackLast === 0 && m6.intelLeak === 0, 'v6 -> v7: no attack');
+  ok(m6.v === 8 && m6.attack === null && m6.attackLast === 0 && m6.intelLeak === 0, 'v6 -> v8: no attack');
   const v7 = clone(g); delete v7.attack; delete v7.attackLast; delete v7.intelLeak;
   const m7 = R.migrate(v7, now);
   ok(m7.attack === null && m7.attackLast === 0 && m7.intelLeak === 0, 'v7 save without the fields gets them');

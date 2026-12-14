@@ -99,8 +99,10 @@ import { FLAGSHIP, TURBO_ATK_PCT, SHIELD_ARMOR, HULL_BY_ID } from '../data/hulls
 //     footprint of several tiles by their real length, turn at most a quarter turn a turn, move only forward and cannot
 //     fire into their rear arc. See docs/MAP-COMBAT.md section 10. Battles recorded on 7 and 8 replay on the old rules
 //     and the old maps.
-export const MAP_ENGINE_VERSION = 9;
-export const MAP_COMPAT_VERSIONS = [7, 8, 9];
+// 10 (0.13.0): no rule change. The Occupier Tank Section is two tanks of 45 hp (was three of 30: data/units.js); battles
+//     recorded on 7 to 9 replay with the old section (data/units.js UNIT_V9, engine/battle.js playerUnit).
+export const MAP_ENGINE_VERSION = 10;
+export const MAP_COMPAT_VERSIONS = [7, 8, 9, 10];
 export const mapCompatible = (v) => MAP_COMPAT_VERSIONS.includes(v);
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
@@ -112,7 +114,7 @@ export function simulateMap(input) {
   const rng = createRng(input.seed);
   const v8 = input.engineVersion >= 8, v9 = input.engineVersion >= 9;
   const ev = [];
-  const force = input.force.map(playerUnit);
+  const force = input.force.map((f, i) => playerUnit(f, i, input.engineVersion));
   const ord = input.orders || {};
   const doc = DOCTRINE_BY_ID[ord.doctrine] || {}, fire = FIRE_BY_ID[ord.fire] || { id: 'line' }, sup = SUPPORT_BY_ID[ord.support] || {};
   const planId = ord.orbital === 'barrage' ? 'barrage' : (ORBITAL_BY_ID[ord.orbital] || { id: 'spread' }).id;

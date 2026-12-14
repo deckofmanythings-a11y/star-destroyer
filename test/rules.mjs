@@ -390,7 +390,7 @@ console.log('orders ok');
   assert.deepEqual(sizes('tie_defender'), [2, 2, 4, 4, 8]);
   assert.deepEqual(sizes('death_trooper'), [8, 8, 8, 8, 8]);
   assert.deepEqual(sizes('dark_trooper'), [6, 6, 6, 6, 6]);
-  assert.deepEqual(sizes('occupier'), [1, 3, 3, 3, 3]);
+  assert.deepEqual(sizes('occupier'), [1, 2, 2, 2, 2]);                        // 0.13.0: two tanks a section (was [1, 3, 3, 3, 3])
   assert.deepEqual(sizes('at_st'), [0, 1, 2, 2, 2]);
   assert.deepEqual(sizes('at_dp'), [0, 1, 2, 2, 2]);
   assert.deepEqual(sizes('at_at'), [0, 0, 1, 1, 1]);
@@ -421,7 +421,7 @@ console.log('orders ok');
   // migrate: anything older is replaced by a fresh save (the ship's name kept); a current save passes through
   { const old = { v: 5, credits: 99999, materiel: 5, ship: { hull: 'victory', name: 'Old Faithful', tracks: { barracks: 1 } }, units: [{ uid: 'u1', type: 'stormtrooper', name: 'A', xp: 900, str: 10, out: [], gear: {} }], heroes: [{ uid: 'h1', id: 'vader' }], gear: [{ uid: 'g1' }], schematics: 9, rooms: { bacta_ward: 3 } };
     const m = R.migrate(old, now);
-    assert.equal(m.v, 7); assert.equal(m.ship.hull, 'raider'); assert.equal(m.ship.name, 'Old Faithful'); assert.equal(m.credits, START_CREDITS);
+    assert.equal(m.v, 8); assert.equal(m.ship.hull, 'raider'); assert.equal(m.ship.name, 'Old Faithful'); assert.equal(m.credits, START_CREDITS);
     assert.deepEqual([m.heroes.length, m.gear.length, m.schematics, Object.keys(m.rooms).length], [0, 0, 0, 0], 'nothing carried over');
     assert.ok(m.units.every(u => u.members), 'the fresh force');
     assert.equal(R.migrate({ v: 4, ship: { name: '' } }, now).ship.name, 'Raider', 'an unnamed old save still gets a ship');
@@ -434,12 +434,77 @@ console.log('orders ok');
     delete g.ship.hullPct; delete g.ship.repair;
     g.run = { step: 2, ship: { hull: 'raider', name: 'Old Faithful', tracks: { barracks: 0, hangar: 0, bay: 1, bridge: 1, turbo: 2, medbay: 0 }, at: 5, extra: 1 }, units: [], heroes: [] };
     const before = JSON.parse(JSON.stringify(g)), m = R.migrate(g, now);
-    assert.equal(m.v, 7);
+    assert.equal(m.v, 8, 'on through 7 to 8');
     assert.deepEqual([m.ship.hullPct, m.ship.repair, m.ship.tracks.shields, m.ship.tracks.pd, m.ship.tracks.flight], [100, 0, 0, 0, 0]);
     assert.deepEqual([m.run.ship.hullPct, m.run.ship.repair, m.run.ship.tracks.flight, m.run.ship.extra], [100, 0, 0, 1]);
     const strip = (x) => { const c = JSON.parse(JSON.stringify(x)); c.v = 6; for (const sh of [c.ship, c.run && c.run.ship]) if (sh) { delete sh.hullPct; delete sh.repair; for (const k of ['shields', 'pd', 'flight']) delete sh.tracks[k]; } return c; };
     assert.deepEqual(strip(m), before, 'nothing else changed: units, heroes, gear, credits, board, memorial, run');
     assert.equal(R.migrate(m), m, 'the migrated save passes through');
+    const notes = R.upkeep(m, now); assert.ok(Array.isArray(notes), 'a migrated save runs upkeep');
+  }
+  // migrate 7 -> 8 (0.13.0): an Occupier section seats two tanks, not three. Who stays: named, the highest-ranked (XP, then
+  // roll order); whole, the fit first (the soonest back next), XP kept, the Captain's names kept on the roster.
+  { const at7 = (hull) => { const x = at(hull); x.v = 7; x.units = []; return x; };
+    const plain = (x) => JSON.parse(JSON.stringify(x));
+    // Whole units (Imperial): full, with one or two recovering, already two, a lone survivor; other types untouched
+    const g = at7('imperial'), gear = { weapon: { uid: 'tw', base: 'heavy_lasers', rarity: 'standard', affixes: [] } };
+    const full = platoon(g, 'occupier', 3, { xp: 450, gear }); full.roster[2].name = 'Old Smoky';
+    const hurt1 = platoon(g, 'occupier', 3, { xp: 120, out: [now + 9000] });
+    const hurt2 = platoon(g, 'occupier', 3, { out: [now + 9000, now + 4000] });
+    const allOut = platoon(g, 'occupier', 3, { out: [now + 3000, now + 1000, now + 2000] });
+    const two = platoon(g, 'occupier', 2, { out: [now + 1000] }), one = platoon(g, 'occupier', 1);
+    const walkers = platoon(g, 'at_st', 2, { out: [now + 1000] }), troops = platoon(g, 'stormtrooper', 10, { out: [now + 1, now + 2, now + 3] });
+    g.heroes.push({ uid: 'hT', id: 'kallus', xp: 0, woundedUntil: 0, unit: full.uid, gear: {} });
+    g.taskForces.push({ id: 'tf1', name: 'Armor', units: [full.uid, hurt1.uid, walkers.uid] });
+    const keep = plain([two, one, walkers, troops]), tfs = plain(g.taskForces), roster0 = full.roster.map(r => r.id);
+    const m = R.migrate(g, now);
+    assert.equal(m, g); assert.equal(m.v, 8);
+    assert.deepEqual([full.str, full.xp, full.out, full.gear.weapon.uid], [2, 450, [], 'tw'], 'a full section: two tanks, same XP, gear on');
+    assert.deepEqual(full.roster.map(r => r.id), [roster0[0], roster0[2]], 'the named tank stays on the roster');
+    assert.equal(m.heroes[0].unit, full.uid, 'its officer still leads it');
+    assert.deepEqual([hurt1.str, hurt1.out, hurt1.xp, hurt1.roster.length], [2, [], 120, 2], 'one of three recovering: the two fit stay');
+    assert.deepEqual([hurt2.str, hurt2.out], [2, [now + 4000]], 'two of three recovering: one fit and the soonest back stay');
+    assert.deepEqual([allOut.str, allOut.out], [2, [now + 1000, now + 2000]], 'all three recovering: the two soonest back stay');
+    assert.deepEqual(plain([two, one, walkers, troops]), keep, 'sections within their berth and other types are untouched');
+    assert.deepEqual(plain(m.taskForces), tfs, 'task forces unchanged (no unit is removed)');
+    for (const u of [full, hurt1, hurt2, allOut]) { assert.equal(R.strOf(u), R.sizeOf(m, u)); assert.ok(u.out.length <= u.str && R.active(u, now) >= 0); }
+    assert.deepEqual([R.reinforceCost(m, full), R.reinforceCost(m, one), R.dismissRefund(full), R.recruitCost(m, 'occupier')], [0, 45, 75, 300], 'a section costs and refunds as three tanks did; a tank to replace is 45 (was 30 a tank, 90 a section either way)');
+    // Named units (Victory): the best two by rank, then XP; wounds kept; the third discharged; the gear stays
+    const v = at7('victory');
+    const n3 = squad(v, 'occupier', 3, { ranks: [0, 2, 0], xps: [500, 0, 100], wounded: [0, now + 5000, 0], gear });
+    const ids = n3.members.map(x => x.id);
+    const tie = squad(v, 'occupier', 3, { xps: [10, 10, 10] }), tieIds = tie.members.map(x => x.id);
+    const n2 = squad(v, 'occupier', 2, { ranks: [1, 0] }), n2Before = plain(n2);
+    const att = squad(v, 'at_st', 2);
+    R.migrate(v, now);
+    assert.deepEqual(n3.members.map(x => x.id), [ids[0], ids[1]], 'the Lieutenant and the most experienced crewman stay, in roll order');
+    assert.equal(n3.members[1].woundedUntil, now + 5000, 'a wounded member keeps the timer');
+    assert.equal(n3.gear.weapon.uid, 'tw'); assert.equal(R.unitXp(n3, now), 500, 'XP: the average of the fit');
+    assert.deepEqual(tie.members.map(x => x.id), tieIds.slice(0, 2), 'equal rank and XP: roll order decides');
+    assert.deepEqual(plain(n2), n2Before, 'two tanks: untouched'); assert.equal(att.members.length, 2);
+    assert.ok(R.seatsFor(v, 'occupier').length === 0 || R.seatsFor(v, 'occupier').every(x => x === 'new'), 'no section has an empty seat to fill');
+    // A Raider: one tank a berth, nothing to do
+    const r = at7('raider'); squad(r, 'occupier', 1, { ranks: [1] }); squad(r, 'stormtrooper', 6);
+    const rb = plain(r), rm = R.migrate(r, now); rb.v = 8;
+    assert.deepEqual(plain(rm), rb, 'a Raider save changes only its version');
+    // No Occupiers at all
+    const none = at7('executor'); platoon(none, 'at_at', 1); platoon(none, 'tie_ln', 12, { out: [now + 5] });
+    const nb = plain(none); nb.v = 8;
+    assert.deepEqual(plain(R.migrate(none, now)), nb, 'a save without tanks changes only its version');
+    // A Deep Strike run in progress (its own hull and clock in steps), the main ship a Raider
+    const runOn = (hull) => { const x = at7('raider'); squad(x, 'occupier', 1); x.run = { step: 3, phase: 'mission', ship: { hull, name: 'Sortie', tracks: { barracks: 1, hangar: 1, bay: 1, bridge: 1, turbo: 1, medbay: 0, shields: 0, pd: 0, flight: 0 }, at: 5, hullPct: 100, repair: 0 }, units: [], heroes: [], gear: [], nextId: 50, board: { until: 0, offers: [] } }; return x; };
+    const d = runOn('imperial'), ru = platoon(d.run, 'occupier', 3, { xp: 300, out: [5] }), main0 = plain(d.units);
+    R.migrate(d, now);
+    assert.deepEqual([ru.str, ru.out, ru.xp], [2, [], 300], 'a run\'s whole section: two fit tanks');
+    assert.deepEqual(plain(d.units), main0, 'the main ship\'s lone tank is untouched');
+    const e = runOn('victory'), rn = squad(e.run, 'occupier', 3, { ranks: [0, 0, 1], wounded: [4, 0, 0] }), rnIds = rn.members.map(x => x.id);
+    R.migrate(e, now);
+    assert.deepEqual([rn.members.map(x => x.id), rn.members[0].woundedUntil], [[rnIds[0], rnIds[2]], 4], 'a run\'s named section keeps its Commander; the wound (in steps) stays');
+    // Version 6 straight through to 8; and migrating twice changes nothing
+    const old = at('imperial'); old.v = 6; old.units = []; delete old.ship.hullPct; platoon(old, 'occupier', 3);
+    const o8 = R.migrate(old, now);
+    assert.deepEqual([o8.v, o8.ship.hullPct, o8.units[0].str], [8, 100, 2], 'version 6 migrates through 7 to 8');
+    const again = plain(o8); assert.equal(R.migrate(o8, now), o8); assert.deepEqual(plain(o8), again, 'migrate twice: nothing more changes');
     const notes = R.upkeep(m, now); assert.ok(Array.isArray(notes), 'a migrated save runs upkeep');
   }
 
@@ -604,7 +669,7 @@ console.log('orders ok');
     assert.deepEqual([a.members.length, R.unitById(g, b.uid), c.members.length, c.gear.weapon.uid], [2, undefined, 1, 'gc']);
     const t = R.newGame(now, 'Tanks'); t.units = []; t.ship.hull = 'arquitens';
     const x = squad(t, 'occupier', 1), y = squad(t, 'occupier', 1); R.mergeForHull(t, 'raider');
-    assert.equal(x.members.length, 2); assert.ok(!R.unitById(t, y.uid), 'tanks Raider (1) to Arquitens (3)');
+    assert.equal(x.members.length, 2); assert.ok(!R.unitById(t, y.uid), 'tanks Raider (1) to Arquitens (2)');
   }
   { // named to whole: soldiers at the Victory; head count, average XP, wounded timers and the names carry over
     const g = R.newGame(now, 'Whole'); g.units = []; g.ship.hull = 'victory';

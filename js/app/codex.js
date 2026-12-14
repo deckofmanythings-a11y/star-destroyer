@@ -166,7 +166,7 @@ export function renderCodex(panel) {
     ${table(['Rank', 'XP', 'Attack', 'Armor', 'Hero level bonus'], vetRows)}
 
     <h2>Berths and formations</h2>
-    <p>A berth holds one unit of one type. How many it seats depends on the hull and the type. A ground berth holds one kind of vehicle. A soldier berth is a squad; fighters fly as an element of two or three, a squadron of six or a wing of twelve; walkers form a lance.</p>
+    <p>A berth holds one unit of one type. How many it seats depends on the hull and the type. A ground berth holds one kind of vehicle. A soldier berth is a squad; fighters fly as an element of two or three, a squadron of six or a wing of twelve; walkers form a lance, and tanks a section of two.</p>
     ${table(['Members per berth', ...HULLS.map(h => esc(h.short))], [
       ['Soldiers', ...BERTH_SEATS.soldier], ['TIEs', ...BERTH_SEATS.tie], ['Gunboats, TIE Defenders', ...BERTH_SEATS.heavy],
       ['AT-AT', ...BERTH_SEATS.at_at.map(n => n || '–')], ['AT-ST, AT-AP', ...BERTH_SEATS.walker.map(n => n || '–')], ['Tanks', ...BERTH_SEATS.tank],

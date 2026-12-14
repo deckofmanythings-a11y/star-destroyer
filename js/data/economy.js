@@ -79,14 +79,16 @@ export const PACKS = [
     desc: 'One full squad. Usually Stormtroopers, sometimes specialists or elites.' },
   { id: 'fighter', name: 'Starfighter Requisition', arm: 'fighter', level: 'whole', head: 55, table: FTR_TABLE, vet: VET,
     desc: 'One full squadron or wing. Usually TIE/ln, sometimes Interceptors, Gunboats or Defenders.' },
-  { id: 'armor', name: 'Armor Requisition', arm: 'armor', level: 'whole', head: 175, table: ARM_TABLE, vet: VET_ARMOR,
+  // A fixed price since 0.13.0, when a tank berth went from 3 seats to 2: 175 a head x 3, as before (issued only on the
+  // Imperial and Executor, which both seated three).
+  { id: 'armor', name: 'Armor Requisition', arm: 'armor', level: 'whole', price: 525, table: ARM_TABLE, vet: VET_ARMOR,
     desc: 'One full ground berth: an AT-AT, a lance of walkers or a section of tanks.' },
   { id: 'command', name: 'Imperial Command Dispatch', arm: 'hero', price: 900,
     desc: 'One named character joins your crew. You never get one you already have.' },
   { id: 'armory', name: 'Armory Crate', arm: 'gear', price: 380, items: 3, floor: 'milspec', boost: 125,
     desc: 'Three pieces of equipment for the forces you carry. At least one is Mil-Spec or better.' },
 ];
-// Heads a whole-unit pack is priced for: a full soldier berth, a full TIE berth, a full tank berth.
+// Heads a whole-unit pack is priced for: a full soldier berth, a full TIE berth (Armor Requisition has a fixed price).
 export const PACK_HEADS = { infantry: 'soldier', fighter: 'tie', armor: 'tank' };
 export const PACK_GEAR_PCT = 25;              // a named pack's recruit brings one item for the Armory this often
 export const PACK_BY_ID = Object.fromEntries(PACKS.map(p => [p.id, p]));

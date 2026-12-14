@@ -36,8 +36,10 @@ export const UNITS = [
   { id: 'tie_defender', name: 'TIE Defender Flight', short: 'DEF', arm: 'fighter', berth: 'heavy', tag: 'DS', size: 4, slack: 0, mhp: 24, atk: 54, armor: 26, spd: 11, vs: { fighter: 120 }, tier: 3, cost: 1400,
     desc: 'Shields, hyperdrive, six cannons. Requisition only.' },
 
-  { id: 'occupier', name: 'Occupier Tank Section', short: 'TNK', arm: 'armor', berth: 'tank', tag: 'AC', size: 3, slack: 0, mhp: 30, atk: 32, armor: 30, spd: 5, tier: 0, buy: true, cost: 300,
-    desc: 'TX-225 combat assault tanks. Solid street-level armor.' },
+  // Two tanks a section since 0.13.0 (map engine 10; was three of 30 hp): a full section keeps its 90 hp, attack, armor
+  // and price. A Raider's berth still seats one tank, now the heavier one. Older battles replay on UNIT_V9 below.
+  { id: 'occupier', name: 'Occupier Tank Section', short: 'TNK', arm: 'armor', berth: 'tank', tag: 'AC', size: 2, slack: 0, mhp: 45, atk: 32, armor: 30, spd: 5, tier: 0, buy: true, cost: 300,
+    desc: 'TX-225 combat assault tanks, two to a section. Solid street-level armor.' },
   { id: 'at_st', name: 'AT-ST Lance', short: 'AT-ST', arm: 'armor', berth: 'walker', tag: 'AC', size: 3, slack: 0, mhp: 42, atk: 46, armor: 40, spd: 6, vs: { infantry: 130 }, tier: 1, buy: true, cost: 450,
     desc: 'Scout walkers. Murder on infantry.' },
   // id stays at_dp (saves); the AT-DP became the AT-AP in 0.11.1, same stats.
@@ -55,9 +57,17 @@ export const BERTH_SEATS = {
   soldier: [10, 10, 10, 10, 10],
   tie: [2, 3, 6, 6, 12],
   heavy: [2, 2, 4, 4, 8],
-  tank: [1, 3, 3, 3, 3],
+  tank: [1, 2, 2, 2, 2],                      // 0.13.0: was [1, 3, 3, 3, 3]
   walker: [0, 1, 2, 2, 2],                    // AT-ST and AT-AP
   at_at: [0, 0, 1, 1, 1],
+};
+// The numbers a unit fought with before map engine 10 (0.13.0), for replaying battles recorded earlier (the lane engine
+// and map engines 7 to 9). A battle input names each unit by type and size; the engine reads the rest from this file,
+// so a stored battle replays bit for bit only on the numbers it was fought with. Read by engine/battle.js playerUnit.
+export const UNIT_V9 = { occupier: { size: 3, mhp: 30 } };
+export const unitDefAt = (type, engineVersion) => {
+  const d = UNIT_BY_ID[type];
+  return d && UNIT_V9[type] && !(engineVersion >= 10) ? { ...d, ...UNIT_V9[type] } : d;
 };
 export function berthSize(hull, type) {
   const d = UNIT_BY_ID[type]; if (!d) return 0;

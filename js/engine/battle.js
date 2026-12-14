@@ -13,7 +13,8 @@
 //   retreat: 'never' | 'heavy' | 'cautious',
 //   orders: { doctrine, fire, orbital, support }   optional battle orders (data/orders.js); absent = the defaults
 //   force[i].from   optional: the unit is held back and first fights in this stage (index)
-//   force[i].size   optional (0.9.0): seats in the unit's berth on this hull; absent = the type's own size
+//   force[i].size   optional (0.9.0): seats in the unit's berth on this hull; absent = the type's own size (as of the engine
+//                   version: data/units.js unitDefAt)
 //   force[i].lead   optional (0.9.0): rank (1 or 2) of a named unit's ranking member, for the leader bonus
 //   force[i].members optional (0.9.0): designations of a named unit's members who went (aftermath only)
 // }
@@ -30,20 +31,21 @@
 //   { t:'stageEnd', i, r:'won'|'lost'|'withdrawn' }
 //   { t:'end', result:'win'|'loss'|'withdrawn' }
 import { createRng, fnv1a } from './rng.js';
-import { UNIT_BY_ID } from '../data/units.js';
+import { unitDefAt } from '../data/units.js';
 import { ENEMY_BY_ID } from '../data/enemies.js';
 import { HERO_BY_ID, heroUnitDef, HERO_AURA_PER_LVL, HERO_SOLO_PER_LVL } from '../data/heroes.js';
 import { THEATERS, MAX_ROUNDS, VET_ATK, VET_ARMOR, RETREAT, AIR_SUPPORT_PCT, ORBITAL_ATK, STRAFE_ATK, efficacy, ENV_PENALTY_PCT, ENV_ARMS, ENV_THEATERS, LEAD_ATK, LEAD_ARMOR } from '../data/combat.js';
 import { gearMods } from '../data/gear.js';
 import { DOCTRINE_BY_ID, FIRE_BY_ID, ORBITAL_BY_ID, SUPPORT_BY_ID, DANGER_CLOSE_ATK } from '../data/orders.js';
 
-export function playerUnit(f, idx) {
+// v = the input's engineVersion: a unit fights with the numbers of the engine it was recorded on (data/units.js UNIT_V9).
+export function playerUnit(f, idx, v) {
   let def, atkPct = 100, armorAdd = 0;
   if (f.solo) {
     def = heroUnitDef(HERO_BY_ID[f.solo]);
     atkPct = 100 + HERO_SOLO_PER_LVL * (f.vet || 0);
   } else {
-    def = UNIT_BY_ID[f.type];
+    def = unitDefAt(f.type, v);
     // A berth's size is set by the hull (0.9.0); the slack scales with it. Absent, the type's own size.
     if (f.size > 0 && f.size !== def.size) def = { ...def, size: f.size | 0, slack: Math.floor((def.slack * f.size) / def.size) };
     const lead = Math.max(0, Math.min(LEAD_ATK.length - 1, f.lead | 0));    // a named unit's ranking member
@@ -74,7 +76,7 @@ export const hpLeft = (u) => (u.alive <= 0 ? 0 : u.alive * u.def.mhp - u.dmg);
 export function simulate(input) {
   const rng = createRng(input.seed);
   const ev = [];
-  const force = input.force.map(playerUnit);
+  const force = input.force.map((f, i) => playerUnit(f, i, input.engineVersion));
   // Battle orders. With none given every number below is neutral and the battle runs exactly as before.
   const ord = input.orders || {};
   const doc = DOCTRINE_BY_ID[ord.doctrine] || {}, fire = FIRE_BY_ID[ord.fire] || { id: 'line' }, plan = ORBITAL_BY_ID[ord.orbital] || { id: 'spread' }, sup = SUPPORT_BY_ID[ord.support] || {};

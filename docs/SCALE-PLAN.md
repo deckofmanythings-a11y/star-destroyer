@@ -26,7 +26,7 @@ works at on that hull (buying, replacing).
 | Ground berths | 1 | 1 | 4 | **15** | **24** |
 | AT-AT per berth | 0 | 0 | **1** | 1 | 1 |
 | AT-ST / AT-AP per berth | 0 | **1** | **2** | 2 | 2 |
-| Tanks per berth | **1** | **3** | **3** | 3 | 3 |
+| Tanks per berth | **1** | **2** | **2** | 2 | 2 |
 
 So the loop level per arm is:
 
@@ -40,7 +40,8 @@ Rules that follow from the table:
 
 - A berth holds one unit of one type. Its size is set by the hull and the type, no longer by the
   type alone (today a TIE squadron is always 6).
-- A ground berth holds one kind of vehicle: 1 AT-AT, or up to 2 AT-STs / AT-APs, or up to 3 tanks.
+- A ground berth holds one kind of vehicle: 1 AT-AT, or up to 2 AT-STs / AT-APs, or up to 2 tanks (3 until 0.13.0, when
+  the Occupier section became two heavier tanks: docs/MAP-COMBAT.md section 14).
 - Unlocks: tank on the Raider, AT-ST and AT-AP on the Arquitens, AT-AT on the Victory.
 - Officer berths are unchanged.
 

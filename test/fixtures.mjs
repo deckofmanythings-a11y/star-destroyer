@@ -1,6 +1,8 @@
-import { UNIT_BY_ID } from '../js/data/units.js';
+import { UNIT_BY_ID, unitDefAt } from '../js/data/units.js';
 import { ENGINE_VERSION } from '../js/data/version.js';
-export const f = (type, i, o = {}) => ({ uid: 'u' + i, type, name: type + i, alive: UNIT_BY_ID[type].size, vet: 0, hero: null, ...o });
+// A full unit as the frozen hashes were recorded (0.13.0: three Occupier tanks, data/units.js UNIT_V9); engine 10 clamps
+// alive to the type's size today, so the same fixture is a full two-tank section there.
+export const f = (type, i, o = {}) => ({ uid: 'u' + i, type, name: type + i, alive: unitDefAt(type, 9).size, vet: 0, hero: null, ...o });
 export const input = (seed, stages, force, o = {}) => ({ engineVersion: ENGINE_VERSION, seed, stages, force, ship: { turbo: 0 }, retreat: 'never', ...o });
 // A plausible full-berth force for each flagship, mid-upgrade.
 export const FORCES = [
