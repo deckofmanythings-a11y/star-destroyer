@@ -8,11 +8,11 @@ import { UNIT_BY_ID, berthSize, canCarry } from '../data/units.js';
 import { HULL_BY_ID } from '../data/hulls.js';
 import { HEROES, HERO_BY_ID, HERO_RARITY } from '../data/heroes.js';
 import { VET_NAMES, vetOf } from '../data/combat.js';
-import { itemName } from '../data/gear.js';
-import { packsFor, packPrice, seatableTypes, seatsFor, sizeOf, unitById, unitLeader, freeBerth, dismissRefund, dismiss, dismissMember, seatRecruit as seatRule } from '../game/rules.js';
+import { itemName, RARITY_ORDER } from '../data/gear.js';
+import { packsFor, packPrice, seatableTypes, seatsFor, sizeOf, unitById, unitLeader, freeBerth, newBerthTypes, dismissRefund, dismiss, dismissMember, seatRecruit as seatRule } from '../game/rules.js';
 import { ARMS, ARM_ONE, aAn, token, cardKindLabel, typeLabel, unitKind, formationWord, rankTag, rankName, vetTag } from './parts.js';
 import { statLine } from './forces.js';
-import { itemCard, rarityOf } from './gear-ui.js';
+import { itemCard, itemChip, rarityOf } from './gear-ui.js';
 
 const GLYPH = { infantry: 'TK', fighter: 'TIE', armor: 'AT', hero: '★', gear: 'KIT' };
 const KICKER = { ...ARMS, gear: 'Equipment' };
@@ -31,12 +31,20 @@ export function renderRequisition(panel, ctx) {
       ${named ? `<p class="small dim">${odds ? `Can roll now: ${esc(odds)}. Only types you have a seat for.` : 'Nowhere to seat a recruit: dismiss someone, or upgrade for another berth.'}</p>`
         : odds ? `<p class="small dim">Sized for ${esc(aAn(hull.short))}: ${esc(odds)}</p>` : ''}
       ${p.arm === 'gear' ? `<p class="small dim">Only for arms you can use. No berth needed. Armory stock ${(s.gear || []).length}/${GEAR_MAX}.</p>` : ''}
-      <div class="spread"><b class="price">${credits(price)} cr</b><button class="primary" data-pack="${p.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Requisition'}</button></div>
+      <div class="spread"><b class="price">${credits(price)} cr</b><span class="buy">${why ? '' : qtyStepper()}<button class="primary" data-pack="${p.id}" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Requisition'}</button></span></div>
     </div>`;
   };
   const wrap = el(`<div><div class="spread head"><h2>Requisition</h2><span class="small dim">What Sector Command issues to ${esc(aAn(hull.short))}. Soldiers, pilots and crews come one at a time until your ship is big enough for whole units. Any requisition can also hold a Special Order.</span></div>
     <div class="boosters">${packsFor(s).map(pack).join('')}</div></div>`);
-  wrap.querySelectorAll('[data-pack]').forEach(b => { b.onclick = () => requisition(b.dataset.pack, ctx); });
+  wrap.querySelectorAll('[data-pack]').forEach(b => {
+    const p = packsFor(s).find(x => x.id === b.dataset.pack), card = b.closest('.booster');
+    if (b.disabled || !p) return;
+    const plan = batchPlan(s, p, G.shownCredits());
+    if (!(QTY[p.id] <= plan.max)) QTY[p.id] = 1;            // a lower maximum than the remembered choice: back to 1
+    paintQty(card, plan, QTY[p.id]);
+    card.querySelectorAll('[data-qd]').forEach(q => { q.onclick = () => { QTY[p.id] = Math.max(1, Math.min(plan.max, QTY[p.id] + +q.dataset.qd)); paintQty(card, plan, QTY[p.id]); }; });
+    b.onclick = () => { if (batching) return; const n = QTY[p.id] || 1; QTY[p.id] = 1; if (n > 1) requisitionBatch(p.id, n, ctx, wrap, b); else requisition(p.id, ctx); };
+  });
   panel.append(wrap);
 }
 
@@ -128,6 +136,207 @@ function bindReroll(box, ctx, r, packId, before, plan) {
     if (!await ctx.run(() => G.act(plan.step[0], plan.step[1]))) { closeModal(); await ctx.run(() => G.act('me')); if (G.state()) ctx.render(); return; }
     await requisition(packId, ctx);
   };
+}
+
+// ---------- Requisition several at once (0.12.2) ----------
+// Spec (the Unity client ports this as is). Client only: it calls the existing pack action several times in a row.
+// The control: a stepper (minus, count, plus) beside each pack's button, shown only when more than one can be
+//   opened right now. Default 1, and 1 is exactly the single requisition above (card flip, Dismiss & reroll).
+//   With a count above 1 the price shows the total and "<price> each", and the button reads "Requisition ×N".
+// The maximum (batchPlan): at most BATCH_MAX, worked out on a scratch copy of the save (structuredClone) by adding
+//   one placeholder pull at a time until the pack button's own checks (packWhy, with the shown credits less what
+//   the pulls so far cost) refuse the next one. Each pull costs packPrice as the scratch save then stands (it only
+//   depends on the hull today, so it is the same every time; the total is still summed pull by pull). That caps it
+//   by credits, Armory room (a crate's items each), a free berth (whole unit, officer), officers not yet aboard,
+//   and for a named pack the open seats: empty seats in units of that arm first, then a new unit per free berth,
+//   assuming the largest berth of the arm. For a named pack that is an upper bound: the rolled type decides where
+//   a recruit can go, and the batch stops when one cannot (rule c) or must wait for a seat (rule b).
+//   The stepper's title says what caps it. The count is kept per pack while the screen is re-rendered, falls back
+//   to 1 when the maximum drops below it, and is back to 1 once that pack is requisitioned.
+// Running a batch of N: every button on the screen is disabled and the pack's button shows "k of N"; then pack
+//   { pack: id } N times, each call after the previous one has answered, with no seat (a recruit with exactly
+//   one place to go is seated by the server, as for a single pull). Before each call the pack's checks run again
+//   on the save as it now stands (packWhy, shown credits). It stops early, keeping everything bought, when:
+//   a. a call fails: the error shows as a toast, as any error does, the save is fetched ('me', quietly) and the
+//      summary repeats the error;
+//   b. a named recruit is left waiting for a seat (save.recruit): the player has to choose;
+//   c. the pack can no longer be opened (packWhy's reason, e.g. "No open seat" or "Not enough credits").
+//   Credits only move on a pack call that succeeded, so the pulls not made cost nothing and nothing is refunded.
+//   No pull at all (the first call failed): no summary; the pack screen as the save now stands.
+// The summary (one modal instead of N card flips): "Requisitioned N × <pack>", or "Bought k of N" with the reason
+//   it stopped and how many were not requisitioned. One numbered entry per pull: a whole unit (type, veterancy),
+//   a recruit (rank, veterancy, the unit they joined or "waiting for a seat", any item they brought), an officer
+//   (Officer / Elite / Legend), a crate's items (rarity colored), a Special Order. Marked to stand out (rarity
+//   colors): Prototype or better items, Elite or Legend officers, Veteran or better units and recruits, every
+//   Special Order. Totals: spent; after a dismissal, refunded and net. The list scrolls on a phone.
+//   Buttons: Open the Armory (if anything went there), Continue; with a recruit waiting: Decide later and
+//   Choose a seat (the usual seat choice).
+// Dismiss in the summary (no reroll there): an entry whose pull made a NEW unit (uid not aboard before the batch)
+//   gets a Dismiss button, guarded by uid as Dismiss & reroll is:
+//     whole unit, still aboard: dismiss { unit: uid }, refund dismissRefund(unit) shown on the button;
+//     recruit seated in a unit the batch created, still in it: dismissMember { unit: uid, member: id }, no refund
+//     (the last one out takes the unit and frees its berth). Two recruits of one batch can share such a unit.
+//   Never a unit that was aboard before the batch, an officer, or gear. Armed after REROLL_ARM_MS. On click the
+//   guard is checked again on the current save (no longer holds: the entry says "Gone", nothing is sent); success
+//   marks the entry "Dismissed" and updates the totals; a failure shows the error, fetches the save ('me') and
+//   re-checks every entry.
+const BATCH_MAX = 10;
+const QTY = {};          // pack id -> chosen count
+let batching = false;
+const qtyStepper = () => `<span class="qty" hidden><button class="mini" data-qd="-1" aria-label="One fewer">&minus;</button><b class="qn">1</b><button class="mini" data-qd="1" aria-label="One more">+</button></span>`;
+
+// One pull's effect on what can still be opened, with placeholders (never sent anywhere): t is a scratch copy.
+function simPull(t, p, k) {
+  const member = { id: `sim${k}`, rank: 0, xp: 0, woundedUntil: 0 };
+  if (p.arm === 'gear') { for (let i = 0; i < p.items; i++) t.gear.push({ uid: `sim${k}.${i}` }); return; }
+  if (p.arm === 'hero') { const have = new Set(t.heroes.map(h => h.id)), d = HEROES.find(h => !have.has(h.id)); t.heroes.push({ uid: `sim${k}`, id: d ? d.id : `sim${k}` }); return; }
+  if (p.level !== 'named') { t.units.push({ uid: `sim${k}`, type: p.table.map(r => r[0]).find(id => canCarry(t.ship.hull, id)), str: 0, out: [] }); return; }
+  const u = t.units.find(x => UNIT_BY_ID[x.type].arm === p.arm && x.members && x.members.length < sizeOf(t, x));
+  if (u) { u.members.push(member); return; }
+  const type = newBerthTypes(t, p.arm).sort((a, b) => berthSize(t.ship.hull, b) - berthSize(t.ship.hull, a))[0];
+  t.units.push({ uid: `sim${k}`, type, members: [member] });
+}
+// How many of this pack can be opened now (max), the total price for each count (totals[n]), and what caps it.
+function batchPlan(s, p, cr) {
+  const totals = [0];
+  let cap = `${BATCH_MAX} at a time at most`;
+  try {
+    const t = structuredClone(s);
+    for (let k = 1; k <= BATCH_MAX; k++) {
+      const why = packWhy(t, p, cr - totals[k - 1]);
+      if (why) { cap = `then: ${why}`; break; }
+      totals.push(totals[k - 1] + packPrice(t, p));
+      simPull(t, p, k);
+    }
+  } catch { if (totals.length < 2) totals.push(packPrice(s, p)); cap = 'one at a time for now'; }
+  return { max: totals.length - 1, totals, cap, named: p.level === 'named' };
+}
+function paintQty(card, plan, q) {
+  const box = card.querySelector('.qty'), b = card.querySelector('[data-pack]'), price = card.querySelector('.price');
+  if (!box) return;
+  box.hidden = plan.max < 2;
+  box.title = `Up to ${plan.max} now (${plan.cap}).${plan.named ? ' Stops early if a recruit must wait for a seat.' : ''}`;
+  box.querySelector('.qn').textContent = q;
+  box.querySelector('[data-qd="-1"]').disabled = q <= 1;
+  box.querySelector('[data-qd="1"]').disabled = q >= plan.max;
+  price.innerHTML = `${credits(plan.totals[q])} cr${q > 1 ? ` <span class="each">${credits(plan.totals[1])} each</span>` : ''}`;
+  b.textContent = q > 1 ? `Requisition ×${q}` : 'Requisition';
+}
+
+async function requisitionBatch(packId, n, ctx, wrap, btn) {
+  const s0 = G.state(); if (!s0) return;
+  const before = new Set(s0.units.map(u => u.uid)), name = (packsFor(s0).find(x => x.id === packId) || {}).name || 'Requisition';
+  const pulls = [];
+  let spent = 0, stop = null;
+  batching = true;
+  wrap.querySelectorAll('button').forEach(x => { x.disabled = true; });
+  try {
+    for (let i = 0; i < n; i++) {
+      btn.textContent = `${i + 1} of ${n}`;
+      const s = G.state(); if (!s) return;                   // signed out mid-batch (the sign-in screen is up)
+      const pk = packsFor(s).find(x => x.id === packId);
+      const why = pk ? packWhy(s, pk, G.shownCredits()) : 'No longer issued';
+      if (why) { stop = { kind: 'why', text: why }; break; }
+      const price = packPrice(s, pk);
+      let err = null;
+      const r = await ctx.run(async () => { try { return await G.act('pack', { pack: packId }); } catch (e) { err = e; throw e; } });
+      if (!r || !r.pulled) { stop = { kind: 'error', text: String((err && err.message) || 'Something went wrong').replace(/\.$/, '') }; break; }
+      spent += price; pulls.push(r);
+      const st = G.state();
+      if (r.pulled.kind === 'recruit' && !r.pulled.unit && st && st.recruit) { stop = { kind: 'seat', text: r.pulled.member.id }; break; }
+    }
+  } finally { batching = false; }
+  if (!G.state()) return;
+  // A call failed: take the save as the server now has it (as Dismiss & reroll does), quietly.
+  if (stop && stop.kind === 'error') { try { await G.act('me'); } catch { /* the error is already shown */ } if (!G.state()) return; }
+  if (!pulls.length) { closeModal(); ctx.render(); return; }
+  batchSummary(ctx, { pulls, n, stop, spent, name, before });
+}
+
+// Where a summary entry's Dismiss would go now: null if it must not (gone, or not made by this batch).
+function batchDismissStep(d, before) {
+  const s = G.state(), u = s && unitById(s, d.uid);
+  if (!u || before.has(u.uid)) return null;
+  if (d.member) return u.members && u.members.some(m => m.id === d.member) ? { step: ['dismissMember', { unit: u.uid, member: d.member }], refund: 0 } : null;
+  return u.members ? null : { step: ['dismiss', { unit: u.uid }], refund: dismissRefund(u) };
+}
+
+const VET_RC = ['', '', 'var(--blue)', 'var(--warn)', 'var(--red)'];
+// One summary entry's rows. dis collects what may be dismissed; the row carries its index (data-dis).
+function batchRows(r, dis, before) {
+  const p = r.pulled, rows = [];
+  const row = (tok, html, rc, d) => {
+    let btn = '';
+    if (d && batchDismissStep(d, before)) { dis.push(d); btn = `<button class="mini danger" data-dis="${dis.length - 1}" disabled></button>`; }
+    rows.push(`<div class="brow ${rc ? 'hi' : ''}" ${rc ? `style="--rc:${rc}"` : ''}>${tok}<span class="bt">${html}</span>${btn}</div>`);
+  };
+  if (p.kind === 'gear') {
+    for (const it of p.items || []) {
+      const rr = rarityOf(it), hi = RARITY_ORDER.indexOf(it.rarity) >= RARITY_ORDER.indexOf('prototype');
+      row('<span class="tok sm">KIT</span>', `${itemChip(it)} <span class="small" style="color:${rr.color}">${esc(rr.name)}</span>`, hi ? rr.color : '');
+    }
+  } else if (p.kind === 'hero') {
+    const d = HERO_BY_ID[p.hero.id];
+    row(token('HERO', 'hero', 'sm'), `<b>${esc(d.name)}</b> <span class="small" style="color:${d.rar === 'legendary' ? 'var(--warn)' : d.rar === 'rare' ? 'var(--blue)' : 'inherit'}">${HERO_RARITY[d.rar].name}</span> <span class="small dim">${esc(d.title)}</span>`,
+      d.rar === 'legendary' ? 'var(--warn)' : d.rar === 'rare' ? 'var(--blue)' : '');
+  } else if (p.kind === 'recruit') {
+    const d = UNIT_BY_ID[p.type], v = vetOf(p.member.xp);
+    row(token(d.short, d.arm, 'sm'), `<b>${esc(p.member.id)}</b> <span class="small dim">${esc(typeLabel(p.type))}</span> ${rankTag(p.type, p.member.rank)} ${vetTag(v)}
+      <span class="small">${p.unit ? `Joins <b>${esc(p.unit.name)}</b>${before.has(p.unit.uid) ? '' : ' (new)'}` : '<span class="warn">Waiting for a seat</span>'}</span>${p.item ? ` <span class="small">Brought ${itemChip(p.item)}, now in the Armory</span>` : ''}`,
+      VET_RC[v] || (p.item && RARITY_ORDER.indexOf(p.item.rarity) >= RARITY_ORDER.indexOf('prototype') ? rarityOf(p.item).color : ''),
+      p.unit && !before.has(p.unit.uid) ? { uid: p.unit.uid, member: p.member.id } : null);
+  } else {
+    const u = p.unit, d = UNIT_BY_ID[u.type], v = vetOf(u.xp);
+    row(token(d.short, d.arm, 'sm'), `<b>${esc(u.name)}</b> <span class="small dim">${esc(unitKind(u.type, sizeOf(G.state(), u)))}</span> ${vetTag(v)}`, VET_RC[v], before.has(u.uid) ? null : { uid: u.uid });
+  }
+  if (r.card) row('<span class="tok sm">SO</span>', `<b>${cardKindLabel(r.card) || 'Special Order'}: ${esc(r.card.name)}</b> <span class="small dim">${esc(r.card.planet)} · now in your Special Orders</span>`, 'var(--warn)');
+  return rows.join('');
+}
+
+function batchSummary(ctx, b) {
+  const { pulls, n, stop, before } = b, k = pulls.length, dis = [];
+  let refunded = 0;
+  const waiting = stop && stop.kind === 'seat' && G.state().recruit;
+  const left = n - k, notBought = left ? ` ${left} not requisitioned; nothing was charged for ${left === 1 ? 'it' : 'them'}.` : '';
+  const why = !stop ? '' : stop.kind === 'seat' ? `${esc(stop.text)} has more than one place to go and is waiting for your choice.${notBought}`
+    : stop.kind === 'error' ? `Stopped: the next requisition failed (${esc(stop.text)}).${notBought}` : `Stopped: ${esc(stop.text)}.${notBought}`;
+  const armory = pulls.some(r => r.pulled.kind === 'gear' || r.pulled.item);
+  const box = el(`<div class="box reveal wide batch"><div class="kicker">${esc(b.name)}</div>
+    <h2>${k === n ? `Requisitioned ${n} × ${esc(b.name)}` : `Bought ${k} of ${n}`}</h2>
+    ${why ? `<p class="small ${stop.kind === 'seat' ? 'warn' : 'bad'}">${why}</p>` : ''}
+    <div class="batchlist">${pulls.map((r, i) => `<div class="bpull"><span class="bn">${i + 1}</span><div class="bprows">${batchRows(r, dis, before)}</div></div>`).join('')}</div>
+    <p class="btot"></p>
+    <div class="row">${armory ? '<button id="arm">Open the Armory</button>' : ''}${waiting ? '<button id="later">Decide later</button><button class="primary" id="seat">Choose a seat</button>' : '<button class="primary" id="ok">Continue</button>'}</div></div>`);
+  const tot = box.querySelector('.btot');
+  const paintTot = () => { tot.innerHTML = `Spent <b>${credits(b.spent)} cr</b>${refunded ? ` · refunded <b>${credits(refunded)} cr</b> · net <b>${credits(b.spent - refunded)} cr</b>` : ''}`; };
+  paintTot();
+  const gone = (btn, text) => { btn.closest('.brow').classList.add('gone'); btn.replaceWith(el(`<span class="small dim">${esc(text)}</span>`)); };
+  const recheck = () => box.querySelectorAll('[data-dis]').forEach(x => {
+    const now = batchDismissStep(dis[x.dataset.dis], before);
+    if (!now) { gone(x, 'Gone'); return; }
+    x.textContent = now.refund ? `Dismiss · +${credits(now.refund)} cr` : 'Dismiss';
+    x.title = now.step[0] === 'dismiss' ? `Dismiss this unit, as in Forces (refund ${credits(now.refund)} cr).` : `Dismiss ${dis[x.dataset.dis].member}: no refund; the last one out takes the unit and frees its berth.`;
+  });
+  recheck();
+  setTimeout(() => box.querySelectorAll('[data-dis]').forEach(x => { if (x.isConnected) x.disabled = false; }), REROLL_ARM_MS);
+  box.querySelectorAll('[data-dis]').forEach(x => { x.onclick = async () => {
+    if (x.disabled) return;
+    const now = batchDismissStep(dis[x.dataset.dis], before);
+    if (!now) { gone(x, 'Gone'); return; }
+    box.style.pointerEvents = 'none';
+    try {
+      if (await ctx.run(() => G.act(now.step[0], now.step[1]))) { refunded += now.refund; gone(x, `Dismissed${now.refund ? ` · +${credits(now.refund)} cr` : ''}`); paintTot(); }
+      else await ctx.run(() => G.act('me'));
+      if (!G.state()) { closeModal(); return; }
+      recheck();
+    } finally { box.style.pointerEvents = ''; }
+  }; });
+  const done = () => { closeModal(); ctx.render(); };
+  const on = (id, fn) => { const x = box.querySelector(id); if (x) x.onclick = fn; };
+  on('#ok', done); on('#later', done);
+  on('#arm', () => { closeModal(); ctx.go('armory'); });
+  on('#seat', () => { done(); seatRecruit(ctx); });
+  modal(box, true);
 }
 
 // One named recruit as a card face: designation, type, rank, XP level, and the item they brought.

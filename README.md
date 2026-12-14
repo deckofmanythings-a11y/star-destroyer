@@ -14,6 +14,8 @@ Map engine 9 (0.12.0, save version 7): the flagship itself fights in Space Battl
 
 0.12.1 (client only, no fleet-api deploy): the Requisition reveal offers Dismiss & reroll when a pull made a new unit; it chains the existing `dismiss` / `dismissMember` / `seatRecruit` 'none' and `pack` actions. The spec is the comment above `rerollPlan` in `js/app/requisition.js`.
 
+0.12.2 (client only, no fleet-api deploy): Requisition can open several of one pack at once (a count stepper per pack, up to 10, capped by credits, berths, seats, officers and Armory room); it calls the existing `pack` action once per pull, stops early on an error, a recruit waiting for a seat or a pack that can no longer be opened, and shows one summary where new units can be dismissed (`dismiss` / `dismissMember`). The spec is the comment "Requisition several at once (0.12.2)" in `js/app/requisition.js`.
+
 Run locally with no server or sign-in: `node scripts/dev-server.mjs` and open http://localhost:4396/?offline=1 (one save in `.dev-save.json`; delete it to start over). Launch config "star-destroyer" uses port 4397.
 
 Tests: `npm test` (data, determinism, a simulated campaign through two promotions), `npm run balance`, `node test/starter.mjs`. Difficulty: `node test/difficulty-sim.mjs [missions] [hulls] [ds]` measures both simulated Captains; `node test/difficulty-fit.mjs` refits the tables.

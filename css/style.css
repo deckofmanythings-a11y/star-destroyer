@@ -265,6 +265,25 @@ b.us { color: var(--blue); } b.them { color: #ff9aa8; }
 .flip .face .statline { width: 100%; }
 .bonus { border: 1px solid var(--warn); background: #241d08; padding: 10px; margin-bottom: 12px; }
 .box.reveal .row { justify-content: center; }
+/* Requisition several at once (0.12.2): the stepper on a pack, and the batch summary. */
+.booster .buy { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.booster .price .each { display: block; font: 400 11px Inter, sans-serif; color: var(--dim); }
+.qty { display: inline-flex; align-items: center; gap: 4px; }
+.qty[hidden] { display: none; }
+.qty .mini { width: 24px; padding: 3px 0; font-size: 14px; line-height: 1; }
+.qty .qn { min-width: 18px; text-align: center; font: 700 17px Rajdhani, sans-serif; }
+.box.batch { text-align: left; }
+.box.batch h2, .box.batch > .kicker { text-align: center; }
+.batchlist { display: flex; flex-direction: column; gap: 6px; max-height: min(52vh, 520px); overflow-y: auto; margin: 10px 0; padding-right: 4px; }
+.bpull { display: flex; gap: 8px; align-items: flex-start; }
+.bpull .bn { flex: none; width: 22px; padding-top: 6px; text-align: right; font: 700 13px Rajdhani, sans-serif; color: var(--dim); }
+.bprows { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.brow { --rc: var(--line2); display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-left: 3px solid var(--rc); background: #0b0e13; }
+.brow.hi { background: color-mix(in srgb, var(--rc) 13%, #0b0e13); }
+.brow .bt { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.brow > button { flex: none; }
+.brow.gone .bt { opacity: .45; text-decoration: line-through; } .brow.gone > .tok { opacity: .45; }
+.btot { text-align: center; }
 
 /* Flagship */
 .summary { margin-bottom: 14px; }

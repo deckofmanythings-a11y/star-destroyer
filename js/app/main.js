@@ -19,7 +19,7 @@ import { renderStrike } from './strike.js';
 import { renderDefend } from './defense.js';
 import { aAn, startForceText } from './parts.js';
 
-export const APP_VERSION = '0.12.1';
+export const APP_VERSION = '0.12.2';
 document.getElementById('ver').textContent = `Ver. ${APP_VERSION} · engine v${ENGINE_VERSION}`;
 
 const panel = document.getElementById('panel');
