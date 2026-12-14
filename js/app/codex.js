@@ -202,6 +202,7 @@ export function renderCodex(panel) {
 
     <h2>Requisition</h2>
     <p>Boosters rolled by Sector Command. What is issued depends on the hull: while an arm is named, its pack brings one person, who needs an empty seat in a unit of their type or a free berth (the type roll only offers types you can seat). After that, its pack brings one whole unit sized for the hull and needs a free berth. A recruit with more than one place to go waits until you choose; until then no other requisition can be opened and no mission launched. Any of them has a ${E.PACK_CARD_PCT}% chance to also hold a Special Order. Units your hull cannot yet carry are left out of the draw.</p>
+    <p>When a pull makes a new unit (a whole unit, or a recruit who starts a new one or could), the reveal offers <b>Dismiss &amp; reroll</b>: the new unit goes exactly as if you dismissed it in Forces (a whole unit refunds its usual share, a recruit nothing) and the same pack is opened again at its price. Anything else in the crate stays.</p>
     ${packBlocks}
 
     ${equipment()}
