@@ -98,7 +98,7 @@ export function renderDefend(panel, ctx) {
     <div class="banner red attackbanner">${head}<p class="flav">${esc(goalText)}</p></div>
     <div class="stages">${stageHtml}</div>
     <section class="card"><h3>Defenders</h3>
-      <p class="small dim">Everyone fit when the mission ended fights: starfighters in space${att.stages.some(x => x.theater === 'aboard') ? ', soldiers and officers aboard' : ''}. Aboard, units hold their ground unless you give them another stance.</p>
+      <p class="small dim">Everyone fit when the mission ended fights: ${[att.stages.some(x => x.theater === 'space') ? 'starfighters in space' : '', att.stages.some(x => x.theater === 'aboard') ? 'soldiers and officers aboard' : ''].filter(Boolean).join(', ')}. Aboard, units hold their ground unless you give them another stance.</p>
       <div class="flist">${forceRows || '<div class="small bad">Nobody is fit to fight.</div>'}</div></section>
     <div class="launchbar"><span class="small dim">No withdrawal: this is your own ship. Losses are permanent.</span><button class="primary big" id="fight">Repel them</button></div>
   </div>`);

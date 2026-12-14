@@ -221,7 +221,7 @@ export function playMapBattle(panel, c) {
         if (e.defend && e.theater === 'aboard') log('<b class="warn">They are aboard.</b> Keep them off the objective: if they hold it for two turns running, it is lost. Hold out until the time runs out, or kill them all.');
         if (e.launch && e.launch.q.length) log(`In the hangar: ${e.launch.q.map(i => esc(ours[i].name)).join(', ')}. ${e.launch.per} launch${e.launch.per === 1 ? 'es' : ''} a turn from turn 2.`, 'dim');
         await banner(`<div class="kicker">Stage ${e.i + 1} of ${total}</div><div class="tc-big">${esc(th.name)}</div><div>${esc(map.name)} · ${esc(inp.mission.planet)}${envHere ? ` · ${esc(envHere.name)}` : ''}</div>`, 'title', T.stage);
-        if (!e.p.length && !e.res.p.length) log(`No unit of yours can fight in the ${esc(th.name)}.`, 'bad');
+        if (!e.p.length && !e.res.p.length && !(e.late && e.late.length)) log(`No unit of yours can fight in the ${esc(th.name)}.`, 'bad');
       } else if (e.t === 'turn') {
         $('rnd').textContent = `Turn ${e.n}`; $('sup').textContent = '';
         await wait(T.turn);
