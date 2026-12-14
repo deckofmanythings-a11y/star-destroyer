@@ -8,6 +8,7 @@ import { MAPS, MAP_SIZE, deployCols, aboardMap } from '../js/data/maps.js';
 import { DEFEND_TURNS, HOLD_TURNS } from '../js/data/mapstats.js';
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { THEATERS } from '../js/data/combat.js';
+import * as E from '../js/data/economy.js';
 import { TRACKS, trackMaxOf } from '../js/data/hulls.js';
 import { hashString } from '../js/engine/rng.js';
 import { stock } from './fixtures.mjs';
@@ -101,12 +102,12 @@ const weak = { ATTACK_FOE_PCT: { raid: [1, 1, 1, 1, 1] } }, weakBoard = { ATTACK
     ok(JSON.stringify(back.attack) === JSON.stringify(g.attack), 'a pending attack survives save and load');
     const missionsBefore = g.stats.missions, logBefore = g.log.length;
     const r = R.defendAttack(back, {}, t + 3600e3);
-    ok(!back.attack && back.stats.attacks === 1 && back.log.length === logBefore + 1 && back.log[0].kind === 'attack', 'defend clears the attack and logs it once');
+    ok(!back.attack && back.stats.attacks === 1 && back.log.length === Math.min(logBefore + 1, E.LOG_MAX) && back.log[0].kind === 'attack' && back.log[1] && back.log[1].kind !== 'attack', 'defend clears the attack and logs it once');
     ok(back.stats.missions === missionsBefore, 'an attack is not a mission');
     ok(simulateMap(clone(r.input)).hash === r.battle.hash, 'client replay == server hash');
     ok(r.report.flagship.owed === undefined, 'the owed repair is applied after the attack');
     if (!r.input.stages.some(x => x.theater === 'space') && !r.report.effects.some(e => e.k === 'reactor')) ok(back.ship.hullPct >= hp, 'no Space Battle: the hull only gets the repair');
-    R.recruit(back, 'stormtrooper');   // free again
+    try { R.rename(back, back.units[0].uid, 'Free Again'); } catch (e) { ok(false, 'actions allowed again: ' + e.message); }
     assert.throws(() => R.defendAttack(back, {}, t), R.GameError, 'a second defend is refused');
   }
 }
@@ -221,13 +222,17 @@ const weak = { ATTACK_FOE_PCT: { raid: [1, 1, 1, 1, 1] } }, weakBoard = { ATTACK
     ok(fx.length === 1 && g.intelLeak === AT.INTEL_MISSIONS, 'intel: leak set');
     // The next Orders missions meet stronger enemies, counting down once per mission.
     g.credits = 1e6; let left = g.intelLeak, seen = 0;
-    for (let k = 0; k < 6 && g.board.offers.length; k++) {
-      const offer = g.board.offers.find(o => o.stages.every(s => s.theater === 'ground' || s.theater === 'objective'));
+    for (let k = 0; k < 6; k++) {
+      const t = now + 9e9 + k * 1000;
+      g.board.until = 0; R.upkeep(g, t);
+      const offer = g.board.offers.find(o => o.stages.every(s => s.theater !== 'covert'));
       if (!offer) break;
-      const fit = g.units.filter(u => UNIT_BY_ID[u.type].arm === 'infantry' && R.active(u, now + 9e9 + k) > 0).map(u => u.uid);
+      const fit = g.units.filter(u => R.active(u, t) > 0 && offer.stages.some(s => THEATERS[s.theater].arms.includes(UNIT_BY_ID[u.type].arm))).map(u => u.uid);
       if (!fit.length) break;
-      g.attackLast = g.stats.missions + 1;   // keep further attacks off this test
-      const m = R.runMission(g, { mission: offer.id, units: fit.slice(0, 2) }, now + 9e9 + k * 1000, { map: true });
+      g.attackLast = g.stats.missions;   // keep further attacks off this test (never two running)
+      fit.sort((a, b) => (UNIT_BY_ID[R.unitById(g, b).type].arm === 'infantry') - (UNIT_BY_ID[R.unitById(g, a).type].arm === 'infantry'));
+      let m;
+      try { m = R.runMission(g, { mission: offer.id, units: fit.slice(0, 4) }, t, { map: true }); } catch (e) { if (!(e instanceof R.GameError)) throw e; g.board.offers = g.board.offers.filter(o => o !== offer); continue; }
       if (left > 0) { seen++; ok(m.report.leak && m.report.leak.pct === AT.INTEL_PCT && g.intelLeak === left - 1, 'intel leak applied and counted down'); left--; }
       else ok(!m.report.leak, 'no leak once it has run out');
     }

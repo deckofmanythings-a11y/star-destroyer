@@ -978,6 +978,7 @@ export function defendAttack(g, plan, now) {
   g.stats.membersLost += dead;
   // The flagship: damage from the Space Battle (crippled rules if her hull went), then the repair owed since the mission.
   report.flagship = flagshipAfter(g, input, battle, att.patch);
+  delete report.flagship.owed;                       // (patch false: crippled by the mission, so nothing was owed)
   const rng = createRng((input.seed ^ 0x5a1e0c0d) >>> 0), fx = report.effects, k = att.kind;
   if (won) { g.materiel += att.materiel; report.materiel = att.materiel; fx.push({ k: 'reward', materiel: att.materiel }); }
   else if (k === 'assault' || k === 'boarding') {
