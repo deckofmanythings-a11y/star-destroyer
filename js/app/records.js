@@ -11,7 +11,7 @@ const when = (ms) => new Date(ms).toLocaleString(undefined, { month: 'short', da
 const RES = { win: ['Won', 'good'], loss: ['Lost', 'bad'], withdrawn: ['Withdrawn', 'warn'] };
 // A Deep Strike's log entry: planet holds "n of 6 missions"; withdrawn means abandoned.
 const RUN_RES = { win: ['Complete', 'good'], loss: ['Lost', 'bad'], withdrawn: ['Abandoned', 'warn'] };
-const KIND = { arc: 'story arc', proving: 'Proving Action', special: 'Special Order' };
+const KIND = { arc: 'story arc', proving: 'Proving Action', special: 'Special Order', attack: 'attack on the flagship' };
 
 export function renderRecords(panel) {
   const s = G.state();

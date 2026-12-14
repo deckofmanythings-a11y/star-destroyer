@@ -208,13 +208,17 @@ export function playMapBattle(panel, c) {
         for (const x of e.p) Object.assign(ours[x.u], { x: x.c, y: x.r, f: x.f, on: true, hid: !!x.hid, ang: undefined }, x.len ? { len: x.len, big: true } : {});
         // Engine 9 logs each multi-tile unit's length (len) and fights capital ships by its turning rules (cap).
         const v9 = e.cls !== undefined;
-        foes = e.e.map((x, idx) => { const d = ENEMY_BY_ID[x.type], ms = mapStat(d, null), len = x.len || (ms.big ? 2 : 1); return { side: 'e', idx, img: portrait(x.type), name: d.name, short: d.short, color: FACTIONS[d.faction].color, big: len > 1, len, cap: v9 && d.arm === 'capital', size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, x: x.c, y: x.r, f: x.f, on: !e.res.e.includes(idx), hid: !!x.hid, flash: 0, hit: 0 }; });
+        foes = e.e.map((x, idx) => { const d = ENEMY_BY_ID[x.type], ms = mapStat(d, null), len = x.len || (ms.big ? 2 : 1); return { side: 'e', idx, img: portrait(x.type), name: d.name, short: d.short, color: FACTIONS[d.faction].color, big: len > 1, len, cap: v9 && d.arm === 'capital', size: d.size, mhp: d.mhp, alive: x.alive, dmg: 0, x: x.c, y: x.r, f: x.f, on: x.c >= 0 && !e.res.e.includes(idx), hid: !!x.hid, flash: 0, hit: 0 }; });
         const envHere = env.kit && ENV_THEATERS.includes(e.theater) ? env : null;
         $('stg').textContent = `Stage ${e.i + 1}/${total} · ${th.name} · ${map.name}${envHere ? ` · ${envHere.name}` : ''}`; $('rnd').textContent = ''; $('sup').textContent = '';
         log(`<span class="lbl">Stage ${e.i + 1} · ${esc(th.name)} · ${esc(map.name)}</span>${envHere ? ` ${envTag(inp.env)}` : ''}`, 'stagehead');
         if (e.pen.length) log(`<span class="warn">${e.pen.map(i => esc(ours[i].name)).join(', ')}: no ${esc(env.kit)} kit, ${ENV_PENALTY_PCT}% attack.</span>`);
         if (e.res.p.length) log(`In reserve: ${e.res.p.map(i => esc(ours[i].name)).join(', ')}.`, 'dim');
         if (e.flag) log(`<b class="us">${esc(ours[e.flag.u].name)}</b> takes the field, ${STANCE_WORD[e.flag.stance] || 'holding station'}: hull ${Math.floor((e.flag.hp * 100) / Math.max(1, e.flag.max))}%.`);
+        // An attack on the flagship (section 13): who is still on the way back, and what the enemy keeps in its hangars.
+        if (e.late && e.late.length) log(`Back from the mission, coming aboard: ${e.late.map(l => `${esc(ours[l.u].name)} (turn ${l.at})`).join(', ')}.`, 'dim');
+        if (e.foeLaunch && e.foeLaunch.q.length) log(`Enemy fighters waiting in their hangars: ${e.foeLaunch.q.length}. Each capital ship launches ${e.foeLaunch.per} a turn from turn 2.`, 'dim');
+        if (e.defend && e.theater === 'aboard') log('<b class="warn">They are aboard.</b> Keep them off the objective: if they hold it for two turns running, it is lost. Hold out until the time runs out, or kill them all.');
         if (e.launch && e.launch.q.length) log(`In the hangar: ${e.launch.q.map(i => esc(ours[i].name)).join(', ')}. ${e.launch.per} launch${e.launch.per === 1 ? 'es' : ''} a turn from turn 2.`, 'dim');
         await banner(`<div class="kicker">Stage ${e.i + 1} of ${total}</div><div class="tc-big">${esc(th.name)}</div><div>${esc(map.name)} · ${esc(inp.mission.planet)}${envHere ? ` · ${esc(envHere.name)}` : ''}</div>`, 'title', T.stage);
         if (!e.p.length && !e.res.p.length) log(`No unit of yours can fight in the ${esc(th.name)}.`, 'bad');
@@ -223,7 +227,7 @@ export function playMapBattle(panel, c) {
         await wait(T.turn);
       } else if (e.t === 'arrive') {
         Object.assign(unitOf(e.s, e.u), { x: e.c, y: e.r, f: e.f, on: true }, e.len ? { len: e.len, big: true } : {});
-        log(e.from === 'hangar' ? `${nameOf(e.s, e.u)} launches from ${esc(flagName)}'s hangar.` : `${nameOf(e.s, e.u)} comes on from reserve.`, 'dim');
+        log(e.from === 'hangar' ? (e.s === 'e' ? `${nameOf('e', e.u)} launch from ${nameOf('e', e.by)}.` : `${nameOf(e.s, e.u)} launches from ${esc(flagName)}'s hangar.`) : e.from === 'doors' ? `${nameOf(e.s, e.u)} are back aboard and come in through the doors.` : `${nameOf(e.s, e.u)} comes on from reserve.`, e.from === 'doors' ? 'by-us' : 'dim');
         await wait(T.arrive);
       } else if (e.t === 'move') {
         const u = unitOf(e.s, e.u);
@@ -281,7 +285,8 @@ export function playMapBattle(panel, c) {
         log(e.s === 'e' ? `${nameOf('e', e.u)} are spotted.` : `${nameOf('p', e.u)} break cover.`, 'dim');
         await wait(T.reveal);
       } else if (e.t === 'hold') {
-        log(e.n ? `<b class="good">Objective held</b> (${e.n} turn${e.n === 1 ? '' : 's'}).` : '<b class="warn">The objective is contested again.</b>');
+        if (e.s === 'e') log(e.n ? `<b class="bad">The enemy holds the objective</b> (${e.n} turn${e.n === 1 ? '' : 's'}).` : '<b class="good">The objective is contested again.</b>');
+        else log(e.n ? `<b class="good">Objective held</b> (${e.n} turn${e.n === 1 ? '' : 's'}).` : '<b class="warn">The objective is contested again.</b>');
         await wait(T.hold);
       } else if (e.t === 'crippled') {
         // Engine 9: the flagship's hull is gone. It drops out of the fight, and the mission is lost.
@@ -306,12 +311,21 @@ export function playMapBattle(panel, c) {
         // Engine 9 (0.12.0): no squadron left; the flagship cannot hold the sky alone.
         log('<b class="bad">No squadrons left.</b> The flagship breaks off and the sky is lost.');
         await banner('<div class="tc-big">Breaking off</div><div>With every squadron gone, the flagship cannot hold the sky alone.</div>', 'bad', T.breakoff);
+      } else if (e.t === 'hangarLost') {
+        log(`No enemy capital ship left to launch from: ${e.u.length} squadron${e.u.length === 1 ? '' : 's'} never get${e.u.length === 1 ? 's' : ''} into the fight.`, 'good');
+        await wait(T.hangarLost);
+      } else if (e.t === 'timeup') {
+        log('<b class="good">Time is up.</b> The attackers never took the objective.');
+        await banner('<div class="tc-big">Held out</div><div>The attackers never took the objective. Help is here.</div>', 'good', T.timeup);
+      } else if (e.t === 'noBoard') {
+        log('<b class="good">No boarding craft got through.</b> The boarding party never reached the ship.');
+        await banner('<div class="tc-big">Boarding stopped</div><div>Every enemy capital ship was out of the fight before the boarders could cross.</div>', 'good', T.noBoard);
       } else if (e.t === 'stall') {
         log('<b class="bad">Out of time.</b> The enemy holds.');
         await banner('<div class="tc-big">Stalemate</div><div>The enemy holds its ground.</div>', 'bad', T.stall);
       } else if (e.t === 'stageEnd') {
         const [txt, cls] = STAGE_R[e.r], th = THEATERS[inp.stages[e.i].theater];
-        const note = e.r === 'lost' && !crippled && inp.stages[e.i].theater === 'space' && e.i < total - 1 ? '<div>The sky is lost: the landing will be strafed, with no support.</div>' : '';
+        const note = e.r === 'lost' && !crippled && inp.stages[e.i].theater === 'space' && e.i < total - 1 ? (inp.attack ? '<div>Boarding craft are crossing to the ship.</div>' : '<div>The sky is lost: the landing will be strafed, with no support.</div>') : '';
         log(`<b class="${cls}">${esc(th.name)}: ${txt}</b>`);
         await banner(`<div class="kicker">${esc(th.name)}</div><div class="tc-big">${txt}</div>${note}`, cls, T.stageEnd);
       }

@@ -37,7 +37,8 @@ export async function act(action, payload = {}) { const r = await api.call(actio
 // Refresh from the server when a recovery timer or the mission board is due (the server applies upkeep).
 let refreshing = false, lastRefresh = 0;
 export async function refreshIfDue() {
-  if (!S || refreshing || Date.now() - lastRefresh < 5000) return false;
+  // While the flagship is under attack (section 13) nothing heals, so the server's timers stay put: no point asking.
+  if (!S || S.attack || refreshing || Date.now() - lastRefresh < 5000) return false;
   const t = now();
   // A whole unit's returns are applied by the server; a named member is simply fit once woundedUntil passes.
   const due = t >= S.board.until || S.units.some(u => u.out && u.out.some(x => x <= t));

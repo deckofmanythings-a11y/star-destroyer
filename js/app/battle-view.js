@@ -21,6 +21,8 @@ import { unitById, memberOf, sizeOf, strOf } from '../game/rules.js';
 import { itemCard } from './gear-ui.js';
 import { MAIN, strikeView } from './scope.js';
 import { RUN_CREDIT_PCT } from '../data/run.js';
+import * as AT from '../data/attack.js';
+import { itemName } from '../data/gear.js';
 
 let cur = null;   // { report, sc, ended, done, running, paused, speed, stop: 'skip'|'cancel'|null, sim, replay }
 // opts.sc: the scope the battle was fought in (scope.js); opts.ended: a Deep Strike's final summary, if the battle ended it.
@@ -49,6 +51,8 @@ function ordersLine(inp, rep) {
 }
 const SUP = { air: 'Air strike', orb: 'Orbital bombardment', strafe: 'Strafing run', close: 'Danger close' };
 const RESULT = { win: ['Mission accomplished', 'good'], loss: ['Mission failed', 'bad'], withdrawn: ['Force withdrawn', 'warn'] };
+// An attack on the flagship (section 13): the report of the defense.
+const ATTACK_RESULT = { win: ['Attack repelled', 'good'], loss: ['The ship was hit hard', 'bad'], withdrawn: ['The ship was hit hard', 'bad'] };
 const STAGE_R = { won: ['Won', 'good'], lost: ['Lost', 'bad'], withdrawn: ['Withdrawn', 'warn'] };
 // Base delays (ms at 1x).
 const T = { stage: 1700, in: 260, sup: 850, round: 420, atk: 560, withdraw: 1500, stall: 1500, stageEnd: 1700 };
@@ -266,7 +270,7 @@ function flagshipHtml(rep, isRun) {
   if (f.crippled) rows.push(`<li class="bad"><b>Crippled.</b> Her hull gave out, and the mission was lost with her.</li>`);
   if (f.lost.length) rows.push(`<li><span class="bad">Destroyed:</span> ${f.lost.map(l => `${esc(tname(l.track))} ${l.from} → ${l.to}`).join(', ')}. Rebuy them on the Flagship screen.</li>`);
   rows.push(f.repair ? `<li class="warn">Under repair: <b>${f.repair}</b> more mission${f.repair === 1 ? '' : 's'}. Until then she fights at half attack and half hull at most.</li>` : '');
-  rows.push(f.hullPct <= 0 ? '<li>Hull now <b class="bad">0%</b>: she cannot fight until repairs patch her up.</li>' : `<li>Hull after the yard's repairs: <b>${f.hullPct}%</b>.</li>`);
+  rows.push(f.owed ? `<li class="warn">No time for repairs: hull <b>${f.hullPct}%</b> as the mission left her. The yard's patch waits until the attack is over.</li>` : f.hullPct <= 0 ? '<li>Hull now <b class="bad">0%</b>: she cannot fight until repairs patch her up.</li>' : `<li>Hull after the yard's repairs: <b>${f.hullPct}%</b>.</li>`);
   return `<section class="card flagcard ${f.crippled ? 'bad' : ''}"><h3>${esc(nm)}</h3>${bar}<ul class="plain">${rows.join('')}</ul>${isRun ? '' : '<p class="small dim">Every completed mission patches the hull; a crippled ship is under repair for a few missions (the Medbay & Repair Bays speed this up).</p>'}</section>`;
 }
 function fledHtml(rep) {
@@ -276,8 +280,33 @@ function fledHtml(rep) {
     <p class="small ${fd.lootPct < 100 ? 'warn' : 'dim'}">${fd.pct}% of the enemy fled instead of dying${fd.lootPct < 100 ? `: salvage and equipment chances were cut to <b>${fd.lootPct}%</b>` : ''}.</p></section>`;
 }
 
+// An attack on the flagship (section 13): what the defense cost or earned (rules.js defendAttack report.effects).
+function effectsHtml(rep) {
+  const at = rep.attack; if (!at || !rep.effects) return '';
+  const tname = (id) => (TRACKS.find(t => t.id === id) || { name: id }).name;
+  const line = (e) => ({
+    reward: () => `<li class="good">Salvage from the wrecks: <b>${credits(e.materiel)}</b> materiel.</li>`,
+    materiel: () => `<li class="bad">Stores and salvage lost in the fighting: <b>${credits(e.n)}</b> materiel.</li>`,
+    bridge: () => (e.lost.length ? `<li class="bad">They held the bridge long enough to wreck ${e.lost.map(l => `${esc(tname(l.track))} ${l.from} → ${l.to}`).join(', ')}. Rebuy it on the Flagship screen.</li>` : '<li>They held the bridge, but found nothing they could wreck without stranding your people.</li>'),
+    prisoner: () => `<li class="bad">The prisoner is gone, and the bounty with them: <b>${credits(e.credits)}</b> credits.</li>`,
+    prototype: () => (e.item ? `<li class="bad">Stolen: <b>${esc(itemName(e.item))}</b>${e.from ? ` from ${esc(e.from)}` : ' from the Armory'}.</li>` : '<li>They found nothing worth stealing.</li>'),
+    reactor: () => `<li class="bad">The reactor is damaged: hull <b>${e.hullPct}%</b>, under repair for ${e.repair} mission${e.repair === 1 ? '' : 's'}.</li>`,
+    intel: () => `<li class="bad">They got the codes: your next <b>${e.missions}</b> Orders missions meet enemies ${e.pct}% stronger.</li>`,
+  })[e.k]();
+  const how = at.nofight ? '<p class="small bad">Nobody aboard was fit to fight: they had the run of the ship.</p>' : at.boarded === false ? '<p class="small good">No boarding craft got across: the fight never reached the corridors.</p>' : '';
+  return `<section class="card attackfx"><h3>${esc(AT.ATTACK_KIND_NAME[at.kind])}${at.goal && at.kind === 'raid' ? `: ${esc(AT.GOAL_NAME[at.goal])}` : ''}</h3>${how}<ul class="plain">${rep.effects.map(line).join('')}</ul></section>`;
+}
+// A mission that brought an attack (rules.js runMission report.attack): the alarm, and the only way on.
+function attackAlarm(rep) {
+  const at = rep.attack, s = G.state(); if (!at || rep.effects || !s || !s.attack || s.attack.id !== at.id) return '';
+  return `<div class="banner red attackbanner"><div class="kicker">Alert</div><div class="tc-big">${esc(AT.ATTACK_KIND_NAME[at.kind])}!</div>
+    <p>${esc(AT.FACTION_FLAVOR[at.faction])} are hitting the ${esc(s.ship.name)} before anyone can heal or repair. ${esc(at.kind === 'raid' ? AT.GOAL_TEXT[at.goal] : AT.ATTACK_TEXT[at.kind])}</p>
+    <button class="primary big" data-go="defend">Battle stations</button></div>`;
+}
+
 function afterAction(ctx) {
-  const rep = cur.report, inp = rep.input, [title, cls] = RESULT[rep.result], isRun = cur.sc.isRun, ended = cur.ended;
+  const rep = cur.report, inp = rep.input, isAttack = !!(rep.attack && rep.effects), [title, cls] = (isAttack ? ATTACK_RESULT : RESULT)[rep.result], isRun = cur.sc.isRun, ended = cur.ended;
+  const alarm = attackAlarm(rep);
   const isF = (type) => type && UNIT_BY_ID[type] && UNIT_BY_ID[type].arm !== 'infantry';
   // Named units: who was hit, by designation (and name, from the save or the Memorial), and any field promotion.
   const save = cur.sc.save(), memorial = (G.state() && G.state().memorial) || [];
@@ -317,10 +346,11 @@ function afterAction(ctx) {
     salv.length ? `<section class="card"><h3>Recovered from the field</h3><div class="ilist">${salv.map(x => itemCard(x.item, { actions: fromLine(x) })).join('')}</div></section>` : '',
     lost.length ? `<section class="card"><h3>Lost with the unit</h3><div class="ilist">${lost.map(x => itemCard(x.item, { extra: 'lost', actions: fromLine(x) })).join('')}</div></section>` : '',
   ].join('');
-  const stages = cur.sim ? cur.sim.stages.map((s, i) => `<span class="chip th-${s.theater}">${i + 1}. ${esc(THEATERS[s.theater].name)}: <b class="${STAGE_R[s.result][1]}">${STAGE_R[s.result][0]}</b></span>`).join('') : '';
+  const stages = cur.sim ? cur.sim.stages.map((s, i) => `<span class="chip th-${s.theater}">${i + 1}. ${esc(THEATERS[s.theater].name)}: ${s.skipped ? '<b class="good">Not boarded</b>' : `<b class="${STAGE_R[s.result][1]}">${STAGE_R[s.result][0]}</b>`}</span>`).join('') : '';
 
   const box = el(`<div class="aar">
     <div class="aar-head ${cls}"><div class="kicker">After-action report · ${esc(inp.mission.name)} · ${esc(inp.mission.planet)}</div><div class="tc-big">${title}</div>${stages ? `<div class="chips">${stages}</div>` : ''}</div>
+    ${alarm}${effectsHtml(rep)}
     ${rep.promoted ? `<div class="banner red"><b>Promoted.</b> Sector Command has given you ${esc(aAn(HULL_BY_ID[rep.promoted].name))}.</div>${mergedHtml(rep)}` : ''}
     ${isRun && ended ? `<div class="banner ${ended.how === 'complete' ? '' : 'red'}"><b>${ended.how === 'complete' ? 'Deep Strike complete.' : 'The Deep Strike is over.'}</b> ${ended.how === 'complete' ? `All ${ended.length} missions won.` : `${ended.wins} of ${ended.length} missions won.`} What the run earned has gone to your main account.</div>` : ''}
     ${rep.gambit && rep.gambit.taken ? `<section class="card gambit on ${rep.gambit.ok ? 'made' : 'missed'}"><div class="kicker">Gambit · ${esc(rep.gambit.name)}</div>
@@ -331,17 +361,17 @@ function afterAction(ctx) {
     ${goneForGood.length ? `<div class="banner red"><b>Destroyed for good:</b> ${goneForGood.map(l => esc(l.name)).join(', ')}. Everyone in ${goneForGood.length === 1 ? 'that unit' : 'those units'} fell and nobody was recovered.</div>` : ''}
     ${ordersLine(inp, rep)}
     <div class="aar-grid">
-      <section class="card"><h3>Reward</h3><div class="big"><b>${credits(rep.credits)}</b> cr${rep.materiel ? ` · <span class="matc"><b>${credits(rep.materiel)}</b> materiel</span>` : ''}</div>
+      <section class="card"><h3>Reward</h3><div class="big">${isAttack ? `<span class="matc"><b>${credits(rep.materiel)}</b> materiel</span>` : `<b>${credits(rep.credits)}</b> cr${rep.materiel ? ` · <span class="matc"><b>${credits(rep.materiel)}</b> materiel</span>` : ''}`}</div>
         ${isRun && rep.credits ? `<p class="small dim">Added to the run's winnings. ${RUN_CREDIT_PCT}% of them is paid to your account when the run ends.</p>` : ''}
         <p class="small">${gained.length ? `<b>+${rep.xp} xp</b> each: ${gained.join(', ')}` : 'No survivors to gain experience.'}</p>
-        ${rep.result !== 'win' ? `<p class="small dim">No credits for a failed mission${isRun ? '' : '; survivors still learn something'}.</p>` : ''}</section>
+        ${rep.result !== 'win' ? `<p class="small dim">${isAttack ? 'No salvage when they get what they came for; survivors still learn something.' : `No credits for a failed mission${isRun ? '' : '; survivors still learn something'}.`}</p>` : ''}</section>
       <section class="card"><h3>Casualties</h3>${rep.losses.length ? `<ul class="plain">${rep.losses.map(l => `<li>${lossLine(l)}</li>`).join('')}</ul><p class="small dim">${isRun ? (ended ? "They were the run's own: your main forces are untouched." : 'The wounded and damaged sit out the next mission, then return.') : 'The wounded and damaged return to duty after a spell in the medbay or repair bay.'}</p>` : '<p class="good">No casualties.</p>'}</section>
       ${flagshipHtml(rep, isRun)}${fledHtml(rep)}
       ${rep.heroes.length ? `<section class="card"><h3>Officers</h3><ul class="plain">${rep.heroes.map(h => `<li><b>${esc(HERO_BY_ID[h.id].name)}</b>: <span class="${FATE[h.fate][1]}">${FATE[h.fate][0]}</span></li>`).join('')}</ul></section>` : ''}
       ${gearHtml}
       ${rep.drops.length ? `<section class="card"><h3>Intelligence</h3><ul class="plain">${rep.drops.map(d => `<li>${drop(d)}</li>`).join('')}</ul></section>` : ''}
     </div>
-    <div class="row">${isRun
+    <div class="row">${alarm ? '<button class="primary" data-go="defend">Battle stations</button>' : isAttack ? '<button class="primary" data-go="bridge">Bridge</button><button data-go="forces">Forces</button><button data-go="flagship">Flagship</button>' : isRun
       ? (ended ? '<button class="primary" id="summary">See the run summary</button>' : '<button class="primary" data-go="strike">Choose your spoils</button>')
       : `<button class="primary" data-go="orders">Back to Orders</button><button data-go="forces">Forces</button>${got.length || salv.length ? '<button data-go="armory">Armory</button>' : ''}<button data-go="bridge">Bridge</button>`}${cur.sim ? '<button id="again">Watch again</button>' : ''}</div>
   </div>`);

@@ -18,6 +18,7 @@ import * as OR from '../data/orders.js';
 import { strikeRulesHtml } from './strike.js';
 import { MAPMODE } from './api.js';
 import * as MS from '../data/mapstats.js';
+import * as AT from '../data/attack.js';
 
 const mapDesc = (d) => (MAPMODE && MS.MAP_ORDER_DESC[d.id]) || d.desc;
 // The Battle section when missions are fought on maps (docs/MAP-COMBAT.md).
@@ -197,6 +198,8 @@ export function renderCodex(panel) {
     ${table(['System', 'Effect'], TRACKS.map(t => [`<b>${t.name}</b>`, esc(t.desc)]))}
     <p>When every system is at the hull's limit, a Proving Action (difficulty ${E.PROVING_DIFF}, double pay) appears in your Special Orders. Win it and you are given the next hull, which you name. Your units and officers move with you; the new hull's systems start again at level 0, with at least the berths you had. Bigger berths fill up as units of one type merge (people keep their designation, rank and experience; the higher-XP unit keeps its equipment, the rest goes to the Armory), and an arm that moves past its named stage becomes whole units with the same head count and the average experience. The Raider is a short first command: one squad, one TIE element, a tank once its Vehicle Bay is built, and one level in each of its systems.</p>
 
+    ${attackHtml()}
+
     <h2>Requisition</h2>
     <p>Boosters rolled by Sector Command. What is issued depends on the hull: while an arm is named, its pack brings one person, who needs an empty seat in a unit of their type or a free berth (the type roll only offers types you can seat). After that, its pack brings one whole unit sized for the hull and needs a free berth. A recruit with more than one place to go waits until you choose; until then no other requisition can be opened and no mission launched. Any of them has a ${E.PACK_CARD_PCT}% chance to also hold a Special Order. Units your hull cannot yet carry are left out of the draw.</p>
     ${packBlocks}
@@ -287,4 +290,22 @@ function equipment() {
       <li>Gear is lost with a unit that is destroyed or an officer who falls. On a won mission each of those items has a ${E.SALVAGE_PCT}% chance to be recovered from the field. A dismissed unit hands its gear back to the Armory.</li>
       <li>A hero leading a unit adds their aura, not their gear, to the unit: their own gear only helps them survive. All of it counts when they go alone.</li>
     </ul>`;
+}
+
+// Attacks on the flagship (0.12.0, docs/MAP-COMBAT.md section 13).
+function attackHtml() {
+  const goals = AT.RAID_GOALS.map(g => `<li><b>${esc(AT.GOAL_NAME[g])}</b>: ${esc(AT.GOAL_TEXT[g])} ${({
+    prisoner: `If they get away, the bounty on the prisoner goes with them: you lose ${AT.PRISONER_CREDIT_PCT}% of your credits.`,
+    prototype: 'If they get away, they take one item with them: from the Armory, or the gear issued to a vehicle unit (never the unit itself).',
+    reactor: `If they get away, the hull drops to ${AT.REACTOR_HULL_PCT}% at most, and she is under repair for at least ${AT.REACTOR_REPAIR} mission${AT.REACTOR_REPAIR === 1 ? '' : 's'}.`,
+    intel: `If they get away, the enemy knows your codes: your next ${AT.INTEL_MISSIONS} Orders missions meet enemies ${AT.INTEL_PCT}% stronger.`,
+  })[g]}</li>`).join('');
+  return `<h2>Attacks on the flagship</h2>
+    <p>Now and then (${AT.ATTACK_PCT}% of Orders missions, never in your first ${AT.ATTACK_GRACE}, never two missions running, never on a Deep Strike or a Proving Action) Rebels or Pirates hit your flagship straight after a mission. There is no time to heal, repair, reinforce or requisition anything: until the attack is dealt with, nothing else can be done, and you fight with the ship exactly as the mission left her. Everyone fit when the mission ended defends her. Troops who went on the mission are still on the way back: aboard, they come in through the side doors on turn ${1 + AT.LATE_MIN} or ${1 + AT.LATE_MAX}. Leave a few aboard if you can.</p>
+    <ul class="plain">
+      <li><b>${esc(AT.ATTACK_KIND_NAME.assault)}</b>: a Space Battle against capital ships and fighters. Every squadron aboard launches and the flagship fights in the line. Their capital ships carry more fighters and launch ${AT.ATTACK_LAUNCH} a turn each from turn 2, until they are put out of the fight. Lose and their fire costs you ${AT.ATTACK_MATERIEL_LOSS_PCT.assault}% of your materiel, besides the hull damage (a crippled flagship loses upgrades, as after a mission).</li>
+      <li><b>${esc(AT.ATTACK_KIND_NAME.boarding)}</b>: the same Space Battle, but if any of their capital ships is still in the fight at the end of turn ${AT.BOARD_TURN}, the boarders get across and you fight them inside the ship, on the way to the bridge. Lose and you lose ${AT.ATTACK_MATERIEL_LOSS_PCT.boarding}% of your materiel; if they took the bridge, they also wreck ${AT.BRIDGE_LOSS} upgrade level (never one a unit needs for its berth), unless she was crippled in space already.</li>
+      <li><b>${esc(AT.ATTACK_KIND_NAME.raid)}</b>: a small elite team is already aboard, after one thing:<ul class="plain">${goals}</ul></li>
+    </ul>
+    <p>Inside the ship the roles are reversed: the attackers must stand on the objective, with none of your units within ${MS.HOLD_CLEAR} tiles, for ${MS.HOLD_TURNS} turns running. Hold out for ${MS.DEFEND_TURNS[1]} turns (${MS.DEFEND_TURNS[2]} on the biggest ships), or kill them all, and the ship is safe. Your units hold their ground unless you give them another stance. Nobody fit to fight aboard means the ship is lost without a fight. Repel an attack and the wrecks pay materiel, and everyone who fought earns experience; casualties are the same as on a mission.</p>`;
 }

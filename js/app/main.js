@@ -16,6 +16,7 @@ import { renderFlagship } from './flagship.js';
 import { renderRecords } from './records.js';
 import { renderCodex } from './codex.js';
 import { renderStrike } from './strike.js';
+import { renderDefend } from './defense.js';
 import { aAn, startForceText } from './parts.js';
 
 export const APP_VERSION = '0.12.0';
@@ -25,7 +26,7 @@ const panel = document.getElementById('panel');
 const nav = document.getElementById('nav');
 const acct = document.getElementById('acct');
 const devcr = document.getElementById('devcr');
-const ROUTES = ['bridge', 'orders', 'plan', 'battle', 'forces', 'armory', 'requisition', 'flagship', 'strike', 'records', 'codex'];
+const ROUTES = ['bridge', 'orders', 'plan', 'battle', 'forces', 'armory', 'requisition', 'flagship', 'strike', 'records', 'codex', 'defend'];
 let route = location.hash.slice(1).split('&')[0] || 'bridge';
 let authMode = api.isRecoveryLink ? 'recover' : 'signin';
 let needsName = false;
@@ -62,17 +63,21 @@ const ctx = { go, run, render: () => render(), checkShip: () => checkShip() };
 
 export function render() {
   if (!ROUTES.includes(route)) route = 'bridge';
+  // An attack on the flagship (section 13) blocks everything else: every screen but a playback and the Codex goes to it.
+  const s0 = G.state();
+  if (s0 && s0.attack && !['battle', 'defend', 'codex'].includes(route)) { route = 'defend'; if (location.hash.slice(1) !== route) history.replaceState(null, '', '#defend'); }
+  if (route === 'defend' && !(s0 && s0.attack)) route = 'bridge';
   if (route !== 'battle') abandonBattle();
   refreshTop();
   // The planner and the battle belong to Orders, or to Deep Strike when they are a run's.
-  const navOn = route === 'plan' ? (planningRun() ? 'strike' : 'orders') : route === 'battle' && watchingRun() ? 'strike' : route;
+  const navOn = route === 'plan' ? (planningRun() ? 'strike' : 'orders') : route === 'battle' && watchingRun() ? 'strike' : route === 'defend' ? 'bridge' : route;
   for (const b of document.querySelectorAll('#nav button')) b.classList.toggle('on', b.dataset.go === navOn);
   panel.innerHTML = '';
   if (!G.signedIn()) {
     if (route === 'codex') { panel.append(el('<p class="small"><a href="#bridge">← Back to sign in</a></p>')); return renderCodex(panel); }
     return needsName ? commissionScreen() : api.OFFLINE ? start() : authScreen();
   }
-  const screens = { bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, armory: renderArmory, requisition: renderRequisition, flagship: renderFlagship, strike: renderStrike, records: renderRecords, codex: renderCodex };
+  const screens = { defend: renderDefend, bridge: renderBridge, orders: renderOrders, plan: renderPlanner, battle: renderBattle, forces: renderForces, armory: renderArmory, requisition: renderRequisition, flagship: renderFlagship, strike: renderStrike, records: renderRecords, codex: renderCodex };
   screens[route](panel, ctx);
   if (route !== 'battle') {
     // A recruit waiting for a seat blocks other requisitions and every launch: offer the choice everywhere.

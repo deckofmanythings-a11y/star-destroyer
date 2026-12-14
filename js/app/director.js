@@ -18,7 +18,7 @@
 //            cue }         a name for the sound that goes with it
 
 // Nominal length of each log event, ms at 1x. The playback uses the same numbers.
-export const T = { stage: 1700, turn: 260, step: 150, turnTo: 320, shot: 430, sup: 900, reveal: 380, arrive: 320, hold: 500, withdraw: 1500, stall: 1500, breakoff: 1500, stageEnd: 1700, crippled: 1800, flee: 520 };
+export const T = { stage: 1700, turn: 260, step: 150, turnTo: 320, shot: 430, sup: 900, reveal: 380, arrive: 320, hold: 500, withdraw: 1500, stall: 1500, breakoff: 1500, stageEnd: 1700, crippled: 1800, flee: 520, timeup: 1500, noBoard: 1600, hangarLost: 420 };
 export const MIN_CUT_MS = 1500;
 
 // Engine 9 adds two beats: 'crippled' (the flagship's hull is gone) and 'flee' (an enemy jumps to hyperspace).
@@ -80,7 +80,7 @@ export function direct(events) {
         if (!merge) lastCut = t;
         shots.push(s); cur = s;
       }
-    } else if (e.t === 'stageEnd' || e.t === 'withdraw' || e.t === 'stall' || e.t === 'breakoff') {
+    } else if (e.t === 'stageEnd' || e.t === 'withdraw' || e.t === 'stall' || e.t === 'breakoff' || e.t === 'timeup') {
       cur = { i, k: 'result', w: 10, style: 'pull', frame: [], follow: null, dur: T[e.t], cut: false, slow: 0, shake: 0, bars: false, cue: e.t === 'stageEnd' ? e.r : e.t, end: t + T[e.t] };
       shots.push(cur);
     } else if (cur && cur.k !== 'wide' && t >= cur.end) {

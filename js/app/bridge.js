@@ -1,6 +1,7 @@
 // Bridge (home): the flagship, berths, career, the hull ladder and a way to the Orders screen.
 import * as G from './state.js';
-import { el, esc, credits } from './ui.js';
+import { el, esc, credits, toast } from './ui.js';
+import { OFFLINE } from './api.js';
 import { HULLS, HULL_BY_ID, berths, allTracksMaxed } from '../data/hulls.js';
 import { ARMS } from '../data/combat.js';
 import { countdown } from './parts.js';
@@ -74,10 +75,30 @@ export function renderBridge(panel, { go }) {
           <div><b class="bad">${st.losses}</b><span>Lost</span></div><div><b class="warn">${st.withdrawn}</b><span>Withdrawn</span></div>
           <div><b>${credits(st.earned)}</b><span>Credits earned</span></div><div><b>${st.membersLost}</b><span>Men and machines lost</span></div>
           <div><b>${st.unitsLost}</b><span>Units destroyed</span></div><div><b>${st.heroesLost}</b><span>Officers fallen</span></div>
-        </div></section>
+          ${st.attacks ? `<div><b>${st.attacks}</b><span>Attacks on the flagship</span></div><div><b class="good">${st.attacksWon || 0}</b><span>Repelled</span></div>` : ''}
+        </div>${s.intelLeak ? `<p class="small warn">Your codes are compromised: the next ${s.intelLeak} Orders mission${s.intelLeak === 1 ? '' : 's'} meet${s.intelLeak === 1 ? 's' : ''} enemies stronger than usual.</p>` : ''}</section>
       <section class="card"><h3>Chain of command</h3><ol class="ladder">${ladder}</ol>
         ${next ? `<p class="small dim">Max every Flagship system to earn a Proving Action for the ${esc(next.name)}.</p>` : '<p class="small dim">There is no bigger ship in the Navy.</p>'}</section>
     </div>
   </div>`));
   panel.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => go(b.dataset.go); });
+  if (OFFLINE) devAttackTool(panel, go);
+}
+
+// Local dev server only (scripts/dev-server.mjs devAttack): force an attack on the flagship of a chosen kind.
+function devAttackTool(panel, go) {
+  const box = el(`<section class="card devtool"><div class="kicker">Dev · offline only</div><h3>Force an attack on the flagship</h3>
+    <div class="row small">
+      <select id="dk"><option value="assault">Fleet assault</option><option value="boarding">Boarding action</option><option value="raid">Infiltration</option></select>
+      <select id="df"><option value="rebels">Rebels</option><option value="pirates">Pirates</option></select>
+      <select id="dg"><option value="prisoner">Prisoner</option><option value="prototype">Prototype</option><option value="reactor">Reactor</option><option value="intel">Intel</option></select>
+      <select id="dd"><option value="2">2 stars</option><option value="3" selected>3 stars</option><option value="4">4 stars</option></select>
+      <select id="dw" title="Who counts as having gone on the mission (they arrive late aboard)"><option value="none">Nobody went</option><option value="some">Two thirds went</option><option value="all">Everyone went</option></select>
+      <button class="mini" id="dgo">Attack!</button></div></section>`);
+  const v = (id) => box.querySelector('#' + id).value;
+  box.querySelector('#dgo').onclick = async () => {
+    try { await G.act('devAttack', { kind: v('dk'), faction: v('df'), goal: v('dg'), diff: +v('dd'), went: v('dw') }); go('defend'); }
+    catch (e) { toast(e.message); }
+  };
+  panel.querySelector('.bridge').append(box);
 }

@@ -27,21 +27,25 @@ export function tileAt(m, x, y) {
 }
 const cx = (m, c) => m.ox + (c + 0.5) * m.cell, cy = (m, r) => m.oy + (r + 0.5) * m.cell;
 
-const GROUND = { ground: ['#14110c', '#1a1610'], objective: ['#0c1016', '#11161e'], covert: ['#120a0e', '#180d12'], space: ['#04060a', '#04060a'] };
+const GROUND = { ground: ['#14110c', '#1a1610'], objective: ['#0c1016', '#11161e'], covert: ['#120a0e', '#180d12'], space: ['#04060a', '#04060a'], aboard: ['#161b22', '#1b2129'] };
 // The terrain. opts: { zone: shade the Captain's deploy columns, pick: [c,r] highlighted tile }
 export function drawTerrain(m, rows, theater, opts = {}) {
-  const { g, cell } = m, pal = GROUND[theater] || GROUND.ground, space = theater === 'space';
+  const { g, cell } = m, pal = GROUND[theater] || GROUND.ground, space = theater === 'space', ship = theater === 'aboard';
   g.clearRect(0, 0, m.cw, m.ch);
   if (space && m.left && !opts.flagship) drawFlagship(m);          // opts.flagship: the real one is on the map (engine 9)
   for (let r = 0; r < m.H; r++) for (let c = 0; c < m.W; c++) {
     const ch = rows[r][c], x = m.ox + c * cell, y = m.oy + r * cell;
     g.fillStyle = pal[(c + r) % 2]; g.fillRect(x, y, cell, cell);
+    if (ship) { g.strokeStyle = 'rgba(120,140,160,.12)'; g.lineWidth = 1; g.strokeRect(x + 2.5, y + 2.5, cell - 5, cell - 5); }   // deck plates
     if (ch === '=') { g.fillStyle = '#2a2f36'; g.fillRect(x, y + cell * 0.3, cell, cell * 0.4); g.fillStyle = '#5d6b7a'; g.fillRect(x + cell * 0.35, y + cell * 0.48, cell * 0.3, cell * 0.04); }
     else if (ch === '~') { g.fillStyle = 'rgba(201,162,90,.35)'; for (let k = 0; k < 6; k++) g.fillRect(x + cell * (0.15 + 0.14 * k), y + cell * (0.25 + ((k * 7) % 5) * 0.12), cell * 0.07, cell * 0.07); }
     else if (ch === 'c') { g.fillStyle = 'rgba(90,208,138,.16)'; g.fillRect(x + 2, y + 2, cell - 4, cell - 4); g.strokeStyle = 'rgba(90,208,138,.6)'; g.lineWidth = 1.5; g.strokeRect(x + cell * 0.2, y + cell * 0.62, cell * 0.6, cell * 0.2); }
     else if (ch === 'h') { g.fillStyle = 'rgba(240,192,74,.10)'; g.fillRect(x + 2, y + 2, cell - 4, cell - 4); g.strokeStyle = 'rgba(240,192,74,.6)'; g.lineWidth = 1.5; g.beginPath(); for (const k of [0.3, 0.5]) { g.moveTo(x + cell * 0.25, y + cell * (k + 0.2)); g.lineTo(x + cell * 0.5, y + cell * k); g.lineTo(x + cell * 0.75, y + cell * (k + 0.2)); } g.stroke(); }
     else if (ch === '#') {
-      if (space) { g.fillStyle = '#3a4756'; g.beginPath(); g.arc(x + cell / 2, y + cell / 2, cell * 0.36, 0, 7); g.fill(); g.fillStyle = '#2a3542'; g.beginPath(); g.arc(x + cell * 0.42, y + cell * 0.44, cell * 0.12, 0, 7); g.fill(); }
+      if (ship) {                                                                    // a bulkhead: grey steel, a lit seam
+        g.fillStyle = '#39424d'; g.fillRect(x, y, cell, cell); g.fillStyle = '#4a5562'; g.fillRect(x, y, cell, cell * 0.18);
+        g.fillStyle = 'rgba(143,199,255,.35)'; g.fillRect(x + cell * 0.2, y + cell * 0.55, cell * 0.6, Math.max(1, cell * 0.04));
+      } else if (space) { g.fillStyle = '#3a4756'; g.beginPath(); g.arc(x + cell / 2, y + cell / 2, cell * 0.36, 0, 7); g.fill(); g.fillStyle = '#2a3542'; g.beginPath(); g.arc(x + cell * 0.42, y + cell * 0.44, cell * 0.12, 0, 7); g.fill(); }
       else { g.fillStyle = '#2a3542'; g.fillRect(x, y, cell, cell); g.strokeStyle = '#3a4756'; g.lineWidth = 1; g.beginPath(); for (let k = -1; k < 2; k++) { g.moveTo(x + cell * (0.5 * k), y + cell); g.lineTo(x + cell * (0.5 * k + 1), y); } g.save(); g.rect(x, y, cell, cell); g.clip(); g.stroke(); g.restore(); }
     } else if (ch === 'O') { g.strokeStyle = '#e0263f'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + cell / 2, y + cell * 0.14); g.lineTo(x + cell * 0.86, y + cell / 2); g.lineTo(x + cell / 2, y + cell * 0.86); g.lineTo(x + cell * 0.14, y + cell / 2); g.closePath(); g.stroke(); }
     if (space) { g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + ((c * 37 + r * 91) % 97) / 97 * cell, y + ((c * 53 + r * 29) % 89) / 89 * cell, 1, 1); }

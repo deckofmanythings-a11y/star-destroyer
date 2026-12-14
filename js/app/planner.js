@@ -30,6 +30,7 @@ import { gambitForMap } from '../game/gambits.js';
 import { tier as tierOf } from '../game/rules.js';
 import { fit, cellFor, tileAt, drawTerrain, drawUnit, ARM_COLOR } from './map-draw.js';
 import { FACTIONS } from '../data/enemies.js';
+import { INTEL_PCT } from '../data/attack.js';
 
 let plan = null;      // { mission, units: [uid], solo: [heroUid], retreat, sc }
 // The armor a kit replaced from this screen, by unit uid, so "No kit" can put it back.
@@ -239,6 +240,7 @@ export function renderPlanner(panel, outer) {
     <div class="spread head"><div>${kind ? `<div class="kicker">${kind}</div>` : ''}<h2>${esc(m.name)}</h2>
       <div class="small">${esc(m.planet)} ${envTag(envId)} · ${factionTag(m.faction)} · ${diffTag(m.diff)} · <b>${credits(m.credits)}</b> cr${sc.isRun ? '' : ` · <b>${credits(materielFor(m.credits))}</b> materiel`}${sc.isRun ? ` <span class="dim">(to the run's winnings, ${RUN_CREDIT_PCT}% paid out at the end)</span>` : ''} · <b>${m.xp}</b> xp</div>
       <p class="flav">${esc(m.text)}</p></div><button id="back">← ${esc(sc.homeName)}</button></div>
+    ${!sc.isRun && MAPMODE && save.intelLeak ? `<div class="warnbox bad"><b>Codes compromised.</b> The enemy stole your intelligence: they meet you ${INTEL_PCT}% stronger on this Orders mission${save.intelLeak > 1 ? ` and the next ${save.intelLeak - 1}` : ''}.</div>` : ''}
     ${sc.isRun ? `<div class="warnbox bad runwarn"><b>Deep Strike.</b> Lose this mission and the run is over. Members put out of action die more often than usual, and the wounded sit out the next mission.</div>` : ''}
     ${hostile ? `<div class="warnbox envbox" style="--c:${env.color}"><b>${esc(env.name)} world.</b> In the Ground and Objective stages, infantry without a ${esc(env.kit)} kit fight at ${ENV_PENALTY_PCT}% attack. Heroes, armor and starfighters are not affected. ${sc.isRun ? "Issue kits from the run's stock on the Deep Strike screen." : 'Issue kits on the Forces screen or in the Armory.'}${(() => { const bare = chosen.filter(u => ENV_ARMS.includes(UNIT_BY_ID[u.type].arm) && !kitted(u)); return bare.length ? `<br>Without a kit: <b>${bare.map(u => esc(u.name)).join(', ')}</b>.` : ''; })()}</div>` : ''}
     ${gambitHtml}
