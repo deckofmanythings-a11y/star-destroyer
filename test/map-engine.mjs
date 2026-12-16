@@ -13,6 +13,9 @@ import { mapClassFor, MAP_SIZE } from '../js/data/maps.js';
 import { mapEnemies, footprint, FLAG_RANGE, PD_RANGE, FLEE_FROM_TURN, FLEE_HP_PCT } from '../js/data/mapstats.js';
 
 const FLAG_PIN = 'e78e4249';            // 0.12.0 section 12 second part: hunters go for the flagship, lighter hull (was b2780448, e36e2ae1)
+// Every new seed the rules pick (js/engine/rng.js randomSeed) comes from this fixed stream, as in test/rules.mjs, so this
+// file is the same run every time.
+{ let s = 0x51a7c0de; Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues(u) { for (let i = 0; i < u.length; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; u[i] = s; } return u; } } }); }
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; if (bad < 40) console.log('FAIL', m); } };
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));

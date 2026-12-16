@@ -13,6 +13,9 @@ import { TRACKS, trackMaxOf } from '../js/data/hulls.js';
 import { hashString } from '../js/engine/rng.js';
 import { stock } from './fixtures.mjs';
 
+// Every new seed the rules pick (js/engine/rng.js randomSeed) comes from this fixed stream, as in test/rules.mjs, so this
+// file is the same run every time.
+{ let s = 0x51a7c0de; Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues(u) { for (let i = 0; i < u.length; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; u[i] = s; } return u; } } }); }
 let bad = 0;
 const ok = (c, m) => { if (!c) { bad++; console.log('FAIL', m); } };
 const throws = (fn, m) => { try { fn(); ok(false, m + ' should fail'); } catch (e) { ok(e instanceof R.GameError && /under attack/.test(e.message), m + ' -> refused, got ' + e); } };

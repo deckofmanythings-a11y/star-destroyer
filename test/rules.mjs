@@ -13,6 +13,11 @@ import { THEATERS, ENV_PENALTY_PCT, VET_XP } from '../js/data/combat.js';
 import { ITEM_BY_ID, RARITY_ORDER, RARITY_BY_ID, gearMods, itemMods } from '../js/data/gear.js';
 import { aftermath } from '../js/engine/aftermath.js';
 import { createRng } from '../js/engine/rng.js';
+// Every new seed the rules pick (js/engine/rng.js randomSeed: mission seeds, battle seeds, packs) comes from this fixed
+// stream, as in test/map-sim.mjs, so the whole file is the same run every time. With the system's random source, the
+// statistical checks below failed now and then by chance alone: 60 Deep Strike runs finish 3 on average and none at all
+// about one time in 25.
+{ let s = 0x51a7c0de; Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues(u) { for (let i = 0; i < u.length; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; u[i] = s; } return u; } } }); }
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; console.log('FAIL', m); } };
 const throws = (fn, m) => { try { fn(); ok(false, m + ' should fail'); } catch (e) { ok(e instanceof R.GameError, m + ' -> GameError, got ' + e); } };
 let now = 1_800_000_000_000;
