@@ -1461,3 +1461,227 @@ the old section (hashes match) and shows 3-tank sections as 3/2 until the server
 new server cannot play engine 10 battles back: it shows the result only (no mismatch toast), and may offer a Reinforce or
 a seat the server then refuses; a reload fixes it. The Unity client needs the engine, data and game folders re-synced, and
 any fixture of its own that sizes an Occupier from `UNIT_BY_ID.size` rather than from a recorded input.
+
+## 15. Real Time Combat (engine 11, experimental) (0.14.0, 2026-12-15)
+
+A per-Captain option, off by default. With it on, the Captain's battles are still autobattles under the same rules, but
+they are fought on a clock instead of in turns: every unit moves and fires on its own time. Real missions are decided
+this way (the server runs it), so it is a rule set, not a way of playing a turn-based battle back.
+
+Map engine 11 is engine 10 unless the battle input carries `realtime: true` (and `engineVersion >= 11`; the flag is
+ignored on anything older). Without the flag the 150-case engine 10 hash is unchanged (`533121e0`), and every recorded
+battle on engines 7 to 10 replays as before. `MAP_COMPAT_VERSIONS` is `[7, 8, 9, 10, 11]`. `SAVE_VERSION` stays 8.
+
+Code: `js/engine/battle-map.js` (`runRealtime`, inside the same `runStage` as the turn loop: it calls the turn loop's own
+`reach`, `destination`, `pickTarget`, `shoot`, `capitalPlan`, `bigNext`, `arrivals`, `launches`, `turnSupport`, `flee`,
+`pointDefense`, `afterMove` and `revealNear`; nothing is forked), constants in `js/data/mapstats.js` (`RT`, `RT_FOE_PCT`,
+`RT_ATTACK_PCT`, `RT_RUN_PCT`), the option in `js/game/rules.js`. Tests: `test/realtime.mjs` (in `npm test`).
+
+### The clock
+
+Time is whole ticks. `RT.turn` = 60 ticks is one old turn, and everything that used to be counted in turns keeps its
+number and is multiplied by it. `RT.tps` = 30 is what a viewer plays at 1x (a suggestion for clients: one old turn in two
+seconds; the rules never read it). Each stage has its own clock, starting at 0.
+
+The scheduler jumps from one tick where something is due to the next. Within a tick the order is fixed:
+
+1. Turn-boundary work, when `tick % 60 === 0`. First the end of the old turn that just passed (not at tick 0), in the
+   turn loop's order: enemies flee (from `FLEE_FROM_TURN`), fighters still in a hangar with no carrier left are lost, the
+   boarding watch (`boardAfter`), the end checks (step 4), the withdrawal check, the time limit (`stage.turns` old turns:
+   `stall`, or `timeup` on a defend stage). Then the start of the next: the `turn` marker, late arrivals and reserves,
+   flagship and enemy hangar launches, support (`turnSupport`: air strikes, orbital fire, strafing, barrages, on the
+   same turn numbers as before), reveals, and new arrivals get their first-shot time.
+2. Movement and decisions, unit by unit: higher `spd` first, then the Captain's side, then index.
+3. Fire, unit by unit in the same order.
+4. End checks: flagship crippled, objective held long enough, no enemy left (won), none of the Captain's left (lost),
+   the flagship alone too long.
+
+Initiative rolls are gone. The only new random numbers are the first-shot jitter; damage, targeting and everything else
+draw from the same seeded generator in this fixed order, so the same input always gives the same battle.
+
+### What each turn concept became
+
+| Turn-based | Real time |
+|---|---|
+| A turn | 60 ticks. `{t:'turn', n}` is still logged at tick `(n-1)*60`, as a time marker |
+| Initiative (spd + a roll decides who acts first) | A unit's first shot comes `max(0, RT.first - spd*RT.firstSpd) + 0..RT.firstJitter-1` ticks after it enters play (33 - 3 x spd, + 0 to 5): faster units shoot first. Ties at a tick go spd, Captain's side, index |
+| Move: up to `move` tiles, then shoot | Entering a tile takes `cost * 60 / (move * 6)` ticks (cost 6 open, 4 road, 12 rough, as before), so a unit still covers `move` open tiles in an old turn; remainders carry to the next step. It moves one stride at a time: to the next tile of its path it can stand on (tiles a friend stands on are passed through without stopping) |
+| One unit per tile | A unit takes its destination tile the moment a stride starts and gives up the one it left, so no two units are ever on, or headed for, the same tile. It can be shot at its new tile for the whole stride |
+| One shot per activation | A reload takes 60 ticks. A unit fires as soon as it is loaded and has a target, moving or not |
+| Flagship: `shots` a turn | One shot every `60 / shots` ticks |
+| Where to go (`destination`, one turn's move ahead) | The same search and the same choice, made when a unit has no path, at most every `RT.plan` (20) ticks per unit. A unit that is content where it is looks again every `RT.think` (15); one with nowhere better to go, every `RT.idle` (30) |
+| Steady fire (did not move this turn: `SET_PCT`) | Stood still for `RT.steady` (30) ticks |
+| `set` weapons (cannot move and fire) | Fire only after `RT.set` (60) ticks standing still |
+| Overwatch (a reaction shot at `OVERWATCH_PCT`, once a turn) | Starts loaded; fires at the first enemy that starts a stride into its field of fire; reloads in `RT.owReloadPct` (70) % of 60 ticks |
+| Point-Defense Batteries (once a turn) | A cooldown of `RT.pd` (60) ticks between reaction shots |
+| Starfighters (`pass`: fly through, shoot on the way) | Never sit still: a new run at least every old turn. With only a frontal shot a fighter holds it up to `RT.passHold` (20) ticks looking for a flank or rear pass; loaded with nothing in reach, it drops its run and turns after its quarry |
+| AT-AT (one step or pivot per move point) | One action at a time: a step takes `60 / move` ticks, a pivot `max(step, RT.pivot)` (45). With a target or no way on it presses one tile ahead per old turn without unsteadying its guns |
+| Capital ships (a quarter turn, then ahead) | The same plan (`capitalPlan`) once every 60 ticks: the quarter turn takes `RT.quarter` (20), then each tile ahead `60 / move` |
+| Hold the objective `HOLD_TURNS` end-of-turn checks | Stand on it (arrived, not in mid-stride) with no enemy within `HOLD_CLEAR` for `RT.hold` (90) ticks without a break |
+| Flagship alone `FLAG_ALONE_TURNS` turns breaks off | `RT.alone` (150) ticks with no squadron left |
+| Reserves, late arrivals, hangar launches, support, flee, withdrawal, boarding watch | Unchanged, on turn boundaries (every 60 ticks) |
+| Turn limit (`stage.turns`) | `stage.turns * 60` ticks |
+| Stances, hidden units, cover, high ground, flank and rear, arcs, Force powers, environment penalties | Unchanged (shared code) |
+
+### Constants (`data/mapstats.js`)
+
+```js
+export const RT = {
+  turn: 60, tps: 30,
+  first: 33, firstSpd: 3, firstJitter: 6,
+  steady: 30, set: 60, owReloadPct: 70, pd: 60, passHold: 20,
+  think: 15, plan: 20, idle: 30,
+  pivot: 45, quarter: 20,
+  hold: 90, alone: 150,
+};
+```
+
+`RT_FOE_PCT[template][hull] = [up to 3 stars, 4 stars, 5 stars]`, `RT_ATTACK_PCT[stage kind][hull]` and
+`RT_RUN_PCT[hull]` are enemy-strength percentages applied only to real-time battles, on top of the turn-based `foePct`
+(see Balance below). They are the only balance levers of this mode: no turn-based number or enemy table was changed.
+
+### Events and the timeline (what a client needs)
+
+The result object has the same shape (`result`, `space`, `stages`, `units`, `events`, `hash`, `flagship`, ...). The
+events are the same types with the same fields, in the order they happened. A real-time battle adds:
+
+- `tick` on **every** event: whole ticks since its stage began. It never decreases within a stage, and starts again at 0
+  with each `stage` event. `stageEnd` carries the tick the stage ended at; `noBoard` and `end` carry the last stage's.
+  (The field is `tick`, not `at`: `beat` events already use `at` for a position.)
+- `stage.rt = { tps, turn, limit }`: ticks a second at 1x, ticks per old turn, and the tick the stage is called at.
+  `stage.rt` present = a real-time stage.
+- `move.dur`, `turnTo.dur`: how many ticks the move or turn takes from its `tick`. The unit owns its last `path` tile from
+  the move's tick; draw it sliding along `path` over `dur`. A unit's next move never starts before `tick + dur`, and its
+  speed never exceeds its `move` in open tiles per 60 ticks.
+- `hold`: `n: 1` with `left` (ticks until the stage is decided if the hold stands) when the objective is taken, `n: 0`
+  when it is broken, `n: HOLD_TURNS` when it has stood long enough. `s: 'e'` on a defend stage, as before.
+- `turn`: `{t:'turn', n, tick: (n-1)*turn}`. A marker; a client can show it as a clock or ignore it.
+- Shots are instant and land on their tick. An overwatch (`k` bit 32) or point-defense (`k` bit 64) shot has the tick of
+  the move that set it off and follows that move's event.
+
+To play one back: seconds since the stage began = `tick / rt.tps` (divided by the playback speed). Events sharing a tick
+are simultaneous; apply them in array order. A client that ignores `tick` and `dur` and plays the events one after
+another (the web client does) still shows a correct battle, only not a simultaneous one.
+
+Worked example (a Raider's stormtroopers against one enemy squad on an Objective map; `beat` events left out):
+
+```
+{"t":"stage","i":1,"theater":"objective","map":"command","w":14,"h":10,...,"turns":24,"rt":{"tps":30,"turn":60,"limit":1440},"tick":0}
+{"t":"turn","n":1,"tick":0}
+{"t":"move","s":"e","u":0,"path":[[12,4]],"f":3,"dur":12,"tick":0}     both squads set off at tick 0: move 5,
+{"t":"move","s":"p","u":0,"path":[[1,2]],"f":3,"dur":12,"tick":0}      so 12 ticks (0.4 s at 1x) an open tile
+{"t":"move","s":"e","u":0,"path":[[12,3]],"f":3,"dur":12,"tick":12}
+{"t":"move","s":"p","u":0,"path":[[2,2]],"f":0,"dur":12,"tick":12}
+...
+{"t":"move","s":"p","u":0,"path":[[5,2]],"f":0,"dur":12,"tick":48}
+{"t":"shot","s":"p","u":0,"to":0,"dmg":18,"down":2,"alive":8,"k":4,"tick":48}   in range as the stride starts: fires at once
+{"t":"turn","n":2,"tick":60}
+{"t":"move","s":"e","u":0,"path":[[9,2]],"f":2,"dur":12,"tick":60}
+{"t":"move","s":"e","u":0,"path":[[8,2]],"f":2,"dur":12,"tick":72}
+{"t":"shot","s":"e","u":0,"to":0,"dmg":2,"down":0,"alive":10,"k":0,"tick":72}
+{"t":"move","s":"e","u":0,"path":[[7,2]],"f":2,"dur":12,"tick":84}
+{"t":"move","s":"e","u":0,"path":[[6,2]],"f":2,"dur":12,"tick":96}
+{"t":"shot","s":"p","u":0,"to":0,"dmg":31,"down":5,"alive":3,"k":16,"tick":108}  48 + a 60-tick reload, now steady
+{"t":"turn","n":3,"tick":120}
+{"t":"shot","s":"e","u":0,"to":0,"dmg":1,"down":0,"alive":10,"k":16,"tick":132}  72 + 60
+{"t":"shot","s":"p","u":0,"to":0,"dmg":32,"down":3,"alive":0,"k":16,"tick":168}
+{"t":"stageEnd","i":1,"r":"won","tick":168}
+{"t":"end","result":"win","tick":168}
+```
+
+At 1x this stage lasts 168 / 30 = 5.6 seconds.
+
+### The option, the server action, and what is recorded
+
+- **Save field**: `save.options = { realtime: true }`. Absent (or anything but `true`) = off; switching it off removes
+  the key. No save version change, no migration; `migrate` leaves it alone. Read it with `rules.js realtimeOn(save)` or
+  `optionsOf(save)` (`{ realtime: boolean }`).
+- **Action**: `setOption`, payload `{ "option": "realtime", "value": true | false }`. Response: the usual save
+  response of every save-changing `fleet-api` action plus `options: { realtime: boolean }`. Errors (refused like any other rule failure,
+  nothing changed): `Unknown option.` and `That option is either on or off.` (the value must be a JSON boolean).
+  `rules.js setOption(save, key, value)`; wired in `supabase/functions/fleet-api/index.ts` and `scripts/dev-server.mjs`.
+- **What is fought in real time while it is on**: missions (`deploy`), Deep Strike fights (the option is read from the
+  Captain's save, not the run), and attacks on the flagship (`defendAttack`; read when the attack is fought, not when it
+  was rolled). Covert stages and the old lane engine are never real time.
+- **What is recorded**: the battle input carries `realtime: true` (it is `report.input` in the action's response, and
+  the `input` stored in `sd_missions`), and its `foePct` already includes the real-time strength. The Captain's log
+  entry carries `rt: 1`. A replay or a client-side verification is `simulateMap(storedInput)`: it reads only the input,
+  so a real-time battle replays in real time, and a turn-based one in turns, whatever the option says later.
+  `test/realtime.mjs` checks this (fight, switch the option off, re-simulate the stored input: same hash). No code
+  rebuilds an input from a mission: every replay path reads the stored one.
+
+### Web client
+
+The battle header shows `REAL TIME · turn n`; the viewer plays the events in order, as before (it does not use `tick`
+or `dur` yet). Flagship screen: a checkbox, "Real Time Combat (experimental)", which calls `setOption`.
+
+### Balance (measured)
+
+The same fight goes differently on a clock. In turns the side that moves into range first gets a whole move and a shot
+before the other can answer, and starfighters get a flank or rear shot on most passes; on a clock exchanges are
+simultaneous. Before any correction real time won the same share of missions overall (73% -> 72% at 3 to 5 stars) but
+not mission by mission: fighter-only Space Battles went the Captain's way (Arquitens 5-star blockade 30% -> 78%), ground
+and objective stages on small hulls the enemy's (Arquitens 5-star uprising 50% -> 16%); rms gap 12.5 points over the 111
+template x hull x stars cells, 33 of them 8 or more apart.
+
+`RT_FOE_PCT` closes that: per template, hull and stars, the enemy strength at which the default Captain of
+`test/difficulty-sim.mjs` (half-upgraded ship, `autoPick`, default plan) wins as often in real time as in turns on the
+same missions and seeds (`test/realtime-fit.mjs`, paired bisection, 300 missions a cell). Most cells are 95 to 105;
+the outliers are blockade on the two small hulls (130 to 158) and intercept on the Arquitens (115 to 126).
+
+Missions, win % turn-based -> real time (`node test/difficulty-sim.mjs 200 01234 d 12345`, then the same with `SD_RT=1`;
+37,000 missions each; 1 and 2 stars are 100 -> 100 on every hull):
+
+| Hull | 3 stars | 4 stars | 5 stars |
+|---|---|---|---|
+| Raider | 94 -> 94 | 74 -> 76 | 51 -> 55 |
+| Arquitens | 97 -> 97 | 67 -> 67 | 48 -> 48 |
+| Victory | 100 -> 100 | 65 -> 66 | 51 -> 52 |
+| Imperial | 100 -> 100 | 74 -> 76 | 49 -> 52 |
+| Executor | 100 -> 100 | 68 -> 69 | 53 -> 54 |
+
+By mission kind (all hulls, all stars): sweep 84 -> 84, intercept 90 -> 90, blockade 81 -> 81, hideout 82 -> 83, uprising
+84 -> 85, garrison 81 -> 83, assault 83 -> 84, subjugate 82 -> 82. Members lost: within 2 points in every cell. On
+seeds the fit never saw (`node test/realtime-fit.mjs check 300`): rms gap 4.0 points per template x hull x stars cell,
+9 of 111 cells 8 or more apart (300 missions a cell is about +-4 points of noise by itself).
+
+Attacks on the flagship, % repelled, turn-based -> real time (`node test/attack-sim.mjs 300`, with `SD_RT=1`; a third
+of the troops left aboard / everyone away). `RT_ATTACK_PCT`: assault `[94, 104, 98, 100, 100]`, boarding
+`[100, 122, 100, 100, 100]`, board `[96, 103, 105, 103, 103]`, raid 100.
+
+| Hull | assault | boarding | raid |
+|---|---|---|---|
+| Raider | 74 / 60 -> 74 / 56 | 64 / 32 -> 64 / 35 | 73 / 56 -> 69 / 58 |
+| Arquitens | 73 / 61 -> 74 / 51 | 65 / 19 -> 65 / 18 | 74 / 53 -> 72 / 56 |
+| Victory | 69 / 66 -> 68 / 65 | 69 / 50 -> 72 / 50 | 78 / 81 -> 78 / 80 |
+| Imperial | 66 / 64 -> 67 / 66 | 66 / 51 -> 67 / 53 | 77 / 60 -> 76 / 60 |
+| Executor | 67 / 64 -> 67 / 67 | 67 / 66 -> 68 / 66 | 73 / 73 -> 74 / 73 |
+
+The one cell left well apart is an Arquitens assault with everyone away (61 -> 51).
+
+Deep Strike, runs finished (`SD_MAP=1 node test/run-sim.mjs 1000`, with `SD_RT=1`; two runs of each, which differ by up
+to 3 points between themselves). `RT_RUN_PCT = [106, 95, 99, 96, 96]`: Raider 29, 26 -> 30, 28; Arquitens 39, 40 -> 41,
+43; Victory 39, 38 -> 44, 42; Imperial 46, 46 -> 50, 48. Real time is 2 to 4 points easier here; a run is sensitive to
+small changes (Victory at 100 measured 34), so it was not chased further.
+
+Not measured: Captains who play differently from the default (other stances, hand placement, heroes, gambits, maxed or
+bare ships). The fit is to one style; treat per-mission parity for other styles as approximate.
+
+### Speed (measured)
+
+One thread, node 24, 5-star missions on the largest maps (class 2) with full task forces, `simulateMap` only, turn-based
+-> real time per battle: Executor (36 units sent, subjugate and assault) 12.5 to 16.6 ms -> 22 to 26 ms, slowest single
+battle 22 -> 43 ms; Imperial (24 units) 6.4 to 7.4 -> 10.9 to 13.7 ms; Raider 0.3 -> 0.4 to 0.6 ms. Across the whole
+difficulty sim: Raider 0.8 -> 1.1, Arquitens 1.3 -> 1.9, Victory 4.5 -> 7.4, Imperial 9.0 -> 15.3, Executor 23.9 -> 39.4
+ms (workers sharing cores). So 1.4x to 1.85x, inside the 2x budget. Path searches (`reach`), the main cost, rise about
+25% (13.5k -> 16.6k per 37 Executor battles); the rest is the scheduler and about 1.6x as many events (a move is logged
+a stride at a time). Not measured: the Deno edge function itself, and Jint in the Unity client (it re-simulates to
+verify; expect the same ratio on a much slower base).
+
+### Servers and clients
+
+Nothing here changes a battle unless a Captain switches the option on, and no client can switch it on before the server
+knows `setOption`. Order: publish the web client, then `node scripts/sync-engine.mjs` and deploy `fleet-api`. An old
+client with the new server never sees a real-time battle unless the option was set from a newer one; if it does, it
+cannot replay engine 11 and shows the result only. The Unity client must re-sync the engine, data and game folders
+before it offers the toggle: it verifies battles by re-simulating them, and an engine 10 copy would report a mismatch.

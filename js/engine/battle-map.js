@@ -81,6 +81,31 @@
 // Result additions (engine 9): flagship: { max, start, left, crippled } when it fought (hull points: full, at the start, left); fledPct = % of the
 //   threat points of every Space Battle fought that fled; stages[i].fled = [enemy index...] and stages[i].fledPct
 //   on a stage where any fled.
+//
+// Engine 11, Real Time Combat (experimental; docs/MAP-COMBAT.md section 15). Engine 11 is engine 10 unless the input says:
+//   input.realtime = true            (engineVersion >= 11 only; ignored below that) every stage is fought on a clock
+//                                    instead of in turns: the same units, maps, weapons, targeting, support and ways to
+//                                    win or lose, each unit moving and firing on its own time (data/mapstats.js RT).
+// The result object is the same shape. The events are the same events, in the order they happened, with:
+//   every event + tick               whole ticks since its stage began (the clock starts again at 0 with each `stage`
+//                                    event). Never decreases within a stage. stageEnd carries the tick the stage ended
+//                                    at; noBoard and end carry the last stage's end tick.
+//   stage   + rt: { tps, turn, limit }   tps = ticks a second at 1x playback, turn = ticks in one old turn, limit = the
+//                                    tick the stage is called at (stage.turns * turn)
+//   turn    a time marker only: { t:'turn', n } is logged at tick (n - 1) * rt.turn, when old turn n would have begun.
+//           Nothing waits for it, but late arrivals, reserves, hangar launches, support and the flee, withdrawal and
+//           time-limit checks happen on these ticks, in the turn loop's order.
+//   move    + dur                    ticks the move takes, from its tick. The unit holds its last path tile from the
+//                                    move's tick (no two units are ever given the same tile); a viewer slides it along
+//                                    path over dur. A unit's next move never starts before tick + dur.
+//   turnTo  + dur                    the same, for an AT-AT's pivot and a capital ship's quarter turn
+//   hold    n: 1 + left              the objective has just been taken: `left` ticks until the stage is decided if the
+//                                    hold is not broken; n: 0 = broken; n: HOLD_TURNS = held long enough (decided)
+//   Everything else (shot, sup, reveal, arrive, flee, crippled, breakoff, hangarLost, timeup, stall, withdraw, beat ...)
+//   is unchanged but for the tick. A shot is instant: it lands on its tick. Overwatch (k bit 32) and point defense
+//   (k bit 64) shots carry the tick of the move that set them off and follow that move's event.
+// Within one tick the order is fixed: turn-boundary work, then every unit's movement and decisions (faster units first,
+// then the Captain's side, then index), then every unit's fire in the same order, then the end checks.
 import { createRng, fnv1a } from './rng.js';
 import { playerUnit, enemyUnit, hpLeft } from './battle.js';
 import { HERO_BY_ID } from '../data/heroes.js';
@@ -101,8 +126,13 @@ import { FLAGSHIP, TURBO_ATK_PCT, SHIELD_ARMOR, HULL_BY_ID } from '../data/hulls
 //     and the old maps.
 // 10 (0.13.0): no rule change. The Occupier Tank Section is two tanks of 45 hp (was three of 30: data/units.js); battles
 //     recorded on 7 to 9 replay with the old section (data/units.js UNIT_V9, engine/battle.js playerUnit).
-export const MAP_ENGINE_VERSION = 10;
-export const MAP_COMPAT_VERSIONS = [7, 8, 9, 10];
+// 11 (0.14.0): Real Time Combat, experimental (docs/MAP-COMBAT.md section 15). With input.realtime set, every stage is
+//     fought on a clock instead of in turns (runRealtime below, beside the turn loop; the constants are data/mapstats.js
+//     RT_*). Without the flag engine 11 fights exactly as engine 10 does. Battles recorded on 7 to 10 never read the flag.
+export const MAP_ENGINE_VERSION = 11;
+export const MAP_COMPAT_VERSIONS = [7, 8, 9, 10, 11];
+// Counters for the simulators in test/ (path searches made); nothing in a battle reads them.
+export const PROF = { reach: 0, field: 0, big: 0, ticks: 0 };
 export const mapCompatible = (v) => MAP_COMPAT_VERSIONS.includes(v);
 const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
@@ -113,7 +143,11 @@ const STEP = 6, ROAD = 4;      // move points to enter an open tile, and a road 
 export function simulateMap(input) {
   const rng = createRng(input.seed);
   const v8 = input.engineVersion >= 8, v9 = input.engineVersion >= 9;
+  // Engine 11: real time. clock = ticks since the stage began; every event logged in a real-time battle carries it as `tick`.
+  const rt = input.engineVersion >= 11 && !!input.realtime;
+  let clock = 0;
   const ev = [];
+  const emit = rt ? (e) => { e.tick = clock; ev.push(e); } : (e) => { ev.push(e); };
   const force = input.force.map((f, i) => playerUnit(f, i, input.engineVersion));
   const ord = input.orders || {};
   const doc = DOCTRINE_BY_ID[ord.doctrine] || {}, fire = FIRE_BY_ID[ord.fire] || { id: 'line' }, sup = SUPPORT_BY_ID[ord.support] || {};
@@ -176,6 +210,7 @@ export function simulateMap(input) {
   function runStage(st, i, space) {
     const th = THEATERS[st.theater];
     sFled = { idx: [], pts: 0, of: 0 }; sBoard = null;
+    if (rt) clock = 0;
     const defend = v9 && !!st.defend;                                                  // an attack on the flagship (section 13)
     const watch = defend && st.theater === 'space' ? (input.stages[i + 1] || {}).boardAfter | 0 : 0;   // the boarding turn to check
     // ---- the map
@@ -207,7 +242,7 @@ export function simulateMap(input) {
     // their tiles. Before 9 walkers are in occ like everyone else and occW is never written.
     const occW = v9 ? new Array(N).fill(null) : null;
     const soft = (u) => u.def.arm === 'infantry' || u.def.arm === 'hero';
-    const ver = { p: 0, e: 0 };                                                        // bumped whenever a side's tiles change
+    const ver = { p: 0, e: 0, r: 0 };                                                        // bumped whenever a side's tiles change
 
     // ---- the two sides
     const mine = force.filter(u => th.arms.includes(u.def.arm) && u.alive > 0 && u.from <= i);
@@ -338,10 +373,10 @@ export function simulateMap(input) {
     const behindWalker = (t) => friends(t).some(w => w.walker && w.alive > 0 && w.on && w !== t && ((w.c - DIR[w.f][0] * w.len === t.c && w.r - DIR[w.f][1] * w.len === t.r)
       || (occW && ((w.c === t.c && w.r === t.r) || (w.c - DIR[w.f][0] === t.c && w.r - DIR[w.f][1] === t.r)))));
 
-    const beat = (k, w, at, who) => ev.push({ t: 'beat', k, w, at, who });
+    const beat = (k, w, at, who) => emit({ t: 'beat', k, w, at, who });
     const seen = {};                                                                   // once-per-stage beats
     const once = (k) => (seen[k] ? false : (seen[k] = true));
-    const reveal = (u) => { if (!u.hid) return; u.hid = false; ev.push({ t: 'reveal', s: u.side, u: u.idx }); beat('reveal', 6, [u.c, u.r], [[u.side, u.idx]]); };
+    const reveal = (u) => { if (!u.hid) return; u.hid = false; ver.r++; emit({ t: 'reveal', s: u.side, u: u.idx }); beat('reveal', 6, [u.c, u.r], [[u.side, u.idx]]); };
     const revealNear = () => {
       for (const u of mine.concat(foes)) {
         if (!u.hid || u.alive <= 0 || !u.on) continue;
@@ -353,7 +388,7 @@ export function simulateMap(input) {
       lift(t);
       if (t.flag) {                                                                    // the flagship is crippled, never destroyed
         t.crippled = true;
-        ev.push({ t: 'crippled', u: t.idx, c: t.c, r: t.r });
+        emit({ t: 'crippled', u: t.idx, c: t.c, r: t.r });
         beat('crippled', 10, [t.c, t.r], by ? [['p', t.idx], [by.side, by.idx]] : [['p', t.idx]]);
         return;
       }
@@ -383,7 +418,7 @@ export function simulateMap(input) {
       const d = hit(a.def.atk, a.atkPct, efficacy(a.alive, a.def.size, a.def.slack), (a.def.vs && a.def.vs[t.def.arm]) || 100, mul(pct, a.pen || 100), t, extra);
       const down = wound(t, d);
       reveal(a);
-      ev.push({ t: 'shot', s: a.side, u: a.idx, to: t.idx, dmg: d, down, alive: t.alive, k });
+      emit({ t: 'shot', s: a.side, u: a.idx, to: t.idx, dmg: d, down, alive: t.alive, k });
       if (!a.big && !a.cap && a.ms.move > 0) a.f = faceTo(tc - a.c, tr - a.r);   // a capital ship turns only on its own activation
       a.last = t;
       if (once('contact')) beat('contact', 5, [tc, tr], [[a.side, a.idx], [t.side, t.idx]]);
@@ -482,10 +517,12 @@ export function simulateMap(input) {
         sev.launch = { per: fl.per, q: hangar.map(u => u.idx) };
       }
       if (defend) sev.defend = 1;
+      // Engine 11, real time: suggested ticks per second at 1x, ticks per old turn, and the stage's time limit in ticks.
+      if (rt) sev.rt = { tps: MS.RT.tps, turn: MS.RT.turn, limit: LAST_TURN * MS.RT.turn };
       if (lateQ.length) sev.late = lateQ.map(u => ({ u: u.idx, at: lateAt(u) }));
       if (foeQ.length) sev.foeLaunch = { per: st.foeLaunch, q: foeQ.map(u => u.idx) };
     }
-    ev.push(sev);
+    emit(sev);
     beat('open', 6, [D, (H - 1) >> 1], []);
     if (!mine.length) return 'lost';
     // The flagship's hull points stay out of the withdrawal sums (squad = everyone but the flagship).
@@ -499,7 +536,7 @@ export function simulateMap(input) {
     const supHit = (t, atk, pct) => { const d = hit(atk, 100, 100, 100, pct, t), down = wound(t, d); return { s: t.side, u: t.idx, dmg: d, down, alive: t.alive }; };
     const supEv = (k, u, tiles, targets, atkOf) => {
       const hits = targets.map(t => atkOf(t));
-      ev.push({ t: 'sup', k, u, tiles, hits });
+      emit({ t: 'sup', k, u, tiles, hits });
       beat(k === 'air' || k === 'strafe' ? 'strafe' : 'orbital', k === 'air' || k === 'strafe' ? 7 : 8, tiles[0], targets.map(t => [t.side, t.idx]));
       for (const t of targets) fallen(t, null);
     };
@@ -582,6 +619,7 @@ export function simulateMap(input) {
     // cannot. -> { cost, prev, list }: list = the tiles reached, in index order; cost and prev are valid for those only.
     // (rGen marks the entries written by this search, so nothing is cleared between searches.)
     const reach = (u, budget) => {
+      PROF.reach++;
       gen++; heapN = 0;
       const s = u.r * W + u.c, list = [], cg = costGrid(u);
       rCost[s] = 0; rPrev[s] = -1; rGen[s] = gen; hpush(s);
@@ -621,6 +659,7 @@ export function simulateMap(input) {
     // Distance of every tile from the nearest of `sources`, for u, ignoring other units. into = the array to fill.
     const field = (u, sources, into) => {
       const cost = into || new Int32Array(N);
+      PROF.field++;
       cost.fill(FAR); done.fill(0); heapN = 0;
       for (const [c, r] of sources) if (c >= 0 && r >= 0 && c < W && r < H) { const n = r * W + c; if (cost[n]) { cost[n] = 0; hpush(n); } }
       while (heapN) {
@@ -765,7 +804,7 @@ export function simulateMap(input) {
       if (cheb(nc, nr, u.c, u.r) > PD_R) return;
       fl.pdUsed = true;
       const d = hit(MS.PD_ATK, 100, 100, 100, MS.PD_PCT * fl.pd, u), down = wound(u, d);
-      ev.push({ t: 'shot', s: 'p', u: fl.idx, to: u.idx, dmg: d, down, alive: u.alive, k: 64 });
+      emit({ t: 'shot', s: 'p', u: fl.idx, to: u.idx, dmg: d, down, alive: u.alive, k: 64 });
       fallen(u, fl);
     };
     const activate = (u) => {
@@ -792,13 +831,14 @@ export function simulateMap(input) {
         if (u.alive <= 0) { ev.splice(mark, 0, { t: 'move', s: u.side, u: u.idx, path: walked, f: u.f }); return; }   // cut down on the way
         if (ev.length > mark) { ev.splice(mark, 0, { t: 'move', s: u.side, u: u.idx, path: walked.slice(), f: u.f }); walked.length = 0; }
       }
-      if (walked.length) ev.push({ t: 'move', s: u.side, u: u.idx, path: walked, f: u.f });
+      if (walked.length) emit({ t: 'move', s: u.side, u: u.idx, path: walked, f: u.f });
       put(u);
       afterMove(u);
       fireFrom(u, true);
     };
     // The AT-AT: one action per point of move: step forward, or pivot (which ends its move).
     const bigNext = (u) => {                                                           // -> 'fwd' | 'left' | 'right' | null
+      PROF.big++;
       const seenS = new Set(), key = (c, r, f) => (r * W + c) * 4 + f;
       const free = (c, r) => bigOk(T(c, r)) && (occW ? !takenFor(u, r * W + c) : !occ[r * W + c] || occ[r * W + c] === u);
       let frontier = [[u.c, u.r, u.f, null]];
@@ -831,7 +871,7 @@ export function simulateMap(input) {
         if (occW) {                                                                    // engine 9: it walks over soft units, which stay put
           if (takenFor(u, r * W + c)) return false;
           lift(u); u.c = c; u.r = r; put(u);
-          ev.push({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
+          emit({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
           reactions(u); afterMove(u);
           return true;
         }
@@ -839,9 +879,9 @@ export function simulateMap(input) {
         if (o && (o.side !== u.side || o.big)) return false;
         const front = [u.c, u.r], rear = rearOf(u.c, u.r, u.f);
         lift(u);
-        if (o) { lift(o); o.c = rear[0]; o.r = rear[1]; put(o); ev.push({ t: 'move', s: o.side, u: o.idx, path: [front, rear], f: o.f }); }
+        if (o) { lift(o); o.c = rear[0]; o.r = rear[1]; put(o); emit({ t: 'move', s: o.side, u: o.idx, path: [front, rear], f: o.f }); }
         u.c = c; u.r = r; put(u);
-        ev.push({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
+        emit({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
         reactions(u); afterMove(u);
         return true;
       };
@@ -855,11 +895,11 @@ export function simulateMap(input) {
         lift(u); moved = true;
         if (act === 'fwd') {
           u.c += DIR[u.f][0]; u.r += DIR[u.f][1]; put(u);
-          ev.push({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
+          emit({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
           reactions(u); afterMove(u);
         } else {
           u.f = act === 'left' ? (u.f + 3) % 4 : (u.f + 1) % 4; put(u);
-          ev.push(v9 ? { t: 'turnTo', s: u.side, u: u.idx, f: u.f, c: u.c, r: u.r } : { t: 'turnTo', s: u.side, u: u.idx, f: u.f });
+          emit(v9 ? { t: 'turnTo', s: u.side, u: u.idx, f: u.f, c: u.c, r: u.r } : { t: 'turnTo', s: u.side, u: u.idx, f: u.f });
           break;
         }
       }
@@ -870,8 +910,9 @@ export function simulateMap(input) {
     // every such plan it takes the one that puts a target in its arc soonest (fewest tiles moved, then no turn, then
     // straight on before left before right); with nothing to shoot from any plan, the one that brings its guns nearest
     // the enemy with its bow toward the nearest of them. Its facing changes nowhere else.
-    const activateCapital = (u) => {
-      const holds = (u.stance === 'hold' || u.stance === 'overwatch') && !u.roused;
+    // capitalPlan(u, holds) -> { turn: 0 | 3 (left) | 1 (right), f, c, r, k }: the quarter turn to make, the facing and front
+    // tile after it, and the tiles to go straight ahead then. (Also the real-time scheduler's, which spends time on each part.)
+    const capitalPlan = (u, holds) => {
       const most = holds ? 0 : u.ms.move, f0 = u.f, h = (u.len - 1) >> 1, plans = [];
       lift(u);
       for (const turn of [0, 3, 1]) {
@@ -904,10 +945,15 @@ export function simulateMap(input) {
           if (!pick || key < pk) { pick = p; pk = key; }
         }
       }
+      return pick;
+    };
+    const activateCapital = (u) => {
+      const holds = (u.stance === 'hold' || u.stance === 'overwatch') && !u.roused;
+      const f0 = u.f, h = (u.len - 1) >> 1, pick = capitalPlan(u, holds);
       if (pick.turn) {
         const p = midOf(u.c, u.r, f0, u.len);
         lift(u); u.f = pick.f; u.c = p[0] + DIR[u.f][0] * h; u.r = p[1] + DIR[u.f][1] * h; put(u);
-        ev.push({ t: 'turnTo', s: u.side, u: u.idx, f: u.f, c: u.c, r: u.r });
+        emit({ t: 'turnTo', s: u.side, u: u.idx, f: u.f, c: u.c, r: u.r });
         reactions(u); afterMove(u);
       }
       for (let k = 0; k < pick.k && u.alive > 0; k++) {
@@ -915,7 +961,7 @@ export function simulateMap(input) {
         lift(u);
         if (!fits(u, nc, nr)) { put(u); break; }
         u.c = nc; u.r = nr; put(u);
-        ev.push({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
+        emit({ t: 'move', s: u.side, u: u.idx, path: [[u.c, u.r]], f: u.f });
         reactions(u); afterMove(u);
       }
       if (u.alive > 0) fireFrom(u, pick.k > 0);
@@ -936,7 +982,7 @@ export function simulateMap(input) {
           q.shift(); u.c = col; u.r = spot; u.on = true; put(u);
           const a = v9 && u.len > 1 ? { t: 'arrive', s: side, u: u.idx, c: col, r: spot, f: u.f, len: u.len } : { t: 'arrive', s: side, u: u.idx, c: col, r: spot, f: u.f };
           if (lateIn.has(u)) a.from = 'doors';                                         // section 13: back from the mission
-          ev.push(a);
+          emit(a);
         }
       }
     };
@@ -952,7 +998,7 @@ export function simulateMap(input) {
         if (best < 0) break;
         hangar.shift();
         u.c = best % W; u.r = (best - u.c) / W; u.f = 0; u.on = true; put(u);
-        ev.push({ t: 'arrive', s: 'p', u: u.idx, c: u.c, r: u.r, f: u.f, from: 'hangar' });
+        emit({ t: 'arrive', s: 'p', u: u.idx, c: u.c, r: u.r, f: u.f, from: 'hangar' });
       }
     };
     // Section 13: each enemy capital ship on the map launches stage.foeLaunch of the fighters waiting in the hangars a turn,
@@ -970,7 +1016,7 @@ export function simulateMap(input) {
           if (best < 0) break;
           foeQ.shift();
           u.c = best % W; u.r = (best - u.c) / W; u.on = true; put(u);
-          ev.push({ t: 'arrive', s: 'e', u: u.idx, c: u.c, r: u.r, f: u.f, from: 'hangar', by: cv.idx });
+          emit({ t: 'arrive', s: 'e', u: u.idx, c: u.c, r: u.r, f: u.f, from: 'hangar', by: cv.idx });
         }
       }
     };
@@ -983,14 +1029,256 @@ export function simulateMap(input) {
         if (u.alive <= 0 || !u.on || u.gone || !u.def.hyper || !rng.roll(MS.FLEE_PCT)) continue;
         lift(u); u.gone = true; u.on = false;
         sFled.idx.push(u.idx); sFled.pts += u.def.pts | 0;
-        ev.push({ t: 'flee', s: 'e', u: u.idx, c: u.c, r: u.r });
+        emit({ t: 'flee', s: 'e', u: u.idx, c: u.c, r: u.r });
         if (once('flee')) beat('flee', 7, [u.c, u.r], [['e', u.idx]]);
       }
     };
     for (const u of mine) u.lead = u.escortUid ? mine.find(x => x.uid === u.escortUid && x !== u) || null : null;
+
+    // ---- real time (engine 11, input.realtime): the same stage fought on a clock. docs/MAP-COMBAT.md section 15.
+    // One old turn is RT.turn ticks. Each unit moves tile by tile on its own time and fires on its own reload timer;
+    // everything the turn loop did once a turn happens at the old-turn boundaries (every RT_TURN ticks). Nothing here is
+    // reached on a turn-based battle, and the helpers above are shared, so the two modes fight by the same rules.
+    const runRealtime = () => {
+      const RT = MS.RT, TT = RT.turn;
+      const all = mine.concat(foes);
+      // The fixed order everything due at a tick is processed in: faster units first, then the Captain's side, then index.
+      const order = all.slice().sort((a, b) => b.def.spd - a.def.spd || (a.side === b.side ? a.idx - b.idx : a.side === 'p' ? -1 : 1));
+      const still = (u) => (u.stance === 'hold' || u.stance === 'overwatch') && !u.roused;
+      const stamp = () => ver.p + ver.e + ver.r;                                       // changes whenever anything moves, falls or is revealed
+      let now = 0, held = -1, aloneSince = -1;
+      for (const u of all) { u.rtOn = false; u.path = []; u.carry = 0; u.chk = -1; u.planAt = -TT; u.pressAt = 0; u.todo = 0; u.mvAt = 0; u.thinkAt = 0; u.fireAt = 0; u.stillAt = -TT; u.waitAt = -1; }
+      if (fl) fl.pdAt = 0;
+      // A unit comes into play (at the start, from reserve, a hangar or the doors): its first shot waits on its speed
+      // (the faster, the sooner), except on overwatch, which is ready at once.
+      const enter = () => {
+        for (const u of all) {
+          if (!u.on || u.rtOn) continue;
+          u.rtOn = true; u.mvAt = now; u.thinkAt = now; u.stillAt = now ? now : -TT;
+          u.fireAt = u.stance === 'overwatch' ? now : now + Math.max(0, RT.first - u.def.spd * RT.firstSpd) + rng.int(RT.firstJitter);
+        }
+      };
+      // Reaction fire as u starts a step (it stands in its new tile from the start of the step): the flagship's point
+      // defense on its cooldown, then every enemy on overwatch that is loaded and can hit it.
+      const rtReactions = (u) => {
+        if (fl && fl.pd) { fl.pdUsed = now < fl.pdAt; const was = fl.pdUsed; pointDefense(u); if (fl.pdUsed && !was) fl.pdAt = now + RT.pd; }
+        for (const w of others(u)) {
+          if (u.alive <= 0) return;
+          if (w.alive <= 0 || !w.on || w.stance !== 'overwatch' || w.roused || now < w.fireAt) continue;
+          if (!canHit(w, u)) continue;
+          w.fireAt = now + Math.floor((TT * RT.owReloadPct) / 100);
+          shoot(w, u, MS.OVERWATCH_PCT, true);
+        }
+      };
+      // Fire, if u is loaded and has a target: at once, moving or not (a `set` weapon only after RT.set ticks standing
+      // still). The steady bonus is for RT.steady ticks standing still.
+      const rtFire = (u) => {
+        if (u.alive <= 0 || !u.on || now < u.fireAt) return;
+        if (u.ms.set && now < u.stillAt + RT.set) return;
+        const s0 = stamp();
+        const ripe = u.waitAt >= 0 && now >= u.waitAt + RT.passHold;
+        if (u.chk === s0 && !ripe) return;                                             // nothing has changed since it last looked
+        const [gc, gr] = gunOf(u);
+        const t = pickTarget(u, gc, gr, u.ms.pass || u.turned, u.cap ? u.f : -1);
+        if (!t) { u.chk = s0; u.waitAt = -1; return; }
+        if (u.ms.pass && !ripe) {
+          // A starfighter with only a frontal shot holds it for up to RT.passHold ticks, looking for a better pass.
+          const [tc, tr] = nearTile(t, gc, gr);
+          if (!arcOf(gc, gr, t, tc, tr)) { u.chk = s0; if (u.waitAt < 0) u.waitAt = now; return; }
+        }
+        u.waitAt = -1;
+        const steady = !u.ms.pass && now >= u.stillAt + RT.steady;
+        u.fireAt = now + (u.flag ? Math.max(1, Math.floor(TT / Math.max(1, u.shots))) : TT);   // the flagship's shots are spread over the turn
+        shoot(u, t, steady ? 100 + (u.ms.setPct || MS.SET_PCT) : 100, false);
+      };
+      // The next stride of u's path: on to the first tile it can stand on (tiles a friend stands on are passed without
+      // stopping). The destination is taken at once, so no two units ever head for the same tile; the stride then takes
+      // its move-point cost in time. false = the way is shut.
+      const rtStride = (u) => {
+        const cg = costGrid(u);
+        let k = 0, cost = 0;
+        for (;; k++) {
+          if (k >= u.path.length) return false;
+          const n = u.path[k], o = occ[n];
+          if (!cg[n] || (o && o !== u && (o.side !== u.side || o.big))) return false;
+          if (occW[n] && occW[n] !== u && !soft(u)) return false;
+          cost += cg[n];
+          if (!takenFor(u, n)) break;
+        }
+        const went = u.path.splice(0, k + 1), walked = [];
+        lift(u);
+        for (const n of went) { const c = n % W, r = (n - c) / W; u.f = faceTo(c - u.c, r - u.r); u.c = c; u.r = r; walked.push([c, r]); }
+        put(u);
+        const rate = u.ms.move * STEP, need = cost * TT - u.carry, dur = Math.max(1, Math.ceil(need / rate));
+        u.carry = dur * rate - need;                                                   // time over, counted toward the next step
+        emit({ t: 'move', s: u.side, u: u.idx, path: walked, f: u.f, dur });
+        u.mvAt = now + dur; u.stillAt = u.mvAt;
+        rtReactions(u);
+        if (u.alive > 0) afterMove(u);
+        return true;
+      };
+      // An ordinary unit: carry on along its path, or decide where to go (the turn loop's `destination`, one old turn's
+      // move ahead). A path search is made at most every RT.plan ticks per unit.
+      const rtUnit = (u) => {
+        if (now < u.mvAt) return;
+        // A starfighter that is loaded with nothing in reach does not fly its run out: it turns after its quarry.
+        if (u.ms.pass && u.path.length && now >= u.fireAt && now >= u.planAt + RT.plan && !pickTarget(u, u.c, u.r, true)) u.path.length = 0;
+        if (u.path.length) { if (rtStride(u)) return; u.path.length = 0; u.thinkAt = now; }
+        if (u.ms.move <= 0 || still(u) || now < u.thinkAt) return;
+        let st2 = u.stance;
+        if ((st2 === 'hold' || st2 === 'overwatch') && u.roused) st2 = 'advance';
+        if (st2 === 'escort' && !(u.lead && u.lead.alive > 0 && u.lead.on)) st2 = 'advance';
+        if ((st2 === 'flank_l' || st2 === 'flank_r') && u.turned) st2 = 'advance';
+        if (u.ms.pass) {
+          // Starfighters never sit still for long: a new run every old turn at least, sooner with nothing to shoot at.
+          if (now < u.planAt + TT && (now < u.fireAt || pickTarget(u, u.c, u.r, true))) { u.thinkAt = Math.min(u.planAt + TT, now < u.fireAt ? u.fireAt : now + RT.think); return; }
+        } else if (st2 === 'advance' && (hunts(u) ? pickTarget(u, u.c, u.r, false) === fl : pickTarget(u, u.c, u.r, false))) { u.thinkAt = now + RT.think; return; }
+        if (now < u.planAt + RT.plan) { u.thinkAt = u.planAt + RT.plan; return; }
+        u.planAt = now;
+        if (now > u.mvAt) u.carry = 0;
+        const budget = u.ms.move * STEP, R = reach(u, budget), own = u.r * W + u.c, dest = destination(u, R, budget);
+        if (dest === own) { u.thinkAt = now + RT.idle; return; }
+        for (let n = dest; n !== own; n = R.prev[n]) u.path.unshift(n);
+        u.thinkAt = now;
+        if (!rtStride(u)) { u.path.length = 0; u.thinkAt = now + RT.plan; }
+      };
+      // The AT-AT: one action (a step forward, or a pivot) at a time, each taking its share of an old turn. With a
+      // target in range, or no way on, it presses one tile straight ahead every old turn, without unsteadying its guns.
+      const rtWalker = (u) => {
+        if (now < u.mvAt || still(u) || now < u.thinkAt) return;
+        const stepT = Math.max(1, Math.ceil(TT / Math.max(1, u.ms.move)));
+        const fwd = (press) => {
+          const c = u.c + DIR[u.f][0], r = u.r + DIR[u.f][1];
+          if (c < 0 || r < 0 || c >= W || r >= H || !bigOk(T(c, r)) || takenFor(u, r * W + c)) return false;
+          lift(u); u.c = c; u.r = r; put(u);
+          emit({ t: 'move', s: u.side, u: u.idx, path: [[c, r]], f: u.f, dur: stepT });
+          u.mvAt = now + stepT; if (!press) u.stillAt = u.mvAt;
+          rtReactions(u);
+          if (u.alive > 0) afterMove(u);
+          return true;
+        };
+        const target = pickTarget(u, u.c, u.r, false), act = target ? null : bigNext(u);
+        if (!act) {
+          if (now >= u.pressAt) { u.pressAt = now + TT; fwd(true); }
+          u.thinkAt = Math.max(u.mvAt, now + (target ? stepT : TT));
+          return;
+        }
+        if (act === 'fwd') { if (!fwd(false)) { u.thinkAt = now + stepT; return; } }
+        else {
+          const dur = Math.max(stepT, RT.pivot);
+          lift(u); u.f = act === 'left' ? (u.f + 3) % 4 : (u.f + 1) % 4; put(u);
+          emit({ t: 'turnTo', s: u.side, u: u.idx, f: u.f, c: u.c, r: u.r, dur });
+          u.mvAt = now + dur; u.stillAt = u.mvAt;
+        }
+        u.thinkAt = u.mvAt;
+      };
+      // A capital ship: the turn loop's plan (capitalPlan) once an old turn, carried out on the clock: the quarter
+      // turn takes RT.quarter ticks, then each tile ahead its share of an old turn. Turning does not unsteady its guns.
+      const rtCapital = (u) => {
+        if (now < u.mvAt) return;
+        if (!u.todo && now >= u.thinkAt) {
+          const f0 = u.f, h = (u.len - 1) >> 1, pick = capitalPlan(u, still(u));
+          u.thinkAt = now + TT; u.todo = pick.k;
+          if (pick.turn) {
+            const p = midOf(u.c, u.r, f0, u.len);
+            lift(u); u.f = pick.f; u.c = p[0] + DIR[u.f][0] * h; u.r = p[1] + DIR[u.f][1] * h; put(u);
+            emit({ t: 'turnTo', s: u.side, u: u.idx, f: u.f, c: u.c, r: u.r, dur: RT.quarter });
+            u.mvAt = now + RT.quarter;
+            rtReactions(u);
+            if (u.alive > 0) afterMove(u);
+            return;
+          }
+        }
+        if (u.todo > 0) {
+          const nc = u.c + DIR[u.f][0], nr = u.r + DIR[u.f][1], stepT = Math.max(1, Math.ceil(TT / Math.max(1, u.ms.move)));
+          lift(u);
+          if (!fits(u, nc, nr)) { put(u); u.todo = 0; return; }
+          u.c = nc; u.r = nr; put(u); u.todo--;
+          emit({ t: 'move', s: u.side, u: u.idx, path: [[nc, nr]], f: u.f, dur: stepT });
+          u.mvAt = now + stepT; u.stillAt = u.mvAt;
+          rtReactions(u);
+          if (u.alive > 0) afterMove(u);
+        }
+      };
+      // What ends a stage, looked at after every tick that anything happened in.
+      const check = () => {
+        if (fl && fl.crippled) return 'lost';
+        if (captures) {
+          // The objective is held from the moment a unit of the holding side stands on it (arrived, not on its way) with
+          // no enemy within HOLD_CLEAR, and the stage is decided when that has lasted RT.hold ticks without a break.
+          const o = occ[obj[1] * W + obj[0]] || occW[obj[1] * W + obj[0]];
+          const clear = o && o.side === holder && o.alive > 0 && now >= o.mvAt && !live(inside ? mine : foes).some(f => cheb(obj[0], obj[1], ...nearTile(f, obj[0], obj[1])) <= HOLD_R);
+          const hev = (n) => (inside ? { t: 'hold', n, s: 'e' } : { t: 'hold', n });
+          if (clear) {
+            if (held < 0) { held = now; const e = hev(1); e.left = RT.hold; emit(e); beat('objective', 8, obj, [[holder, o.idx]]); }
+            else if (now - held >= RT.hold) { emit(hev(MS.HOLD_TURNS)); return inside ? 'lost' : 'won'; }
+          } else if (held >= 0) { held = -1; emit(hev(0)); }
+        }
+        if (!anyAlive(foes)) return 'won';
+        if (!anyAlive(mine)) return 'lost';
+        if (fl && !anyAlive(squad)) {
+          if (aloneSince < 0) aloneSince = now;
+          else if (now - aloneSince >= RT.alone) { emit({ t: 'breakoff', u: fl.idx }); return 'lost'; }
+        }
+        return null;
+      };
+      for (;;) {
+        clock = now; PROF.ticks++;
+        if (now % TT === 0) {
+          const n = now / TT;                                                          // old turns gone by
+          if (n > 0) {
+            // The end of old turn n: what the turn loop did after the last activation.
+            if (st.theater === 'space' && n >= MS.FLEE_FROM_TURN) flee();
+            if (foeQ.length && !carrying()) { for (const u of foeQ) u.gone = true; emit({ t: 'hangarLost', s: 'e', u: foeQ.map(u => u.idx) }); foeQ.length = 0; }
+            if (watch && n === watch) sBoard = carrying();
+            const r = check(); if (r) return r;
+            if (retreatPct > 0 && squad.reduce((k, u) => k + hpLeft(u), 0) * 100 < startHp * retreatPct) { emit({ t: 'withdraw' }); return 'withdrawn'; }
+            if (n >= LAST_TURN) { if (inside) { emit({ t: 'timeup' }); return 'won'; } emit({ t: 'stall' }); return 'lost'; }
+          }
+          // The start of old turn n + 1: the time marker, then what the turn loop did before the first activation.
+          emit({ t: 'turn', n: n + 1 });
+          for (const u of lateQ) if (!lateIn.has(u) && lateAt(u) <= n + 1) { lateIn.add(u); reserves.p.push(u); }
+          arrivals();
+          if (fl && n > 0) launches();
+          if (foeQ.length && n > 0) foeLaunches();
+          turnSupport(n + 1);
+          revealNear();
+          enter();
+        }
+        // Movement and decisions, unit by unit in the fixed order; then fire, in the same order.
+        for (const u of order) {
+          if (u.alive <= 0 || !u.on) continue;
+          if (u.cap) rtCapital(u); else if (u.walker) rtWalker(u); else rtUnit(u);
+          if (fl && fl.crippled) return 'lost';
+        }
+        for (const u of order) { rtFire(u); if (fl && fl.crippled) return 'lost'; }
+        const r = check(); if (r) return r;
+        // The next tick at which anything is due.
+        let next = (Math.floor(now / TT) + 1) * TT;
+        const s1 = stamp();
+        if (held >= 0 && held + RT.hold < next) next = Math.max(now + 1, held + RT.hold);
+        if (aloneSince >= 0 && aloneSince + RT.alone < next) next = Math.max(now + 1, aloneSince + RT.alone);
+        for (const u of order) {
+          if (next === now + 1) break;
+          if (u.alive <= 0 || !u.on) continue;
+          let w = next;
+          if (u.mvAt > now) w = u.mvAt;
+          else if (u.path.length || u.todo) w = now + 1;
+          else if (u.cap || (u.ms.move > 0 && !still(u))) w = Math.max(u.thinkAt, now + 1);
+          if (w < next) next = w;
+          if (u.waitAt >= 0 && u.waitAt + RT.passHold > now && u.waitAt + RT.passHold < next) next = u.waitAt + RT.passHold;
+          if (u.fireAt > now) w = u.fireAt;
+          else if (u.ms.set && u.stillAt + RT.set > now) w = u.stillAt + RT.set;
+          else w = u.chk === s1 ? next : now + 1;                                      // loaded: look again once something has changed
+          if (w < next) next = w;
+        }
+        now = next;
+      }
+    };
+    if (rt) return runRealtime();
     let held = 0, alone = 0;
     for (let turn = 1; turn <= LAST_TURN; turn++) {
-      ev.push({ t: 'turn', n: turn });
+      emit({ t: 'turn', n: turn });
       for (const u of lateQ) if (!lateIn.has(u) && lateAt(u) <= turn) { lateIn.add(u); reserves.p.push(u); }   // section 13
       arrivals();
       if (fl) { fl.pdUsed = false; if (turn > 1) launches(); }
@@ -1006,7 +1294,7 @@ export function simulateMap(input) {
         if (fl && fl.crippled) return 'lost';                                          // a crippled flagship loses the stage at once
       }
       if (v9 && st.theater === 'space' && turn >= MS.FLEE_FROM_TURN) flee();
-      if (foeQ.length && !carrying()) { for (const u of foeQ) u.gone = true; ev.push({ t: 'hangarLost', s: 'e', u: foeQ.map(u => u.idx) }); foeQ.length = 0; }
+      if (foeQ.length && !carrying()) { for (const u of foeQ) u.gone = true; emit({ t: 'hangarLost', s: 'e', u: foeQ.map(u => u.idx) }); foeQ.length = 0; }
       if (watch && turn === watch) sBoard = carrying();
       if (captures) {
         // Engine 9: the ground layer decides; a walker holds the objective only with nobody under it.
@@ -1014,8 +1302,8 @@ export function simulateMap(input) {
         const o = occ[obj[1] * W + obj[0]] || (occW && occW[obj[1] * W + obj[0]]);
         const clear = o && o.side === holder && o.alive > 0 && !live(inside ? mine : foes).some(f => cheb(obj[0], obj[1], ...nearTile(f, obj[0], obj[1])) <= HOLD_R);
         const hev = (n) => (inside ? { t: 'hold', n, s: 'e' } : { t: 'hold', n });
-        if (clear) { held++; ev.push(hev(held)); if (held === 1) beat('objective', 8, obj, [[holder, o.idx]]); }
-        else if (held) { held = 0; ev.push(hev(0)); }
+        if (clear) { held++; emit(hev(held)); if (held === 1) beat('objective', 8, obj, [[holder, o.idx]]); }
+        else if (held) { held = 0; emit(hev(0)); }
         if (held >= MS.HOLD_TURNS) return inside ? 'lost' : 'won';
       }
       if (!anyAlive(foes)) return 'won';
@@ -1023,11 +1311,11 @@ export function simulateMap(input) {
       // Engine 9: the flagship cannot hold the sky alone. Once no squadron is left (on the map or in the hangar) it fights on
       // for at most FLAG_ALONE_TURNS more turns, under fire, then breaks off and the stage is lost (0.12.0 balance pass,
       // docs/MAP-COMBAT.md section 12).
-      if (fl && !anyAlive(squad) && ++alone > MS.FLAG_ALONE_TURNS) { ev.push({ t: 'breakoff', u: fl.idx }); return 'lost'; }
-      if (retreatPct > 0 && squad.reduce((n, u) => n + hpLeft(u), 0) * 100 < startHp * retreatPct) { ev.push({ t: 'withdraw' }); return 'withdrawn'; }
+      if (fl && !anyAlive(squad) && ++alone > MS.FLAG_ALONE_TURNS) { emit({ t: 'breakoff', u: fl.idx }); return 'lost'; }
+      if (retreatPct > 0 && squad.reduce((n, u) => n + hpLeft(u), 0) * 100 < startHp * retreatPct) { emit({ t: 'withdraw' }); return 'withdrawn'; }
     }
-    if (inside) { ev.push({ t: 'timeup' }); return 'won'; }                            // section 13: the defenders held out
-    ev.push({ t: 'stall' });
+    if (inside) { emit({ t: 'timeup' }); return 'won'; }                            // section 13: the defenders held out
+    emit({ t: 'stall' });
     return 'lost';
   }
 
@@ -1039,8 +1327,8 @@ export function simulateMap(input) {
     // Section 13: a boarding party that never got aboard is not fought; the stage goes as the sky went.
     if (v9 && st.defend && (st.boardAfter | 0) > 0 && boarded === false) {
       const r = space === 'won' ? 'won' : space === 'withdrawn' ? 'withdrawn' : 'lost';
-      ev.push({ t: 'noBoard', i });
-      ev.push({ t: 'stageEnd', i, r });
+      emit({ t: 'noBoard', i });
+      emit({ t: 'stageEnd', i, r });
       stages.push({ theater: st.theater, result: r, skipped: true });
       if (r === 'withdrawn') { result = 'withdrawn'; break; }
       if (r === 'lost' && i === last) { result = 'loss'; break; }
@@ -1048,7 +1336,7 @@ export function simulateMap(input) {
     }
     const r = runStage(st, i, space);
     if (v9 && st.defend && st.theater === 'space' && input.stages[i + 1] && (input.stages[i + 1].boardAfter | 0) > 0) boarded = sBoard !== null ? sBoard : sFoes.some(u => u.cap && u.alive > 0 && !u.gone);
-    ev.push({ t: 'stageEnd', i, r });
+    emit({ t: 'stageEnd', i, r });
     stages.push({ theater: st.theater, result: r });
     if (sFled.idx.length) { stages[i].fled = sFled.idx; stages[i].fledPct = sFled.of ? Math.floor((sFled.pts * 100) / sFled.of) : 0; }
     fledPts += sFled.pts; spacePts += sFled.of;
@@ -1057,8 +1345,8 @@ export function simulateMap(input) {
     if (st.theater === 'space' && i < last) { space = r; continue; }
     if (r === 'lost') { result = 'loss'; break; }
   }
-  ev.push({ t: 'end', result });
-  ev.push({ t: 'beat', k: 'end', w: 10, at: [0, 0], who: [] });
+  emit({ t: 'end', result });
+  emit({ t: 'beat', k: 'end', w: 10, at: [0, 0], who: [] });
 
   const units = force.map((u, i) => ({
     uid: input.force[i].uid, start: u.start, alive: u.alive, lost: u.start - u.alive,

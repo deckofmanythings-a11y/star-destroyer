@@ -9,7 +9,7 @@ import { TEMPLATES } from '../data/missions.js';
 import { ARMS } from '../data/combat.js';
 import { blueprintSheet } from './art.js';
 import { ROOMS, ROOM_MAX, ROOM_COST, roomBonus } from '../data/run.js';
-import { roomCost } from '../game/rules.js';
+import { roomCost, realtimeOn } from '../game/rules.js';
 
 // What a room's levels add up to, in words.
 const ROOM_UNIT = { bacta_ward: (n) => `-${n} points on permanent-loss rolls`, ion_battery: (n) => `+${n} orbital strike${n === 1 ? '' : 's'}`, sim_deck: (n) => `+${n}% experience`, salvage_bay: (n) => `+${n}% gear salvage`, isb_office: (n) => `+${n}% Special Orders` };
@@ -111,9 +111,12 @@ export function renderFlagship(panel, ctx) {
     <div class="grid tracks">${tracksOf(ship.hull).map(track).join('')}</div>
     ${next && !maxed ? '<p class="small dim">Take every system to its limit to earn a Proving Action for the next hull.</p>' : ''}
     ${roomsHtml(s)}
+    <section class="card"><label class="small"><input type="checkbox" id="rtopt" ${realtimeOn(s) ? 'checked' : ''}> <b>Real Time Combat (experimental)</b></label>
+      <p class="small dim">Your battles are fought on a clock instead of in turns: every unit moves and fires on its own time. Still an autobattle, by the same rules. Battles already fought replay as they were.</p></section>
     <section class="card nexthull"><div class="kicker">Next command</div>${nextHtml}</section>
   </div>`);
   wrap.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => ctx.go(b.dataset.go); });
+  wrap.querySelector('#rtopt').onchange = async (e) => { const on = e.target.checked; if (await ctx.run(() => G.act('setOption', { option: 'realtime', value: on }))) toast(`Real Time Combat is ${on ? 'on' : 'off'}.`); ctx.render(); };
   wrap.querySelectorAll('[data-room]').forEach(btn => { btn.onclick = async () => {
     const r = ROOMS.find(x => x.id === btn.dataset.room);
     if (await ctx.run(() => G.act('buildRoom', { room: r.id }))) { toast(`${r.name} is now level ${G.state().rooms[r.id]}.`); ctx.render(); document.getElementById('rooms')?.scrollIntoView({ block: 'start' }); }

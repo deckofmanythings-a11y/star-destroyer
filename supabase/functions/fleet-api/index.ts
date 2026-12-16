@@ -112,6 +112,9 @@ const actions: Record<string, (uid: string, b: any) => Promise<unknown>> = {
   upgrade: (uid, b) => withSave(uid, (g) => R.upgrade(g, String(b.track || ''))),
   nameShip: (uid, b) => withSave(uid, (g) => R.nameShip(g, b.name)),
   newOrders: (uid) => withSave(uid, (g, now) => R.newOrders(g, now)),
+  // The Captain's options (0.14.0): b = { option: 'realtime', value: true | false } -> { options: { realtime } }.
+  // realtime = Real Time Combat (experimental, docs/MAP-COMBAT.md section 15): the battles fought from then on.
+  setOption: (uid, b) => withSave(uid, (g) => R.setOption(g, String(b.option || ''), b.value)),
   pack: (uid, b) => withSave(uid, (g) => R.openPack(g, String(b.pack || ''), b.seat ? String(b.seat) : null)),
   async deploy(uid, b) {
     let m: any = null;

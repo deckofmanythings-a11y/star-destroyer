@@ -257,3 +257,65 @@ export function mapStat(def, hero) {
   if (def.arm === 'hero') return { ...base, ...(hero && hero.force ? FORCE_STATS : HERO_STATS) };
   return { ...base, ...(MAP_STATS[def.id] || {}) };
 }
+
+// Map engine 11, Real Time Combat (experimental; docs/MAP-COMBAT.md section 15). Only a battle whose input has
+// `realtime` set reads these; nothing above changes. Times are in ticks.
+//   turn         ticks in one old turn. Everything that was counted in turns keeps its number and is multiplied by
+//                this: the turn limit, support timings, launches, late arrivals, the flee and withdrawal checks.
+//   tps          ticks a second a viewer plays at 1x (not used by the rules)
+//   Moving: entering a tile takes cost * turn / (move * 6) ticks (cost: 6 open, 4 road, 12 rough ..., as in turns),
+//           so a unit covers its move in tiles in one old turn. Remainders carry over from step to step.
+//   Firing: a reload takes `turn` ticks (the flagship: turn / shots, one shot at a time).
+//   first, firstSpd, firstJitter   a unit's first shot waits max(0, first - spd * firstSpd) + 0..firstJitter-1 ticks from
+//                the moment it is on the map (this is what initiative was). Overwatch starts loaded.
+//   steady       standing still this long earns the steady-fire bonus (SET_PCT, setPct)
+//   set          a `set` weapon (heavy weapons) fires only after standing still this long
+//   owReloadPct  overwatch: a reaction shot (OVERWATCH_PCT of a normal one, at an enemy starting a step in its field of
+//                fire) reloads in this % of `turn`
+//   pd           Point-Defense Batteries: the cooldown between reaction shots (was once a turn)
+//   passHold     a starfighter (`pass`) with only a frontal shot holds it this long, looking for a flank or rear pass
+//   think        how often a unit that is content where it is looks again (no path search)
+//   plan         the least time between two path searches by one unit
+//   idle         how long a unit with nowhere better to go waits before it searches again
+//   pivot        an AT-AT's pivot takes this long, or one of its steps if that is longer
+//   quarter      a capital ship's quarter turn (at most one every old turn, then its tiles ahead one by one)
+//   hold         the objective must be held this long without a break (HOLD_TURNS end-of-turn checks came to between
+//                one and two turns of standing on it)
+//   alone        the flagship fights on this long with no squadron left before it breaks off (FLAG_ALONE_TURNS
+//                end-of-turn checks came to between two and three turns)
+export const RT = {
+  turn: 60, tps: 30,
+  first: 33, firstSpd: 3, firstJitter: 6,
+  steady: 30, set: 60, owReloadPct: 70, pd: 60, passHold: 20,
+  think: 15, plan: 20, idle: 30,
+  pivot: 45, quarter: 20,
+  hold: 90, alone: 150,
+};
+// Enemy strength in a real-time battle, on top of everything a turn-based battle of the same mission gets (rules.js
+// multiplies the stage's foePct by it when the battle is to be fought in real time, so it is recorded with the battle).
+// The same fight goes a little differently on a clock (nobody gets a whole move and a shot before the other side can
+// answer; starfighters shoot on the pass), and by how much depends on the kind of mission and the size of the forces, so
+// this is fitted, paired, to the turn-based win rates: test/realtime-fit.mjs, the default Captain of
+// test/difficulty-sim.mjs, the same missions and seeds in both modes.
+//   RT_FOE_PCT[template][hull, Raider .. Executor] = [up to 3 stars, 4 stars, 5 stars]
+//   RT_ATTACK_PCT[stage kind][hull]   attacks on the flagship (the keys of data/attack.js ATTACK_FOE_PCT)
+// A template or hull that is not listed fights at 100.
+export const RT_FOE_PCT = {
+  sweep:     [[101, 99, 97], [98, 99, 98], [95, 95, 98], [99, 100, 99], [98, 99, 99]],
+  intercept: [[109, 94, 91], [115, 126, 118], [106, 95, 101], [103, 102, 105], [102, 100, 96]],
+  blockade:  [[150, 130, 158], [142, 138, 138], [107, 93, 108], [102, 99, 111], [100, 105, 106]],
+  hideout:   [[99, 99, 96], [99, 97, 95], [98, 98, 96], [99, 99, 96], [97, 97, 98]],
+  uprising:  [[94, 95, 90], [97, 91, 86], [98, 98, 97], [96, 99, 99], [98, 96, 99]],
+  garrison:  [[99, 101, 98], [99, 101, 96], [102, 99, 97], [101, 97, 97], [98, 100, 99]],
+  assault:   [[100, 100, 100], [101, 101, 100], [105, 101, 98], [101, 98, 95], [98, 98, 96]],
+  subjugate: [[100, 100, 100], [100, 100, 100], [104, 96, 99], [104, 96, 95], [98, 100, 96]],
+};
+export const RT_ATTACK_PCT = {
+  assault:  [94, 104, 98, 100, 100],
+  boarding: [100, 122, 100, 100, 100],
+  board:    [96, 103, 105, 103, 103],
+};
+// Deep Strike fights (a run's forces are smaller and worn down as it goes), by hull, on top of RT_FOE_PCT. test/run-sim.mjs.
+export const RT_RUN_PCT = [106, 95, 99, 96, 96];
+export const rtFoePct = (tier, tpl, diff, isRun) => { const row = (RT_FOE_PCT[tpl] || [])[tier], p = (row && row[Math.max(0, Math.min(2, (diff | 0) - 3))]) || 100; return isRun ? Math.floor((p * (RT_RUN_PCT[tier] || 100)) / 100) : p; };
+export const rtAttackPct = (tier, key) => (RT_ATTACK_PCT[key] || [])[tier] || 100;

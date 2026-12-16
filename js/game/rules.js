@@ -25,12 +25,15 @@
 //                 from (index into pastShips), step, length, wins, phase: 'mission' | 'spoils', spoils: [option] }
 //   lastRun: the report of the last finished run; schematics; rooms: { [roomId]: level }; pastShips[i].sortieAt = when it last went out
 //   attack: null | a pending attack on the flagship, attackLast, intelLeak (section 13, below defendAttack)
+//   options: { realtime: true }    the Captain's options (setOption below). Absent, or a key absent, means off. realtime =
+//                                  Real Time Combat (0.14.0, experimental, docs/MAP-COMBAT.md section 15): every map battle
+//                                  this Captain fights is fought on a clock (map engine 11, input.realtime)
 // }
 import { createRng, randomSeed, hashString } from '../engine/rng.js';
 import { simulate } from '../engine/battle.js';
 import { simulateMap, MAP_ENGINE_VERSION } from '../engine/battle-map.js';
 import { stageMap, mapClassFor, aboardMap } from '../data/maps.js';
-import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT, foeScaleAt, lootPctFor } from '../data/mapstats.js';
+import { STANCE_BY_ID, foePct, mapEnemies, MAP_RUN_PCT, foeScaleAt, lootPctFor, rtFoePct, rtAttackPct } from '../data/mapstats.js';
 import { aftermath } from '../engine/aftermath.js';
 import { judge, repair, gambitForMap } from './gambits.js';
 import * as OR from '../data/orders.js';
@@ -275,6 +278,24 @@ export function migrate(g, now = Date.now()) {
     return g;
   }
   try { return newGame(now, g && g.ship && g.ship.name); } catch (e) { if (e instanceof GameError) return newGame(now, 'Raider'); throw e; }
+}
+
+// ---------- The Captain's options ----------
+// save.options holds only what is switched on, so a save from before an option existed needs no migration (absent = off).
+//   realtime   Real Time Combat (experimental): missions, Deep Strike fights and attacks on the flagship are fought in
+//              real time (map engine 11, docs/MAP-COMBAT.md section 15). The choice in force when a battle is fought is
+//              written into its input (input.realtime), so a recorded battle replays the same way whatever the option is later.
+export const OPTIONS = { realtime: 'boolean' };
+export const realtimeOn = (g) => !!(g && g.options && typeof g.options === 'object' && g.options.realtime === true);
+export const optionsOf = (g) => ({ realtime: realtimeOn(g) });
+// Server action setOption { option, value }. Allowed at any time (also with an attack pending or a Deep Strike under way):
+// it changes nothing but how the next battle is fought. -> { options: { realtime } }
+export function setOption(g, key, value) {
+  if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(OPTIONS, key)) fail('Unknown option.');
+  if (typeof value !== 'boolean') fail('That option is either on or off.');
+  if (!g.options || typeof g.options !== 'object' || Array.isArray(g.options)) g.options = {};
+  if (value) g.options[key] = true; else delete g.options[key];
+  return { options: optionsOf(g) };
 }
 
 // Runs on every load: timers, the board, the Proving mission, and a safety net.
@@ -587,8 +608,10 @@ const uniqIds = (a) => [...new Set((Array.isArray(a) ? a : []).slice(0, 80).map(
 
 // opts.run: the save is a Deep Strike run. The clock is the mission number, more of the fallen die, and
 // the only reward is the mission's credits (kept on the run until it ends).
-// For the simulators in test/ only: SIM.map = true makes every mission a map battle. Nothing in the game sets it.
-export const SIM = { map: false };
+// For the simulators in test/ only: SIM.map = true makes every mission a map battle; SIM.realtime = true fights every map
+// battle in real time whatever the save's option says. Nothing in the game sets them.
+// opts.realtime (runDeploy): a Deep Strike's fights follow the Captain's option, which is on the main save, not the run's.
+export const SIM = { map: false, realtime: false };
 export function runMission(g, plan, now, opts = {}) {
   const isRun = !!opts.run;
   notUnderAttack(g);
@@ -608,6 +631,7 @@ export function runMission(g, plan, now, opts = {}) {
   // Battle orders, and units held back for a later stage (plan.from = { uid: stage index }).
   const orders = OR.cleanOrders(plan.orders);
   const useMap = !!opts.map || SIM.map;                    // map combat (docs/MAP-COMBAT.md): the dev server only, for now
+  const realtime = useMap && (SIM.realtime || (opts.realtime !== undefined ? !!opts.realtime : realtimeOn(g)));   // Real Time Combat (map engine 11)
   if (useMap && plan.orders && plan.orders.orbital === 'barrage') orders.orbital = 'barrage';
   if (orders.support === 'ordnance' && !offer.stages.some(s => s.theater === 'ground')) orders.support = 'none';
   const sup = OR.SUPPORT_BY_ID[orders.support];
@@ -677,7 +701,9 @@ export function runMission(g, plan, now, opts = {}) {
       // Map engine 9: the order squadrons leave the flagship's hangar in each space stage (uids of the force; the rest follow).
       launch: offer.stages.map((_, i) => { const src = plan.launch && plan.launch[i]; return Array.isArray(src) ? uniqIds(src).filter(uid => force.some(f => f.uid === uid)) : []; }),
       // Section 13: after a lost intel raid the enemy knows the Captain's codes: AT.INTEL_PCT % stronger for a few missions.
-      foePct: offer.stages.map(s => Math.floor((Math.floor((foePct(tier(g), s.theater, offer.diff, offer.tpl, offer.faction) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000) * (100 + leak)) / 100)),
+      // Real Time Combat: on top of all that, the fitted real-time strength for this kind of mission (mapstats.js RT_FOE_PCT).
+      foePct: offer.stages.map(s => Math.floor((Math.floor((foePct(tier(g), s.theater, offer.diff, offer.tpl, offer.faction) * (isRun ? MAP_RUN_PCT[tier(g)] || 100 : 100) * ((offer.scale && offer.scale[s.theater]) || 100)) / 10000) * (100 + leak)) / 100))
+        .map(p => (realtime ? Math.max(1, Math.floor((p * rtFoePct(tier(g), offer.tpl, offer.diff, isRun)) / 100)) : p)),
       airRow: offer.stages.map((_, i) => { const r = plan.airRow && plan.airRow[i]; return Number.isInteger(r) ? r : -1; }),
     };
   }
@@ -692,6 +718,7 @@ export function runMission(g, plan, now, opts = {}) {
     engineVersion: useMap ? MAP_ENGINE_VERSION : ENGINE_VERSION, seed: randomSeed(), env: envOf(offer.planet), stages: useMap ? offer.stages.map((s, i) => ({ ...s, enemies: mapEnemies(s.enemies, tier(g), s.theater), map: stageMap(offer.id, i, s.theater, mapPlan.mapClass) })) : offer.stages, force, ship, retreat, orders,
     mission: { id: offer.id, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, tpl: offer.tpl, kind: offer.kind || null },
   };
+  if (realtime) input.realtime = true;                     // recorded with the battle: a replay never reads the option
   g.credits -= supCost;                                    // support is paid for at launch, win or lose
   const battle = useMap ? simulateMap(input) : simulate(input);
   const after = aftermath(input, battle);
@@ -758,7 +785,7 @@ export function runMission(g, plan, now, opts = {}) {
     }
     }
   }
-  g.log.unshift({ at: now, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, result: battle.result, credits: report.credits, dead, kind: offer.kind || null });
+  g.log.unshift({ at: now, name: offer.name, planet: offer.planet, faction: offer.faction, diff: offer.diff, result: battle.result, credits: report.credits, dead, kind: offer.kind || null, ...(realtime ? { rt: 1 } : {}) });
   if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
   if (atk) {
     // In the same call: the attack is pending from now, and the report says so, so the client shows it at once.
@@ -969,10 +996,14 @@ export function attackInput(g, att, plan = {}, seed = 1) {
   const tr = g.ship.tracks;
   const ship = { turbo: tr.turbo + RN.roomBonus(g, 'ion_battery'), survival: RN.roomBonus(g, 'bacta_ward'), hull: g.ship.hull, tracks: { turbo: tr.turbo | 0, shields: tr.shields | 0, pd: tr.pd | 0, flight: tr.flight | 0 },
     hullPct: Number.isInteger(g.ship.hullPct) ? g.ship.hullPct : 100, repair: g.ship.repair | 0, stance: plan.stance && plan.stance.flagship === 'advance' ? 'advance' : 'hold' };
+  const realtime = SIM.realtime || realtimeOn(g);            // Real Time Combat: the Captain's option when the attack is fought
+  // ... and its fitted strength for this kind of stage (mapstats.js RT_ATTACK_PCT; the keys of AT.ATTACK_FOE_PCT).
+  const rtPct = (s) => rtAttackPct(tier(g), s.theater === 'space' ? att.kind : att.kind === 'boarding' ? 'board' : 'raid');
   return {
+    ...(realtime ? { realtime: true } : {}),
     engineVersion: MAP_ENGINE_VERSION, mapClass: mapClassFor(tier(g)), seed: seed >>> 0, env: 'temperate',
     stages: att.stages.map(s => { const o = { theater: s.theater, enemies: s.enemies, map: s.map, defend: true }; if (s.foeLaunch) o.foeLaunch = s.foeLaunch; if (s.boardAfter) o.boardAfter = s.boardAfter; return o; }),
-    foePct: att.stages.map(s => s.foePct),
+    foePct: att.stages.map(s => (realtime ? Math.max(1, Math.floor((s.foePct * rtPct(s)) / 100)) : s.foePct)),
     place: att.stages.map((_, i) => {
       const src = plan.place && plan.place[i], o = {};
       if (src && typeof src === 'object') {
@@ -1034,7 +1065,7 @@ export function defendAttack(g, plan, now) {
   }
   g.stats.attacks = (g.stats.attacks | 0) + 1;
   if (won) g.stats.attacksWon = (g.stats.attacksWon | 0) + 1;
-  g.log.unshift({ at: now, name, planet: att.after.planet, faction: att.faction, diff: att.diff, result: battle.result, credits: 0, dead, kind: 'attack' });
+  g.log.unshift({ at: now, name, planet: att.after.planet, faction: att.faction, diff: att.diff, result: battle.result, credits: 0, dead, kind: 'attack', ...(input.realtime ? { rt: 1 } : {}) });
   if (g.log.length > E.LOG_MAX) g.log.length = E.LOG_MAX;
   g.attack = null;
   return { input, battle, after, report };
@@ -1247,7 +1278,7 @@ export function runDeploy(g, plan, now, opts = {}) {
   notUnderAttack(g);
   const r = g.run; if (!r) fail('No Deep Strike is under way.');
   if (r.phase !== 'mission') fail('Choose your spoils first.');
-  const m = runMission(r, plan, r.step, { run: true, map: !!opts.map });
+  const m = runMission(r, plan, r.step, { run: true, map: !!opts.map, realtime: realtimeOn(g) });
   const out = { report: m.report, input: m.input, battle: m.battle };
   if (m.battle.result !== 'win') { out.ended = runFinish(g, 'lost', now); return out; }
   r.wins++; r.step++;

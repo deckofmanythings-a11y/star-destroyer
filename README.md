@@ -18,6 +18,8 @@ Map engine 9 (0.12.0, save version 7): the flagship itself fights in Space Battl
 
 0.13.0 (map engine 10, save version 8, needs a fleet-api deploy): the Occupier Tank Section is two tanks of 45 hp, not three of 30 (a Raider's berth still seats one); a full section keeps its hp, attack, armor and price. Battles recorded on engines 7 to 9 replay with the old section; a save migrates by keeping each section's best two tanks. See `docs/MAP-COMBAT.md` section 14. Push the client first, then sync and deploy fleet-api.
 
+0.14.0 (map engine 11, save version still 8, needs a fleet-api deploy): Real Time Combat (experimental), a per-Captain option, off by default (Flagship screen; server action `setOption`). With it on, missions, Deep Strike fights and attacks on the flagship are fought on a clock instead of in turns, by the same rules; the battle input records `realtime: true`, so replays re-simulate the way the battle was fought. Engine 11 without the flag is engine 10 (same hashes). Rules, constants, the event timeline (`tick`, `dur`, `stage.rt`) and measured balance: `docs/MAP-COMBAT.md` section 15.
+
 Run locally with no server or sign-in: `node scripts/dev-server.mjs` and open http://localhost:4396/?offline=1 (one save in `.dev-save.json`; delete it to start over). Launch config "star-destroyer" uses port 4397.
 
 Tests: `npm test` (data, determinism, a simulated campaign through two promotions), `npm run balance`, `node test/starter.mjs`. Difficulty: `node test/difficulty-sim.mjs [missions] [hulls] [ds]` measures both simulated Captains; `node test/difficulty-fit.mjs` refits the tables.

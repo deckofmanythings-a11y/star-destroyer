@@ -223,7 +223,9 @@ export function playMapBattle(panel, c) {
         await banner(`<div class="kicker">Stage ${e.i + 1} of ${total}</div><div class="tc-big">${esc(th.name)}</div><div>${esc(map.name)} · ${esc(inp.mission.planet)}${envHere ? ` · ${esc(envHere.name)}` : ''}</div>`, 'title', T.stage);
         if (!e.p.length && !e.res.p.length && !(e.late && e.late.length)) log(`No unit of yours can fight in the ${esc(th.name)}.`, 'bad');
       } else if (e.t === 'turn') {
-        $('rnd').textContent = `Turn ${e.n}`; $('sup').textContent = '';
+        // Real Time Combat (map engine 11): the battle ran on a clock; this viewer still plays its events in order, and a
+        // turn event is only a time marker (every e.rt.turn ticks).
+        $('rnd').textContent = inp.realtime ? `REAL TIME · turn ${e.n}` : `Turn ${e.n}`; $('sup').textContent = '';
         await wait(T.turn);
       } else if (e.t === 'arrive') {
         Object.assign(unitOf(e.s, e.u), { x: e.c, y: e.r, f: e.f, on: true }, e.len ? { len: e.len, big: true } : {});

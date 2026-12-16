@@ -104,6 +104,6 @@ for (let s = 1; s <= 150; s++) {
   v10 += a.hash;
 }
 console.log('map engine 10 determinism hash (150 cases):', fnv1a(v10));
-ok(MAP_ENGINE_VERSION > 10 || fnv1a(v10) === V10_PIN, 'the 0.13.0 map engine 10 hash is unchanged');
+ok(fnv1a(v10) === V10_PIN, 'the 0.13.0 map engine 10 hash is unchanged');   // engine 11 (0.14.0) without input.realtime is engine 10: test/realtime.mjs
 console.log('regression hash (300 cases):', fnv1a(all));
 console.log(bad ? `determinism: ${bad} failures` : 'determinism ok'); process.exit(bad ? 1 : 0);

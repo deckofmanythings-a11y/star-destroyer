@@ -15,6 +15,7 @@ import { ATTACK_FOE_PCT, ATTACK_COUNT_PCT } from '../js/data/attack.js';
 for (const part of (process.env.FOE || '').split(';').filter(Boolean)) { const [k, v] = part.split('='); ATTACK_FOE_PCT[k] = v.split(',').map(Number); }
 for (const part of (process.env.COUNT || '').split(';').filter(Boolean)) { const [k, v] = part.split('='); ATTACK_COUNT_PCT[k] = v.split(',').map(Number); }
 
+if (process.env.SD_RT) R.SIM.realtime = true;      // SD_RT=1: the same attacks fought in real time (docs/MAP-COMBAT.md section 15)
 const N = +process.argv[2] || 40, now = 1_800_000_000_000;
 const HULLS = (process.env.HULLS || 'raider,arquitens,victory,imperial,executor').split(',');
 const KINDS = (process.env.KINDS || 'assault,boarding,raid').split(',');

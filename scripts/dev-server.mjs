@@ -64,6 +64,7 @@ const actions = {
   upgrade: (b) => withSave((g) => R.upgrade(g, String(b.track || ''))),
   nameShip: (b) => withSave((g) => R.nameShip(g, b.name)),
   newOrders: () => withSave((g, now) => R.newOrders(g, now)),
+  setOption: (b) => withSave((g) => R.setOption(g, String(b.option || ''), b.value)),
   pack: (b) => withSave((g) => R.openPack(g, String(b.pack || ''), b.seat ? String(b.seat) : null)),
   deploy: (b) => withSave((g, now) => ({ report: R.runMission(g, b.plan || {}, now, { map: MAP_COMBAT || !!b.map }).report })),
   // An attack on the flagship (docs/MAP-COMBAT.md section 13).

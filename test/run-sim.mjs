@@ -2,6 +2,7 @@
 //   node test/run-sim.mjs [runs]
 import * as R from '../js/game/rules.js';
 if (process.env.SD_MAP) R.SIM.map = true;      // SD_MAP=1: fight every mission on the map engine
+if (process.env.SD_RT) R.SIM.realtime = true;  // SD_RT=1 (with SD_MAP=1): in real time (docs/MAP-COMBAT.md section 15)
 import { UNIT_BY_ID } from '../js/data/units.js';
 import { HULLS } from '../js/data/hulls.js';
 import { THEATERS } from '../js/data/combat.js';

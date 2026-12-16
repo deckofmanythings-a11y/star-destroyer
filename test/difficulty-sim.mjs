@@ -25,6 +25,7 @@
 //                   restocked before every mission and the systems stay half-upgraded (as if lost levels were bought back).
 //                   The skilled Captain also counts a crippled flagship against a plan (-400) and, with her hull under 50% or
 //                   under repair, takes a mission without a Space Battle from the board instead of one with.
+//   SD_RT=1  Real Time Combat (docs/MAP-COMBAT.md section 15): the same missions, plans and seeds fought in real time
 //   SD_TRACKS='{"shields":0,"pd":0}'  set these systems (a number, or "max") instead of half
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { cpus } from 'node:os';
@@ -119,6 +120,7 @@ if (isMainThread) {
   const reseed = (k) => { s = (k * 2654435761 + 12345) >>> 0 || 1; };
   Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues(u) { for (let i = 0; i < u.length; i++) { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; u[i] = s; } return u; } } });
   const R = await import('../js/game/rules.js');
+  if (process.env.SD_RT) R.SIM.realtime = true;      // SD_RT=1: fight every battle in real time (map engine 11), same missions and seeds
   const H = await import('../js/data/hulls.js');
   const MS = await import('../js/data/mapstats.js');
   const EC = await import('../js/data/economy.js');
@@ -183,6 +185,7 @@ if (isMainThread) {
   parentPort.on('message', (job) => {
     if (!job) { process.exit(0); }
     if (job.tables) apply(job.tables);                     // test/difficulty-fit.mjs: the tables to try for this job
+    if (job.rt !== undefined) R.SIM.realtime = !!job.rt;   // test/realtime-fit.mjs: this job in real time, or turn-based
     if (job.campaign) return campaign(job);
     const S = { n: 0, win: 0, dead: 0, sent: 0, destroyed: 0, wiped: 0, withdrawn: 0, spaceMissions: 0, flagFought: 0, crippled: 0, fledMissions: 0, fledPts: 0, spacePtsAll: 0, stages: 0, turns: 0, ms: 0, battles: 0 };
     for (let k = job.k0; k < job.k1; k++) {
